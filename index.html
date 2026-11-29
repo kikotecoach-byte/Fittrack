@@ -5620,10 +5620,11 @@ function ClientQuickView({loadAll,notify,client,date,sessions,history,progress,r
           }
           {!sess&&onSetType&&(
             <div style={{marginTop:8}}>
-              <div style={{fontSize:10,color:"#94a3b8",fontWeight:700,marginBottom:5}}>⚡ ASIGNAR RÁPIDO UN TIPO</div>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:5}}>
-                {DAY_TYPES.map(([id,l])=><button key={id} className="btn ghost" style={{fontSize:11,padding:"7px 6px",fontWeight:700,justifyContent:"flex-start",border:`1px solid ${auto&&auto.dayType===id?"#9ccf6b":"#dbe2ec"}`,background:auto&&auto.dayType===id?"#f4faed":"#fff"}} onClick={()=>onSetType(date,id)}>{l}</button>)}
-              </div>
+              <select data-quicktype value="" onChange={e=>{ const v=e.target.value; if(v) onSetType(date,v); }}
+                style={{width:"100%",fontSize:13,fontWeight:700,color:"#0284c7",border:"1px solid #bcd3ee",borderRadius:10,padding:"10px 12px",background:"#f5f9ff",cursor:"pointer",fontFamily:"inherit"}}>
+                <option value="">⚡ Asignar rápido un tipo…</option>
+                {DAY_TYPES.map(([id,l])=><option key={id} value={id}>{l}{auto&&auto.dayType===id?"  · previsto":""}</option>)}
+              </select>
             </div>
           )}
         </div>
@@ -5954,7 +5955,7 @@ function WodTimer({wod,onClose,onSave}) {
 function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,onSetType,onPlanWeek,onCopyWeek,onAdjust,onOpenHistory,onEditSession,onTemplate,allDays}) {
   const [wkOff,setWkOff] = React.useState(0);
   const [openDay,setOpenDay] = React.useState(null);
-  React.useEffect(()=>{ setWkOff(0); setOpenDay(null); },[client&&client.id]);
+  React.useEffect(()=>{ setWkOff(0); setOpenDay(null); setNDays(null); },[client&&client.id]);
   const anchor=(()=>{const x=new Date(mondayOfDate(date)+"T12:00:00");x.setDate(x.getDate()+wkOff*7);return isoLocal(x);})();
   const week=getWeekDays(anchor);
   const td=parseDays(client.train_days);
@@ -5979,12 +5980,23 @@ function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assign
   const exsOf=(a)=>a?(assignedExercises||[]).filter(e=>e.session_id===a.id).sort((x,y)=>(x.order_index||0)-(y.order_index||0)):[];
   const loadTxt=(e,done)=>e.load_band?bandLabel(e.load_band):(done&&e.actual_weight!=null?`${e.actual_weight} kg`:(e.prescribed_weight!=null?`${e.prescribed_weight} kg`:""));
   // Organizar los días pendientes con un split.
-  const SPLITS=[["auto","⚡ Automático (A/B)"],["fbp","🧩 Fullbody"],["fullbody","🔥 Fullbody metab."],["tp","⬆️⬇️ Torso/Pierna"],["ppl","Push/Pull/Legs"],["fza","💪 Fuerza inf/sup"],["meta","🏃 Fuerza + CF/Hyrox"]];
-  const SEQ={fbp:["fullbodyF"],fullbody:["fullbody"],tp:["upper","lower"],ppl:["push","pull","legs"],fza:["fuerzaA","fuerzaB"],meta:["upper","crossfit","lower","hyrox"]};
+  // Splits según los días que viene a la semana (1-4): cada uno con su secuencia de tipos.
+  const SPLITS_N={
+    1:[["fbp","🧩 Fullbody",["fullbodyF"]],["fbm","🔥 Fullbody metabólico",["fullbody"]]],
+    2:[["fza","💪 Fuerza inferior / superior",["fuerzaA","fuerzaB"]],["tp","⬆️⬇️ Torso / Pierna",["upper","lower"]],["fbp","🧩 Fullbody ×2",["fullbodyF"]],["fbm","🧩 Fullbody + 🔥 metabólico",["fullbodyF","fullbody"]]],
+    3:[["ppl","🟦🟩🦵 Push / Pull / Legs",["push","pull","legs"]],["tpf","⬆️⬇️ Torso / Pierna / Fullbody",["upper","lower","fullbodyF"]],["fza","💪 Fuerza inf / sup + 🔥 metabólico",["fuerzaA","fuerzaB","fullbody"]],["fbp","🧩 Fullbody ×3",["fullbodyF"]]],
+    4:[["tp","⬆️⬇️ Torso / Pierna ×2",["upper","lower"]],["fzatp","💪 Fuerza inf / sup + Torso / Pierna",["fuerzaA","fuerzaB","upper","lower"]],["ppl","🟦🟩🦵 Push / Pull / Legs + Fullbody",["push","pull","legs","fullbodyF"]],["meta","🏃 Fuerza + CrossFit / Hyrox",["upper","crossfit","lower","hyrox"]]],
+  };
+  const [nDays,setNDays]=React.useState(null);
+  const nDef=Math.min(4,Math.max(1,realRows.length||td.length||3));
+  const nSel=nDays||nDef;
+  const SHORT={fuerzaA:"Fuerza inf",fuerzaB:"Fuerza sup",push:"Push",pull:"Pull",legs:"Legs",upper:"Torso",lower:"Pierna",fullbodyF:"Fullbody",fullbody:"Metabólico",crossfit:"CrossFit",hyrox:"Hyrox"};
+  const seqTxt=(seq)=>Array.from({length:nSel},(_,i)=>SHORT[seq[i%seq.length]]||seq[i%seq.length]).join(" → ");
   const okReplace=()=>!pending.some(hasAsig)||window.confirm("Se reemplazarán los entrenos ya generados de los días pendientes. ¿Continuar?");
   const applySplit=(key)=>{
     if(!pending.length||!onPlanWeek||!okReplace()) return;
-    const pairs=pending.map(d=>[d,key==="auto"?null:SEQ[key][realRows.indexOf(d)%SEQ[key].length]]);
+    const sp=(SPLITS_N[nSel]||[]).find(x=>x[0]===key); if(key!=="auto"&&!sp) return; const seq=sp&&sp[2];
+    const pairs=pending.map(d=>[d,key==="auto"?null:seq[Math.max(0,realRows.indexOf(d))%seq.length]]);
     onPlanWeek(pairs);
   };
   const prevWeek=getWeekDays((()=>{const x=new Date(anchor+"T12:00:00");x.setDate(x.getDate()-7);return isoLocal(x);})());
@@ -6076,11 +6088,26 @@ function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assign
       {libres.length>0&&<div style={{fontSize:11,color:"#94a3b8",marginTop:6}}>Días habituales sin reservar: {libres.map(d=>dow[weekdayOf(d)]).join(", ")}</div>}
       {pending.length>0&&(onPlanWeek||onCopyWeek)&&(
         <div style={{marginTop:8,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"9px 10px"}}>
-          <div style={{fontSize:10,fontWeight:700,color:"#64748b",marginBottom:6}}>⚙️ ORGANIZAR {pending.length} DÍA{pending.length>1?"S":""} PENDIENTE{pending.length>1?"S":""} CON UN SPLIT</div>
-          <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
-            {onPlanWeek&&SPLITS.map(([k,l])=><button key={k} className="btn ghost" style={{fontSize:11,padding:"6px 9px"}} onClick={()=>applySplit(k)}>{l}</button>)}
-            {onCopyWeek&&prevAsig.length>0&&<button className="btn ghost" style={{fontSize:11,padding:"6px 9px",color:"#0284c7",border:"1px solid #bcd3ee"}} onClick={copyPrev}>📋 Copiar semana anterior</button>}
+          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginBottom:7}}>
+            <span style={{fontSize:10,fontWeight:700,color:"#64748b",flex:1,minWidth:120}}>⚙️ ORGANIZAR {pending.length} DÍA{pending.length>1?"S":""} PENDIENTE{pending.length>1?"S":""}</span>
+            {onPlanWeek&&<span style={{display:"flex",alignItems:"center",gap:4}}>
+              <span style={{fontSize:10.5,color:"#64748b",fontWeight:700}}>Viene</span>
+              {[1,2,3,4].map(n=><button key={n} type="button" data-ndays={n} aria-pressed={nSel===n} onClick={()=>setNDays(n)}
+                style={{width:30,height:30,borderRadius:8,fontSize:13,fontWeight:800,fontFamily:"inherit",cursor:"pointer",border:`1px solid ${nSel===n?"#0284c7":"#dbe2ec"}`,background:nSel===n?"#0284c7":"#fff",color:nSel===n?"#fff":"#334155"}}>{n}</button>)}
+              <span style={{fontSize:10.5,color:"#64748b",fontWeight:700}}>días</span>
+            </span>}
           </div>
+          <select data-organize value="" onChange={e=>{ const v=e.target.value; if(!v) return; if(v==="copy") copyPrev(); else applySplit(v); }}
+            style={{width:"100%",fontSize:13,fontWeight:700,color:"#0f172a",border:"1px solid #dbe2ec",borderRadius:10,padding:"10px 12px",background:"#fff",cursor:"pointer",fontFamily:"inherit"}}>
+            <option value="">Elegir cómo organizar {nSel} día{nSel>1?"s":""}…</option>
+            {onPlanWeek&&<optgroup label={`Splits para ${nSel} día${nSel>1?"s":""} a la semana`}>
+              {(SPLITS_N[nSel]||[]).map(([k,l,seq])=><option key={k} value={k}>{l} — {seqTxt(seq)}</option>)}
+            </optgroup>}
+            <optgroup label="Otras opciones">
+              {onPlanWeek&&<option value="auto">⚡ Automático (A/B del macrociclo)</option>}
+              {onCopyWeek&&prevAsig.length>0&&<option value="copy">📋 Copiar la semana anterior</option>}
+            </optgroup>
+          </select>
         </div>
       )}
       {weekAsig.length>0&&(
