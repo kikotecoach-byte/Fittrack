@@ -8779,15 +8779,27 @@ function PushSetup({notify,compact,athlete}){
   const [st,setSt]=React.useState(supported?"checking":"unsupported"); // checking|off|on|denied|nofn|unsupported|busy
   const [devices,setDevices]=React.useState(0);
   const regP=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,rej)=>setTimeout(()=>rej(new Error("sw")),6000))]);
-  const check=async()=>{ if(!supported) return;
+  // Auto-reparación: si ya diste permiso pero este móvil no está apuntado en el servidor
+  // (iPhone a veces da de baja la suscripción y la función la borra, o este móvil se usó
+  // para entrar con otra cuenta), se vuelve a apuntar solo al abrir la app, con una
+  // suscripción nueva. Una vez por apertura.
+  const heal=async(reg,old)=>{ if(window.__kkPushHeal) return false; window.__kkPushHeal=1;
+    try{ if(localStorage.getItem("kk-push-off")) return false; }catch(e){}
+    try{ const k=await pushFn({action:"key"}); if(k.error||!k.data.publicKey) return false;
+      if(old){ try{ await old.unsubscribe(); }catch(e){} }
+      const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(k.data.publicKey)});
+      const r=await pushFn({action:"subscribe",sub:sub.toJSON(),ua:navigator.userAgent}); return !!(r.data&&r.data.ok);
+    }catch(e){ return false; } };
+  const check=async(healed)=>{ if(!supported) return;
     try{ if(Notification.permission==="denied"){ setSt("denied"); return; }
       const reg=await regP(); const sub=await reg.pushManager.getSubscription();
-      if(!sub){ setSt("off"); return; }
-      const r=await pushFn({action:"status",endpoint:sub.endpoint}); if(r.error){ setSt("nofn"); return; }
-      setDevices(r.data.devices||0); setSt(r.data.on?"on":"off");
+      let on=false, dev=0;
+      if(sub){ const r=await pushFn({action:"status",endpoint:sub.endpoint}); if(r.error){ setSt("nofn"); return; } on=!!r.data.on; dev=r.data.devices||0; }
+      if(!on&&healed!==true&&Notification.permission==="granted"&&await heal(reg,sub)) return check(true);
+      setDevices(dev); setSt(on?"on":"off");
     }catch(e){ setSt("off"); } };
   React.useEffect(()=>{ check(); },[]);
-  const activar=async()=>{ setSt("busy");
+  const activar=async()=>{ setSt("busy"); try{ localStorage.removeItem("kk-push-off"); }catch(e){}
     try{ const perm=await Notification.requestPermission(); if(perm!=="granted"){ setSt(perm==="denied"?"denied":"off"); return; }
       const k=await pushFn({action:"key"}); if(k.error||!k.data.publicKey){ setSt("nofn"); notify("Falta desplegar la función de avisos (docs/avisos-push.md)","err"); return; }
       const reg=await regP(); let sub=await reg.pushManager.getSubscription();
@@ -8795,10 +8807,10 @@ function PushSetup({notify,compact,athlete}){
       if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(k.data.publicKey)});
       const r=await pushFn({action:"subscribe",sub:sub.toJSON(),ua:navigator.userAgent});
       if(r.error||!r.data.ok){ setSt("off"); notify("No se pudo activar en este dispositivo","err"); return; }
-      setSt("on"); notify("🔔 Avisos activados en este dispositivo"); pushFn({action:"test"}); check();
+      setSt("on"); notify("🔔 Avisos activados en este dispositivo"); pushFn({action:"test"}); check(true);
     }catch(e){ setSt("off"); notify("Este navegador no deja activar los avisos","err"); } };
   const probar=async()=>{ const r=await pushFn({action:"test"}); notify(r.error?"No se pudo enviar la prueba":"Prueba enviada: te llegará en unos segundos",r.error?"err":undefined); };
-  const desactivar=async()=>{ setSt("busy"); try{ const reg=await regP(); const sub=await reg.pushManager.getSubscription();
+  const desactivar=async()=>{ setSt("busy"); try{ localStorage.setItem("kk-push-off","1"); }catch(e){} try{ const reg=await regP(); const sub=await reg.pushManager.getSubscription();
     if(sub){ await pushFn({action:"unsubscribe",endpoint:sub.endpoint}); await sub.unsubscribe(); } }catch(e){} setSt("off"); notify("Avisos desactivados en este dispositivo"); };
   const iosTip=isIOS()&&!isStandalone();
   if(compact){ // en Inicio: solo si falta activarlo en este móvil
