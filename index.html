@@ -8770,7 +8770,11 @@ const sysNotify = async (title, body, tag) => {
 // aunque tengas la app cerrada. Lo envía la función de Supabase «avisar-coach»
 // (docs/avisos-push.md). Aquí se activa en cada móvil u ordenador.
 const PUSH_FN = "avisar-coach";
-const pushFn = async (body) => { try{ const r=await sb.functions.invoke(PUSH_FN,{body}); if(r.error) return {error:r.error}; return {data:r.data||{}}; }catch(e){ return {error:e}; } };
+// status: código HTTP del fallo (401 = el servidor no reconoce la sesión; 404 = función sin desplegar; 0 = sin conexión).
+const pushFn = async (body) => { try{ const r=await sb.functions.invoke(PUSH_FN,{body});
+    if(r.error){ const c=r.error.context; let msg=""; try{ if(c&&c.clone){ const j=await c.clone().json(); msg=(j&&(j.error||j.msg||j.message))||""; } }catch(e){}
+      return {error:r.error,status:(c&&c.status)||0,msg}; }
+    return {data:r.data||{}}; }catch(e){ return {error:e,status:0,msg:""}; } };
 const pushKeyBytes = (s) => { s=String(s).replace(/-/g,"+").replace(/_/g,"/"); while(s.length%4) s+="="; return Uint8Array.from(atob(s),c=>c.charCodeAt(0)); };
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent||"")||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 const isStandalone = () => { try{ return window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true; }catch(e){ return false; } };
@@ -8778,6 +8782,8 @@ function PushSetup({notify,compact,athlete}){
   const supported=typeof window!=="undefined"&&"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
   const [st,setSt]=React.useState(supported?"checking":"unsupported"); // checking|off|on|denied|nofn|unsupported|busy
   const [devices,setDevices]=React.useState(0);
+  const [why,setWhy]=React.useState(""); // detalle del último fallo (código HTTP)
+  const fail=(r)=>{ setWhy(r&&r.status?`código ${r.status}${r.msg?` · ${r.msg}`:""}`:"sin conexión con Supabase"); setSt(r&&(r.status===401||r.status===403)?"auth":"nofn"); };
   const regP=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,rej)=>setTimeout(()=>rej(new Error("sw")),6000))]);
   // Auto-reparación: si ya diste permiso pero este móvil no está apuntado en el servidor
   // (iPhone a veces da de baja la suscripción y la función la borra, o este móvil se usó
@@ -8794,19 +8800,19 @@ function PushSetup({notify,compact,athlete}){
     try{ if(Notification.permission==="denied"){ setSt("denied"); return; }
       const reg=await regP(); const sub=await reg.pushManager.getSubscription();
       let on=false, dev=0;
-      if(sub){ const r=await pushFn({action:"status",endpoint:sub.endpoint}); if(r.error){ setSt("nofn"); return; } on=!!r.data.on; dev=r.data.devices||0; }
+      if(sub){ const r=await pushFn({action:"status",endpoint:sub.endpoint}); if(r.error){ fail(r); return; } on=!!r.data.on; dev=r.data.devices||0; }
       if(!on&&healed!==true&&Notification.permission==="granted"&&await heal(reg,sub)) return check(true);
       setDevices(dev); setSt(on?"on":"off");
     }catch(e){ setSt("off"); } };
   React.useEffect(()=>{ check(); },[]);
   const activar=async()=>{ setSt("busy"); try{ localStorage.removeItem("kk-push-off"); }catch(e){}
     try{ const perm=await Notification.requestPermission(); if(perm!=="granted"){ setSt(perm==="denied"?"denied":"off"); return; }
-      const k=await pushFn({action:"key"}); if(k.error||!k.data.publicKey){ setSt("nofn"); notify("Falta desplegar la función de avisos (docs/avisos-push.md)","err"); return; }
+      const k=await pushFn({action:"key"}); if(k.error||!k.data.publicKey){ fail(k); notify("No responde la función de avisos de Supabase","err"); return; }
       const reg=await regP(); let sub=await reg.pushManager.getSubscription();
       if(sub){ try{ const cur=sub.options&&sub.options.applicationServerKey; if(cur){ const a=new Uint8Array(cur), b=pushKeyBytes(k.data.publicKey); if(a.length!==b.length||a.some((x,i)=>x!==b[i])){ await sub.unsubscribe(); sub=null; } } }catch(e){} }
       if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(k.data.publicKey)});
       const r=await pushFn({action:"subscribe",sub:sub.toJSON(),ua:navigator.userAgent});
-      if(r.error||!r.data.ok){ setSt("off"); notify("No se pudo activar en este dispositivo","err"); return; }
+      if(r.error||!r.data.ok){ if(r.error) fail(r); else setSt("off"); notify(r.status===401||r.status===403?"Tu sesión ha caducado: sal y vuelve a entrar, y actívalo de nuevo":"No se pudo activar en este dispositivo","err"); return; }
       setSt("on"); notify("🔔 Avisos activados en este dispositivo"); pushFn({action:"test"}); check(true);
     }catch(e){ setSt("off"); notify("Este navegador no deja activar los avisos","err"); } };
   const probar=async()=>{ const r=await pushFn({action:"test"}); notify(r.error?"No se pudo enviar la prueba":"Prueba enviada: te llegará en unos segundos",r.error?"err":undefined); };
@@ -8816,7 +8822,7 @@ function PushSetup({notify,compact,athlete}){
   if(compact){ // en Inicio: solo si falta activarlo en este móvil
     if(!(st==="off"||(st==="unsupported"&&iosTip))) return null;
     return <button data-push="cta" className="btn ghost" style={{width:"100%",marginBottom:12,fontSize:12,padding:"9px",justifyContent:"center"}} onClick={st==="off"?activar:()=>notify("En iPhone: Compartir → «Añadir a pantalla de inicio» y abre la app desde el icono")}>{athlete?"🔔 Recibir en el móvil los avisos de la comunidad":"📲 Recibir en el móvil cuando un cliente reserve una clase"}</button>; }
-  const txt={checking:"Comprobando…",busy:"Un momento…",off:"Desactivados en este dispositivo",on:"✅ Activados en este dispositivo",denied:"Bloqueados en el navegador",nofn:"Falta un paso en Supabase",unsupported:"Este navegador no los admite"}[st];
+  const txt={checking:"Comprobando…",busy:"Un momento…",off:"Desactivados en este dispositivo",on:"✅ Activados en este dispositivo",denied:"Bloqueados en el navegador",nofn:"Falta un paso en Supabase",auth:"Tu sesión ha caducado",unsupported:"Este navegador no los admite"}[st];
   return(
     <div data-push="card" className="card" style={{marginBottom:14,padding:14,border:"1px solid #bcd3ee",background:"#f5f9ff"}}>
       <div style={{display:"flex",alignItems:"center",gap:10}}>
@@ -8824,14 +8830,16 @@ function PushSetup({notify,compact,athlete}){
         <div style={{flex:1,minWidth:0}}>
           <div style={{fontSize:15,fontWeight:800,color:"#0f172a"}}>Avisos en tu móvil</div>
           <div style={{fontSize:12,color:"#475569",marginTop:2,lineHeight:1.45}}>Te llega un aviso cuando un cliente reserva una clase, con el día y la hora. Aunque tengas la app cerrada.</div>
-          <div data-push-state={st} style={{fontSize:12,fontWeight:800,color:st==="on"?"#15803d":st==="denied"||st==="nofn"?"#b45309":"#64748b",marginTop:6}}>{txt}{st==="on"&&devices>1?` · ${devices} dispositivos`:""}</div>
+          <div data-push-state={st} style={{fontSize:12,fontWeight:800,color:st==="on"?"#15803d":st==="denied"||st==="nofn"||st==="auth"?"#b45309":"#64748b",marginTop:6}}>{txt}{st==="on"&&devices>1?` · ${devices} dispositivos`:""}</div>
         </div>
       </div>
       {st==="denied"&&<div style={{fontSize:11.5,color:"#78350f",marginTop:8}}>Has bloqueado las notificaciones para esta app. Actívalas en los ajustes del navegador (🔒 junto a la dirección → Notificaciones → Permitir) y vuelve aquí.</div>}
       {st==="nofn"&&<div style={{fontSize:11.5,color:"#78350f",marginTop:8}}>Despliega la función <b>avisar-coach</b> y ejecuta <b>docs/avisos-push.sql</b> y <b>docs/avisos-reservas.sql</b> en Supabase (pasos en docs/avisos-push.md).</div>}
+      {st==="auth"&&<div style={{fontSize:11.5,color:"#78350f",marginTop:8}}>El servidor de avisos no reconoce tu sesión. Sal con la puerta 🚪 de arriba a la derecha, vuelve a entrar y pulsa <b>Activar en este dispositivo</b>.</div>}
+      {(st==="nofn"||st==="auth")&&why&&<div data-push-why style={{fontSize:10.5,color:"#94a3b8",marginTop:4}}>Detalle: {why}</div>}
       {iosTip&&<div style={{fontSize:11.5,color:"#334155",marginTop:8}}>📱 En iPhone/iPad: pulsa <b>Compartir → «Añadir a pantalla de inicio»</b>, abre la app desde ese icono y actívalos desde ahí (iOS 16.4 o posterior).</div>}
       <div style={{display:"flex",gap:8,marginTop:10,flexWrap:"wrap"}}>
-        {(st==="off"||st==="nofn")&&<button className="btn sky" style={{flex:1,padding:10,justifyContent:"center"}} onClick={activar}>🔔 Activar en este dispositivo</button>}
+        {(st==="off"||st==="nofn"||st==="auth")&&<button className="btn sky" style={{flex:1,padding:10,justifyContent:"center"}} onClick={activar}>🔔 Activar en este dispositivo</button>}
         {st==="on"&&<><button className="btn ghost" style={{flex:1,padding:10,justifyContent:"center"}} onClick={probar}>Enviar prueba</button>
           <button className="btn ghost" style={{padding:"10px 14px"}} onClick={desactivar}>Desactivar</button></>}
       </div>
