@@ -50,6 +50,9 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
 
 /* ─ Barrido suave al cambiar de vista + tacto en los toques ─ */
 .swipe{animation:swipeIn .3s cubic-bezier(.22,.61,.36,1) both;}
+.swipe.nav-next{animation-name:navNext;}.swipe.nav-prev{animation-name:navPrev;}
+@keyframes navNext{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes navPrev{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
 @keyframes swipeIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
 .btn,.sb,.tab,.bnav-btn,.card{transition:transform .12s ease,background .18s ease,border-color .18s ease,color .18s ease,opacity .18s ease;}
 .btn:active,.sb:active,.tab:active{transform:scale(.96);}
@@ -1276,12 +1279,19 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [schedView,setSchedView] = React.useState("day");
   const [weekBig,setWeekBig] = React.useState(false); // vista de semana ampliada (más espacio para arrastrar)
   const [fitMode,setFitMode] = React.useState(()=>{ try{ return localStorage.getItem("kg_agenda_fit")==="1"; }catch(e){ return false; } }); // día/semana a pantalla completa sin scroll
-  // Swipe para cambiar entre día / semana / mes en la agenda.
-  const swipeRef = React.useRef({x:0,y:0});
-  const VIEWS_ORDER = ["day","week","month"];
-  const cycleView = (dir)=>setSchedView(v=>{const i=VIEWS_ORDER.indexOf(v);const n=i+dir;return (n<0||n>=VIEWS_ORDER.length)?v:VIEWS_ORDER[n];});
-  const onSchedTouchStart = (e)=>{ const t=e.touches[0]; swipeRef.current={x:t.clientX,y:t.clientY}; };
-  const onSchedTouchEnd = (e)=>{ if(dragRef.current||justDragged.current) return; const t=e.changedTouches[0]; const dx=t.clientX-swipeRef.current.x, dy=t.clientY-swipeRef.current.y; if(Math.abs(dx)>70 && Math.abs(dx)>Math.abs(dy)*1.8) cycleView(dx<0?1:-1); };
+  // Deslizar en la agenda: pasa al día / semana / mes siguiente o anterior (según la vista).
+  // Los botones Día · Semana · Mes son los que cambian de vista.
+  const swipeRef = React.useRef(null);
+  const [navDir,setNavDir] = React.useState(0); // 1 = adelante, -1 = atrás (animación de entrada)
+  const shiftPeriod = (dir)=>{ setNavDir(dir);
+    if(schedView==="month"){ setCalDate(c=>{ const d=new Date(c); d.setDate(1); d.setMonth(d.getMonth()+dir); return d; }); return; }
+    setActiveDay(a=>{ const d=new Date(a+"T12:00:00"); d.setDate(d.getDate()+dir*(schedView==="week"?7:1)); return isoLocal(d); }); };
+  const onSchedTouchStart = (e)=>{ const t=e.touches[0]; swipeRef.current={x:t.clientX,y:t.clientY,ts:Date.now()}; };
+  const onSchedTouchEnd = (e)=>{ const st=swipeRef.current; swipeRef.current=null; if(!st||dragRef.current||justDragged.current) return;
+    if(e.target&&e.target.closest&&e.target.closest(".ovl,input,textarea,select")) return;
+    const t=e.changedTouches[0]; const dx=t.clientX-st.x, dy=t.clientY-st.y;
+    if(Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.6 && Date.now()-st.ts<900) shiftPeriod(dx<0?1:-1); };
+  const navCls = "swipe"+(navDir>0?" nav-next":navDir<0?" nav-prev":"");
   // Arrastrar sesiones en la vista de semana (pointer events, táctil + ratón).
   const dragRef = React.useRef(null);
   const justDragged = React.useRef(false);
@@ -2645,19 +2655,15 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             {/* View switcher */}
             <div className="seg" style={{marginBottom:6}}>
               {[["day","Día"],["week","Semana"],["month","Mes"]].map(([id,label])=>(
-                <button key={id} className={"sb"+(schedView===id?" on":"")} onClick={()=>setSchedView(id)}>{label}</button>
+                <button key={id} className={"sb"+(schedView===id?" on":"")} onClick={()=>{ setNavDir(0); setSchedView(id); }}>{label}</button>
               ))}
             </div>
-            <div style={{fontSize:10,color:"#cbd5e1",textAlign:"center",marginBottom:10}}>← desliza para cambiar de vista →</div>
+            <div style={{fontSize:10,color:"#94a3b8",textAlign:"center",marginBottom:10}}>← desliza para cambiar de {schedView==="month"?"mes":schedView==="week"?"semana":"día"} →</div>
 
             {/* Day nav */}
             {(schedView==="day"||schedView==="week")&&(
               <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,overflowX:"auto",paddingBottom:4}}>
-                <button className="btn ghost" style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>{
-                  const d=new Date(activeDay+"T12:00:00");
-                  d.setDate(d.getDate()-(schedView==="week"?7:1));
-                  setActiveDay(isoLocal(d));
-                }}>‹</button>
+                <button className="btn ghost" aria-label={schedView==="week"?"Semana anterior":"Día anterior"} style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>shiftPeriod(-1)}>‹</button>
                 {schedView==="week"
                   ? <span style={{fontSize:14,fontWeight:600,color:"#64748b",flex:1,textAlign:"center",textTransform:"capitalize"}}>{(()=>{
                       const wd=getWeekDays(mondayOfDate(activeDay)).slice(0,5);
@@ -2671,11 +2677,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       ["📋","Nueva valoración este día",()=>setShowValoracion({date:activeDay})],
                     ]}>{capFirst(fmtLong(activeDay))} ✎</ActMenu></div>
                 }
-                <button className="btn ghost" style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>{
-                  const d=new Date(activeDay+"T12:00:00");
-                  d.setDate(d.getDate()+(schedView==="week"?7:1));
-                  setActiveDay(isoLocal(d));
-                }}>›</button>
+                <button className="btn ghost" aria-label={schedView==="week"?"Semana siguiente":"Día siguiente"} style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>shiftPeriod(1)}>›</button>
               </div>
             )}
 
@@ -2726,7 +2728,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               if(dayOff){
                 const wknd=isWeekend(activeDay), noHours=!blocked.some(b=>b.date===activeDay&&b.time==="ALL");
                 return(
-                  <div className="card swipe" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:10,textAlign:"center",height:"calc(100dvh - 300px)",minHeight:300,maxHeight:660}}>
+                  <div key={"d"+activeDay} className={"card "+navCls} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:10,textAlign:"center",height:"calc(100dvh - 300px)",minHeight:300,maxHeight:660}}>
                     <div>{noHours?(wknd?<Ico k="palm" size={84} className="float3d"/>:<span style={{fontSize:42}}>💤</span>):<span style={{fontSize:42}}>🚫</span>}</div>
                     <div style={{fontSize:16,fontWeight:700,color:noHours?"#16a34a":"#dc2626"}}>{noHours?(wknd?"Fin de semana — libre":`Sin clases los ${DOW_LONG[dowOf(activeDay)]}`):"Día no disponible"}</div>
                     <div style={{fontSize:12,color:"#64748b",maxWidth:270}}>{noHours?"Tu horario semanal no tiene horas este día. Ábrelo solo este día o cámbialo para todas las semanas en ⚙️ Horario.":"Este día está bloqueado (vacaciones)."}</div>
@@ -2740,7 +2742,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                 );
               }
               return(
-                <div className="card swipe" style={{padding:0,overflow:"hidden"}}>
+                <div key={"d"+activeDay} className={"card "+navCls} style={{padding:0,overflow:"hidden"}}>
                   <div>
                     {daySlots.map((time,i)=>{
                       const slotBlocked=isBlocked(activeDay,time);
@@ -2876,7 +2878,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               const weekSlots=Array.from(new Set([...weekDays.flatMap(d=>blocked.some(b=>b.date===d&&b.time==="ALL")?[]:baseOf(d)),...weekDays.flatMap(d=>extraOf(d)),...sessions.filter(s=>weekDays.includes(s.date)).map(s=>s.time),
                 ...(openSessions||[]).filter(o=>weekDays.includes(o.date)&&o.time).map(o=>String(o.time).slice(0,5))])).sort();
               return(
-                <div className="swipe" style={weekBig?{display:"flex",flexDirection:"column"}:{display:"flex",flexDirection:"column",height:"calc(100dvh - 296px)",minHeight:300,maxHeight:660}}>
+                <div key={"w"+mondayOfDate(activeDay)} className={navCls} style={weekBig?{display:"flex",flexDirection:"column"}:{display:"flex",flexDirection:"column",height:"calc(100dvh - 296px)",minHeight:300,maxHeight:660}}>
                   <div style={{fontSize:10.5,color:"#94a3b8",marginBottom:6,textAlign:"center"}}>Toca uno o varios días (arriba) para editarlos a la vez</div>
                   {/* Header row - days */}
                   <div style={{display:"grid",gridTemplateColumns:cols,gap:2}}>
@@ -2962,11 +2964,11 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
 
             {/* Month view */}
             {schedView==="month"&&(
-              <div className="swipe">
+              <div key={"m"+calDate.getFullYear()+"-"+calDate.getMonth()} className={navCls}>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
-                  <button className="btn ghost" style={{padding:"6px 10px",fontSize:13}} onClick={()=>{const d=new Date(calDate);d.setMonth(d.getMonth()-1);setCalDate(d);}}>‹</button>
+                  <button className="btn ghost" aria-label="Mes anterior" style={{padding:"6px 10px",fontSize:13}} onClick={()=>shiftPeriod(-1)}>‹</button>
                   <span style={{fontSize:14,fontWeight:600,textTransform:"capitalize"}}>{fmtMonth(isoLocal(calDate))}</span>
-                  <button className="btn ghost" style={{padding:"6px 10px",fontSize:13}} onClick={()=>{const d=new Date(calDate);d.setMonth(d.getMonth()+1);setCalDate(d);}}>›</button>
+                  <button className="btn ghost" aria-label="Mes siguiente" style={{padding:"6px 10px",fontSize:13}} onClick={()=>shiftPeriod(1)}>›</button>
                 </div>
                 <div className="card" style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 250px)",minHeight:360,maxHeight:700,padding:12}}>
                   <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3,marginBottom:5,flexShrink:0}}>
