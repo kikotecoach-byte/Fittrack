@@ -10180,6 +10180,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const [picked,setPicked] = React.useState([]); // "fecha|hora" (clase) o "fecha|OPEN|hora"
   const [openPick,setOpenPick] = React.useState(null); // día open al que se le está eligiendo la hora
   const [who,setWho] = React.useState(null); // {d,t}: clase tocada → quién va
+  const [moving,setMoving] = React.useState(null); // reserva que el atleta está cambiando de hora
   // Quién va a una clase: nombre de pila + inicial y foto (lo mismo que se ve en la comunidad).
   const peopleAt=(d,t)=>allSessions.filter(s=>s.date===d&&s.time===t).map(s=>{ const me=s.client_id===client.id, c=(allClients||[]).find(x=>x.id===s.client_id)||{};
     const nm=me?"Tú":(c.name?(String(c.name).split(" ")[0]+(String(c.name).split(" ")[1]?" "+String(c.name).split(" ")[1][0]+".":"")):(s.first_name||"Alguien"));
@@ -10199,6 +10200,9 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const nowHM=new Date().toTimeString().slice(0,5);
   const isPast=(d,t)=>d<TODAY||(d===TODAY&&t<=nowHM);
   const mine=(d,t)=>allSessions.find(s=>s.client_id===client.id&&s.date===d&&s.time===t);
+  // Cambiar una clase reservada: solo con MOVE_H horas de antelación (lo comprueba también el servidor).
+  const MOVE_H=(config&&config.moveHours!=null)?Number(config.moveHours):6;
+  const canMove=(m)=>!!(m&&m.id&&m.status!=="completed"&&new Date(`${m.date}T${String(m.time).slice(0,5)}:00`).getTime()-Date.now()>=MOVE_H*3600000);
   const freeAt=(d,t)=>Math.max(0,capOf(t)-allSessions.filter(s=>s.date===d&&s.time===t).length);
   const myWait=(d,t)=>(waitlist||[]).find(w=>w.client_id===client.id&&w.date===d&&w.time===t);
   const myOpen=(d)=>(opens||[]).find(o=>o.date===d);
@@ -10209,6 +10213,16 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
 
   const tapClass=async(d,t)=>{
     const k=d+"|"+t, m=mine(d,t);
+    if(moving){ // elegir la nueva clase
+      if(m) return m.id===moving.id?setMoving(null):notify("Ya tienes esa clase","err");
+      if(slotClosed(d,t)||isPast(d,t)) return;
+      if(freeAt(d,t)<=0) return notify(`La clase de las ${t} está completa`,"err");
+      if(!window.confirm(`¿Cambiar tu clase del ${fmtDate(moving.date)} a las ${moving.time} por la del ${fmtDate(d)} a las ${t}?`)) return;
+      setSaving(true); const r=await sb.rpc("move_my_booking",{p_id:moving.id,p_date:d,p_time:t}); setSaving(false);
+      if(r.error){ const msg=String(r.error.message||"");
+        return notify(/move_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo cambiar la clase","err"); }
+      setMoving(null); setWho({d,t}); await loadAll();
+      return notify(needsApproval(config)?`Clase cambiada al ${fmtDate(d)} a las ${t} · pendiente de que tu trainer la confirme`:`Clase cambiada al ${fmtDate(d)} a las ${t} ✓`); }
     setWho({d,t});
     if(m) return;
     if(picked.includes(k)) return setPicked(p=>p.filter(x=>x!==k));
@@ -10301,12 +10315,14 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           <div className="mono bk-time" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:800,color:"rgba(255,255,255,.55)"}}>{t}</div>
           {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t);
             const st=m?"mine":sel?"sel":closed||past?"off":free<=0?"full":"free";
-            const sty={mine:{background:m&&m.status==="completed"?"linear-gradient(135deg,#22c55e,#15803d)":fire,color:"#fff",border:"none",boxShadow:"0 0 16px rgba(242,68,29,.45)"},
+            const mvSrc=moving&&m&&m.id===moving.id, mvTarget=moving&&st==="free";
+            const sty0={mine:{background:m&&m.status==="completed"?"linear-gradient(135deg,#22c55e,#15803d)":fire,color:"#fff",border:"none",boxShadow:"0 0 16px rgba(242,68,29,.45)"},
               sel:{background:"#fff",color:"#f2441d",border:"none",transform:"scale(.95)",boxShadow:"0 0 0 3px rgba(255,122,69,.55)"},
               off:{background:"transparent",color:"transparent",border:"1px dashed rgba(255,255,255,.06)"},
               full:{background:"rgba(255,255,255,.04)",color:"rgba(255,255,255,.35)",border:"1px solid rgba(255,255,255,.06)"},
               free:{background:"rgba(255,255,255,.07)",color:"#fff",border:"1px solid rgba(255,255,255,.1)"}}[st];
-            return <button key={k} type="button" disabled={st==="off"} onClick={()=>tapClass(d,t)} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
+            const sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:moving&&st!=="off"?{...sty0,opacity:.45}:sty0;
+            return <button key={k} type="button" data-mvtarget={mvTarget?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
               style={{...cellBase,...sty,cursor:st==="off"?"default":"pointer"}}>
               {st!=="off"&&<Seats ppl={peopleAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760}/>}
             </button>; })}
@@ -10327,8 +10343,14 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             </button>; })}
         </>}
       </div>
-      <div className="book-dock" style={{position:(who||picked.length)?"fixed":"relative",left:0,right:0,bottom:(who||picked.length)?"calc(86px + env(safe-area-inset-bottom))":"auto",zIndex:90,padding:(who||picked.length)?"0 14px":0,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column",gap:8,pointerEvents:"none"}}>
-      {who&&(()=>{ const ppl=peopleAt(who.d,who.t), m=mine(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
+      <div className="book-dock" style={{position:(who||picked.length||moving)?"fixed":"relative",left:0,right:0,bottom:(who||picked.length||moving)?"calc(86px + env(safe-area-inset-bottom))":"auto",zIndex:90,padding:(who||picked.length||moving)?"0 14px":0,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column",gap:8,pointerEvents:"none"}}>
+      {moving&&<div data-moving="1" role="status" style={{position:"relative",pointerEvents:"auto",display:"flex",alignItems:"center",gap:8,background:"rgba(22,22,28,.96)",border:"1px solid rgba(255,122,69,.6)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",borderRadius:16,padding:"10px 11px"}}>
+        <span style={{fontSize:18}}>🕐</span>
+        <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff",lineHeight:1.35}}>Cambiando tu clase del {fmtDate(moving.date)} a las {moving.time}
+          <div style={{fontWeight:600,color:"rgba(255,255,255,.6)",fontSize:11.5}}>Toca la nueva clase (puedes pasar de semana)</div></div>
+        <button type="button" onClick={()=>setMoving(null)} disabled={saving} style={{borderRadius:20,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fff",fontSize:12,fontWeight:800,padding:"6px 11px",cursor:"pointer",fontFamily:"inherit"}}>Cancelar</button>
+      </div>}
+      {who&&!moving&&(()=>{ const ppl=peopleAt(who.d,who.t), m=mine(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
         return <div data-who="1" role="status" style={{position:"relative",pointerEvents:"auto",background:"rgba(22,22,28,.96)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",border:"1px solid rgba(255,255,255,.14)",borderRadius:16,padding:"9px 11px"}}>
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff"}}>👥 {capFirst(x.toLocaleDateString("es-ES",{weekday:"short",day:"numeric"}))} · {who.t}
@@ -10342,7 +10364,9 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
               {pp.name}{pp.pending&&pp.me&&<span style={{fontSize:10,color:"#fdba74"}}> · pendiente</span>}</span>)}
           </div>
           :<div style={{fontSize:12,color:"rgba(255,255,255,.6)",marginTop:5}}>Aún no hay nadie apuntado. ¡Sé el primero! 💪</div>}
-          {m&&m.status!=="completed"&&<div style={{fontSize:10.5,color:"rgba(255,255,255,.45)",marginTop:6}}>Para cambiar tu clase, escribe a tu trainer.</div>}
+          {m&&m.status!=="completed"&&(canMove(m)
+            ?<button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{marginTop:8,width:"100%",padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
+            :<div data-move-late="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>Faltan menos de {MOVE_H} h: ya no se puede cambiar desde la app. Escribe a tu trainer.</div>)}
         </div>; })()}
       {/* Confirmar: botón tipo píldora */}
       <div style={{position:"relative",marginTop:(who||picked.length)?0:10,flexShrink:0,pointerEvents:"auto"}}>
@@ -10354,7 +10378,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           </div>
           :embedded?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
             <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{hybrid&&<span style={{color:"#fcd34d"}}>● open</span>}
-            {!who&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>Toca una clase para ver quién va 👥</span>}
+            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>Toca una clase para ver quién va 👥</span>}
           </div>}
       </div>
       </div>
