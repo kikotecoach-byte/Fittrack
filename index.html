@@ -1450,7 +1450,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     window.addEventListener("kk-cfg",re); return ()=>window.removeEventListener("kk-cfg",re);
   },[]);
   const saveConfig = (cfg, silent) => w(async()=>{
-    cfg={...cfg,exEquip:EX_EQUIP}; // el material por ejercicio se guarda aparte (saveExEquip)
+    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
     setConfig(cfg); setGymEquip(cfg);
     const {error}=await sb.from("app_settings").upsert({id:1,config:cfg});
     if(error) return notify("Guarda la tabla app_settings (ver docs)","err");
@@ -4674,9 +4674,13 @@ const rackOf = (name) => { const n=String(name||""), eq=equipmentOf(n);
   if(!["barra","safetybar"].includes(eq)) return null;
   if(/mancuern|goblet|kettlebell|trap bar|b[úu]lgara|al aire|multipower|smith/i.test(n)) return null;
   return /sentadilla|squat|press banca|press militar de pie|peso muerto|buenos d[ií]as|good morning|push press|push jerk|zancada con barra|encogimientos \(trapecio\)|encogimientos con barra/i.test(n)?"rackpines":null; };
-// Poleas que ocupa (las dobles poleas son 2): cruces y aperturas usan las dos.
-const pulleySlots = (name) => /unilateral|una mano|a una/i.test(String(name||""))?1
-  :/cruce|crossover|aperturas (en|con) polea|p[áa]jaros en polea|doble polea|dos poleas|polea doble/i.test(String(name||""))?2:1;
+// Poleas que ocupa a la vez (las dobles poleas son 2). Lo que marque el coach manda
+// (⚙️ app_settings.exPulley); si no, se deduce del nombre: cruces, aperturas, pájaros,
+// press de pecho y curl en polea alta usan las dos; lo unilateral y el resto, una.
+const pulleySlotsAuto = (name) => { const n=String(name||"");
+  if(/unilateral|una mano|a una mano|un brazo|a un brazo/i.test(n)) return 1;
+  return /cruce|crossover|aperturas? (en|con|de) poleas?|p[áa]jaros? (en|con) poleas?|doble polea|dos poleas|poleas? dobles?|ambas poleas|press (de pecho |de pie )?(en|con) poleas?|curl (de |de b[íi]ceps |b[íi]ceps )?(en )?polea alta|y[- ]?raise (en|con) poleas?/i.test(n)?2:1; };
+const pulleySlots = (name) => { const k=String(name||"").toLowerCase().trim(), v=EX_PULLEY[k]; return v===1||v===2?v:pulleySlotsAuto(name); };
 // Material que ocupa en la sala (principal + banco + rack si lo necesita).
 const roomNeeds = (name) => { const a=equipNeeds(name); if(equipList(name)) return a; const r=rackOf(name); if(r&&!a.includes(r)) a.push(r); return a; };
 // ¿La multipower comparte espacio con una de las jaulas? (⚙️ Horario · por defecto sí)
@@ -4731,7 +4735,7 @@ function RoomStrip({people,units,onOpen}){
   </button>;
 }
 // Mapa completo (vista de la clase): una tarjeta por puesto con barra de ocupación.
-function RoomMap({people,units}){
+function RoomMap({people,units,notify}){
   useExEquip(); const all=roomStations(people,units); const [open,setOpen]=React.useState(null);
   if(!all.length) return null;
   const st=all.filter(x=>!x.unl), free=all.filter(x=>x.unl);
@@ -4772,14 +4776,15 @@ function RoomMap({people,units}){
         <div style={{fontSize:12,fontWeight:800,color:"#0f172a",marginBottom:6}}>{eqIcon(sel.k)} {eqName(sel.k)} · quién hace qué</div>
         {Object.entries(sel.ex).map(([n,cs])=><div key={n} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 0",borderTop:"1px solid #eef1f6"}}>
           <span style={{flex:1,minWidth:0,fontSize:12,fontWeight:700,color:"#334155"}}>{n}</span>
+          {sel.k==="poleas"&&<PulleyPick name={n} coach notify={notify} small/>}
           <span style={{display:"inline-flex",paddingLeft:5}}>{cs.map(av)}</span>
         </div>)}
 {sel.share&&(()=>{ const w=(sel.shareWith||[]).map(k=>k==="jalon"?"el jalón":"la multipower").join(" y ")||"la multipower"; return <div style={{fontSize:11,color:"#475569",fontWeight:700,marginTop:6,lineHeight:1.4}}>🔩 La jaula ATLETICA comparte espacio con {w}: {sel.clash?`ahora mismo se pisan (no caben a la vez). Escalona el orden o cambia ${w} por otra variante (mancuernas, máquina, dominadas…).`:"mientras se usen, esa jaula queda bloqueada para barra y pines (y al revés)."} El jalón y la multipower sí pueden usarse a la vez.</div>; })()}
         {sel.bench&&<div style={{fontSize:11,color:"#475569",fontWeight:700,marginTop:6,lineHeight:1.4}}>🛏️ El banco reclinable se pone plano: hip thrust, press banca y todo lo de banco plano puede usar cualquiera de los dos bancos. Lo inclinado solo cabe en el reclinable.{sel.borrow?(sel.k==="bancoplano"?" Ahora mismo hace falta también el reclinable en plano.":" Ahora mismo se usa también en plano."):""}</div>}
-        {sel.k==="poleas"&&Object.keys(sel.ex).some(n=>pulleySlots(n)===2)&&<div style={{fontSize:11,color:"#475569",fontWeight:700,marginTop:6,lineHeight:1.4}}>🪢 Cruces y aperturas ocupan las dos poleas; el resto, una.</div>}
+        {sel.k==="poleas"&&<div style={{fontSize:11,color:"#475569",fontWeight:700,marginTop:6,lineHeight:1.4}}>🪢 Cuenta poleas, no ejercicios: cruces, aperturas, pájaros y press en polea ocupan las dos a la vez; lo unilateral y el resto, una. Si alguno no cuadra, toca «1 polea» o «2 poleas» y queda guardado para todo el gimnasio.</div>}
         <div style={{fontSize:11,color:ROOM_COL[sel.status].fg,fontWeight:700,marginTop:6,lineHeight:1.4}}>
           {sel.status==="red"&&sel.clash&&sel.used<=sel.cap?`Entre racks y ${(sel.shareWith||[]).map(k=>k==="jalon"?"jalón":"multipower").join("/")||"multipower"} hacen falta ${sel.shareTot} puestos a la vez y hay ${sel.shareCap} (ocupan la jaula ATLETICA): escalona el orden para que no coincidan.`
-            :sel.status==="red"?`Lo necesitan ${sel.used} a la vez y hay ${sel.cap} ${sel.cap>1?"puestos":"puesto"}: escalona el orden (que alguien empiece por otro bloque), junta a dos en el mismo ejercicio o cambia el tipo de sesión de alguien.`
+            :sel.status==="red"?`${sel.k==="poleas"?`Hacen falta ${sel.used} poleas a la vez y hay ${sel.cap}`:`Lo necesitan ${sel.used} a la vez y hay ${sel.cap} ${sel.cap>1?"puestos":"puesto"}`}: escalona el orden (que alguien empiece por otro bloque), junta a dos en el mismo ejercicio o cambia el tipo de sesión de alguien.`
             :sel.status==="amber"?(sel.used===sel.cap?"Al límite: si alguien se retrasa, habrá espera. Escalonar un poco ayuda.":`Cabe, pero hay ${sel.setups} ejercicios distintos: muchos cambios de discos en el mismo puesto.`)
             :sel.setupBased&&sel.setups<sel.people.length?"Comparten el mismo ejercicio: rotan en el mismo montaje sin problema.":"Sin esperas previstas."}
         </div>
@@ -4856,7 +4861,7 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,a
         {/* Mapa de la sala: material y cuellos de botella */}
         {/* Preparación: mancuernas, kettlebells, discos, gomas y máquinas con sus kilos */}
         <ClassPrep rows={[...rutinas.map(({s,r})=>({c:s.client,exs:r.raw||[]})),...opn.map(x=>({c:x.client,exs:x.r.raw||[]}))]}/>
-        <RoomMap people={[...rutinas.map(({s,r})=>({client:s.client,exs:r.exs.map(e=>e.name)})),...opn.map(x=>({client:x.client,exs:x.r.exs.map(e=>e.name)}))]} units={units}/>
+        <RoomMap people={[...rutinas.map(({s,r})=>({client:s.client,exs:r.exs.map(e=>e.name)})),...opn.map(x=>({client:x.client,exs:x.r.exs.map(e=>e.name)}))]} units={units} notify={notify}/>
         {opn.length>0&&<div style={{background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"9px 11px",marginBottom:12}}>
           <div style={{fontSize:11,fontWeight:800,color:"#0f766e",marginBottom:6}}>🔓 OPEN A ESTA HORA · {opn.length} · van por su cuenta (cuentan en el mapa)</div>
           {opn.map(({o,client:c,r})=><div key={o.id} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 0",borderTop:"1px solid #d7efe9"}}>
@@ -7325,7 +7330,8 @@ function ExEquipEditor({name,coach,notify,startOpen,onDone,bare}){
         <div style={{flex:1,fontSize:12,fontWeight:800,color:"#64748b",letterSpacing:.4}}>🧰 MATERIAL{coach&&!edit&&<span style={{fontWeight:700,letterSpacing:0,color:custom?"#7c3aed":"#94a3b8"}}> · {custom?"elegido por ti":"automático"}</span>}</div>
         {coach&&!edit&&<button type="button" className="btn ghost" style={{fontSize:12,padding:"5px 10px"}} onClick={()=>setEdit(cur.slice())}>✏️ Cambiar</button>}
       </div>}
-      {!edit?<div style={{display:"flex",flexWrap:"wrap",gap:5}}>{none(cur)?pill("pesocorporal",false):cur.map(k=>pill(k,false))}</div>
+      {!edit?<div style={{display:"flex",flexWrap:"wrap",gap:5,alignItems:"center"}}>{none(cur)?pill("pesocorporal",false):cur.map(k=>pill(k,false))}
+        {cur.includes("poleas")&&<PulleyPick name={name} coach={coach} notify={notify}/>}</div>
       :<div style={{background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:12,padding:10}}>
         <div style={{fontSize:11.5,color:"#475569",marginBottom:8}}>Marca todo lo que necesita (puedes elegir varios) o «Sin material». Cuenta para la ocupación de la sala y para «Solo mi material».</div>
         <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
@@ -12804,6 +12810,8 @@ let CUSTOM_EX = {};
 // Material elegido a mano para un ejercicio (varios a la vez, o «sin material»):
 // lo que marca el coach (⚙️ app_settings.exEquip) y, si no, el de su ejercicio propio.
 let EX_EQUIP = {}; const EX_EQUIP_L = new Set();
+// Poleas que usa cada ejercicio a la vez, marcado a mano por el coach (nombre en minúsculas → 1 | 2).
+let EX_PULLEY = {};
 const eqKeyList = (v) => (Array.isArray(v)?v:String(v||"").split(",")).map(x=>String(x).trim()).filter(k=>k&&(EQUIP_LABEL[k]||k==="otros"));
 const equipList = (name) => { const k=String(name||"").toLowerCase().trim(); if(Object.prototype.hasOwnProperty.call(EX_EQUIP,k)){ const l=eqKeyList(EX_EQUIP[k]); return l.length?l:["pesocorporal"]; }
   const c=CUSTOM_EX[k]; if(c&&c.equip){ const l=eqKeyList(c.equip); if(l.length) return l; } return null; };
@@ -12818,7 +12826,8 @@ const equipRank = (name) => { const i=EQUIP_ORDER.indexOf(equipmentOf(name)); re
 // Disponibilidad de material del gimnasio (null = todo). Filtra el generador.
 let GYM_EQUIP = null;
 const setGymEquip = (cfg) => { GYM_EQUIP = (cfg && cfg.equip && typeof cfg.equip==="object") ? cfg.equip : null; ROOM_SHARE = !(cfg && cfg.smithShare===false); SCHED = cfg || null;
-  const nx=(cfg && cfg.exEquip && typeof cfg.exEquip==="object") ? cfg.exEquip : {}; if(JSON.stringify(nx)!==JSON.stringify(EX_EQUIP)){ EX_EQUIP=nx; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); } };
+  const nx=(cfg && cfg.exEquip && typeof cfg.exEquip==="object") ? cfg.exEquip : {}, np=(cfg && cfg.exPulley && typeof cfg.exPulley==="object") ? cfg.exPulley : {};
+  if(JSON.stringify(nx)!==JSON.stringify(EX_EQUIP)||JSON.stringify(np)!==JSON.stringify(EX_PULLEY)){ EX_EQUIP=nx; EX_PULLEY=np; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); } };
 // Banco que necesita (además de su material principal): reclinable para inclinados,
 // sentados con respaldo o apoyo de pecho; plano para press banca, hip thrust, press francés…
 const benchOf = (name) => { const n=String(name||"");
@@ -12844,6 +12853,25 @@ async function saveExEquip(name, list){
   const w=await sb.from("app_settings").upsert({id:1,config:{...cfg,exEquip:m}});
   if(w.error) return {error:w.error.message};
   EX_EQUIP=m; if(SCHED) SCHED={...SCHED,exEquip:m}; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); return {ok:true};
+}
+// Guarda cuántas poleas usa un ejercicio a la vez (1 o 2; null = automático).
+async function saveExPulley(name, n){
+  const k=String(name||"").toLowerCase().trim(); if(!k) return {error:"sin nombre"};
+  const r=await sb.from("app_settings").select("config").eq("id",1); const cfg=(r.data&&r.data[0]&&r.data[0].config)||{};
+  const m={...(cfg.exPulley||{})}; if(n==null||n===pulleySlotsAuto(name)) delete m[k]; else m[k]=n;
+  const w=await sb.from("app_settings").upsert({id:1,config:{...cfg,exPulley:m}});
+  if(w.error) return {error:w.error.message};
+  EX_PULLEY=m; if(SCHED) SCHED={...SCHED,exPulley:m}; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); return {ok:true};
+}
+// Selector «🪢 1 polea / 2 poleas» de un ejercicio (el coach lo corrige para todo el gimnasio).
+function PulleyPick({name,coach,notify,small}){
+  useExEquip(); const n=pulleySlots(name), auto=pulleySlotsAuto(name), [busy,setBusy]=React.useState(false);
+  const set=async(v)=>{ if(!coach||busy||v===n) return; setBusy(true); const r=await saveExPulley(name,v); setBusy(false);
+    if(r.error) return notify&&notify("No se pudo guardar","err"); notify&&notify(`${name}: ${v} polea${v>1?"s":""} a la vez ✓`); };
+  const b=(v)=><button key={v} type="button" data-pulley={v} aria-pressed={n===v} disabled={!coach||busy} onClick={()=>set(v)}
+    style={{border:"none",borderRadius:7,padding:small?"3px 7px":"5px 10px",fontSize:small?10.5:12,fontWeight:800,fontFamily:"inherit",cursor:coach?"pointer":"default",background:n===v?"#0284c7":"transparent",color:n===v?"#fff":"#475569"}}>{v===1?"1 polea":"2 poleas"}</button>;
+  return <span data-pulleypick={name} title={n!==auto?`Marcado a mano (automático: ${auto})`:"Automático según el nombre"} style={{display:"inline-flex",alignItems:"center",gap:2,background:"#eef2f7",border:`1px solid ${n!==auto?"#c4b5fd":"#dbe2ec"}`,borderRadius:9,padding:2,flexShrink:0}}>
+    {!small&&<span style={{fontSize:12,padding:"0 3px"}}>🪢</span>}{b(1)}{b(2)}</span>;
 }
 const useExEquip = () => { const [,f]=React.useReducer(x=>x+1,0); React.useEffect(()=>{ EX_EQUIP_L.add(f); return ()=>EX_EQUIP_L.delete(f); },[]); return EX_EQUIP; };
 const equipTxt = (name) => equipNeeds(name).map(k=>EQUIP_LABEL[k]||"").filter(Boolean).join(" + ");
