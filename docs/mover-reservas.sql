@@ -1,5 +1,5 @@
 -- ─────────────────────────────────────────────────────────────────────────
--- Kikote Gym — Los atletas pueden CAMBIAR su clase de hora desde la app
+-- Kikote Gym — Los atletas pueden CAMBIAR o ANULAR su clase desde la app
 -- Ejecuta una vez en Supabase → SQL Editor (proyecto Fittrack). Se puede repetir.
 -- Requiere docs/seguridad-1.sql (my_client_id).
 --
@@ -89,8 +89,36 @@ end $$;
 revoke all on function public.move_my_booking(uuid, text, text) from public, anon;
 grant execute on function public.move_my_booking(uuid, text, text) to authenticated;
 
--- Comprobación: debe salir una fila con move_my_booking.
-select proname from pg_proc where proname = 'move_my_booking';
+-- Anular su clase: misma antelación mínima. La plaza y la sesión del bono quedan libres.
+create or replace function public.cancel_my_booking(p_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me    uuid := public.my_client_id();
+  s     record;
+  cfg   jsonb;
+  horas int;
+begin
+  if me is null then raise exception 'Solo para atletas'; end if;
+  select * into s from public.sessions where id = p_id and client_id = me for update;
+  if not found then raise exception 'Esa reserva no es tuya'; end if;
+  if coalesce(s.status, '') = 'completed' then raise exception 'Esa clase ya está hecha'; end if;
+  select config into cfg from public.app_settings where id = 1;
+  horas := coalesce((coalesce(cfg, '{}'::jsonb) ->> 'moveHours')::int, 6);
+  if ((s.date::text || ' ' || left(s.time::text, 5))::timestamp at time zone 'Europe/Madrid') - now()
+     < make_interval(hours => horas) then
+    raise exception 'Solo se puede anular con % h de antelación. Escribe a tu trainer.', horas;
+  end if;
+  delete from public.sessions where id = s.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+revoke all on function public.cancel_my_booking(uuid) from public, anon;
+grant execute on function public.cancel_my_booking(uuid) to authenticated;
+
+-- Comprobación: deben salir dos filas (move_my_booking y cancel_my_booking).
+select proname from pg_proc where proname in ('move_my_booking', 'cancel_my_booking');
 
 -- Vuelta atrás (si quisieras quitarlo):
 -- drop function if exists public.move_my_booking(uuid, text, text);
+-- drop function if exists public.cancel_my_booking(uuid);

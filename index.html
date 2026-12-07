@@ -9104,6 +9104,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
     const h=(e)=>{ const m=e&&e.data; if(m&&m.type==="kk-push"&&m.data&&/kk-forum/.test(m.data.tag||"")) loadAll(); };
     navigator.serviceWorker.addEventListener("message",h); return ()=>navigator.serviceWorker.removeEventListener("message",h); },[]);
   const nextSess=mySessions.find(s=>!s.requested);
+  const [bookFocus,setBookFocus]=React.useState(null); // clase que abrir en «Reservar» (cambiar / anular)
   const nextCountdown=nextSess?daysUntil(nextSess.date):null;
   const thisMonthSessions=myHistory.filter(h=>h.date&&h.date.startsWith(TODAY.slice(0,7))).length;
 
@@ -9282,7 +9283,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
         </div>
       </>}
 
-      {tab==="reservar"&&<MultiSessionRequest streak={streak} client={client} allClients={allClients} allSessions={allSessions} blocked={blocked} waitlist={waitlist} config={config} opens={myOpens} allOpens={openRoster||openSessions} hybrid={hyb} loadAll={loadAll} notify={notify} saving={saving} setSaving={setSaving}/>}
+      {tab==="reservar"&&<MultiSessionRequest focus={bookFocus} onFocusDone={()=>setBookFocus(null)} streak={streak} client={client} allClients={allClients} allSessions={allSessions} blocked={blocked} waitlist={waitlist} config={config} opens={myOpens} allOpens={openRoster||openSessions} hybrid={hyb} loadAll={loadAll} notify={notify} saving={saving} setSaving={setSaving}/>}
       {tab==="reservar"&&!preview&&<AgendaPrivacy client={client} loadAll={loadAll} notify={notify}/>}
 
       {tab==="entreno"&&<div>
@@ -9292,7 +9293,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
           <button className={"sb"+(ppView==="next"?" on":"")} onClick={()=>setPpView("next")} style={{fontSize:13}}>🔜 Próximas</button>
           <button className={"sb"+(ppView==="hist"?" on":"")} onClick={()=>setPpView("hist")} style={{fontSize:13}}>📋 Hechas{nTrained?` (${nTrained})`:""}</button>
         </div>
-        {ppView==="next"&&<AthleteUpcoming changed={changed} opens={hyb?myOpens:[]} client={client} sessions={allSessions} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} annualBlocks={annualBlocks} clientWeights={clientWeights}/>}
+        {ppView==="next"&&<AthleteUpcoming onManage={preview?null:(b)=>{ setBookFocus({d:b.date,t:b.time}); go("reservar"); }} changed={changed} opens={hyb?myOpens:[]} client={client} sessions={allSessions} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} annualBlocks={annualBlocks} clientWeights={clientWeights}/>}
         {ppView==="hoy"
           ?<>
             {openToday&&<OpenTodayCard open={openToday} client={client} hasAsig={!!todayAsig} plan={!todayAsig?planForDate(client,TODAY,{sessions:allSessions,assignedSessions:myAssignedSessions,assignedExercises:myAssignedExercises,annualBlocks,clientWeights}):null} loadAll={loadAll} notify={notify}/>}
@@ -10070,7 +10071,7 @@ function PlanExRows({client,exs}){
       </div>); })}
   </div>;
 }
-function AthleteUpcoming({client,sessions,assignedSessions,assignedExercises,annualBlocks,clientWeights,opens,changed}){
+function AthleteUpcoming({client,sessions,assignedSessions,assignedExercises,annualBlocks,clientWeights,opens,changed,onManage}){
   const booked=(sessions||[]).filter(s=>s.client_id===client.id&&s.date>TODAY&&s.status!=="completed");
   const opUp=(opens||[]).filter(o=>o.client_id===client.id&&o.date>TODAY&&o.status!=="done");
   const dates=[...new Set([...booked.map(s=>s.date),...opUp.map(o=>o.date),...(assignedSessions||[]).filter(a=>a.client_id===client.id&&a.date>TODAY).map(a=>a.date)])].sort().slice(0,10);
@@ -10095,6 +10096,7 @@ function AthleteUpcoming({client,sessions,assignedSessions,assignedExercises,ann
           <span style={{fontSize:14,color:"#94a3b8"}}>{on?"▲":"▼"}</span>
         </button>
         {on&&<div style={{padding:"0 12px 12px"}}>
+          {b&&b.time&&onManage&&<button type="button" data-manage={d} onClick={()=>onManage(b)} className="btn ghost" style={{width:"100%",marginBottom:10,padding:"9px 10px",fontSize:12.5,fontWeight:800,justifyContent:"center",color:"#ea580c",border:"1px solid #fdba74"}}>🕐 Cambiar de hora o anular esta clase ›</button>}
           {pl?<>
             <PlanExRows client={client} exs={pl.exs}/>
             {!pl.ready&&<div style={{fontSize:10,color:"#94a3b8",marginTop:6,lineHeight:1.4}}>Previsto según tu programación{pl.blk?` (${pl.blk.name})`:""}. Tu trainer puede ajustarlo antes de la clase.</div>}
@@ -10186,7 +10188,7 @@ function Seats({ppl,cap,st,wait,small}){
     {st==="full"&&<span style={{...line,fontSize:8.5,color:"rgba(255,255,255,.5)"}}>{wait?"⏳ en espera":"completa"}</span>}
   </span>;
 }
-function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist, config, opens, allOpens, hybrid, loadAll, notify, saving, setSaving, streak, embedded}) {
+function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist, config, opens, allOpens, hybrid, loadAll, notify, saving, setSaving, streak, embedded, focus, onFocusDone}) {
   // Semana que se ve al abrir: la actual; si ya no queda ninguna hora por reservar
   // esta semana (p. ej. sábado tarde o domingo), directamente la siguiente.
   const [wk,setWk] = React.useState(()=>{ const m=mondayOfDate(TODAY), now=new Date().toTimeString().slice(0,5);
@@ -10197,6 +10199,8 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const [openPick,setOpenPick] = React.useState(null); // día open al que se le está eligiendo la hora
   const [who,setWho] = React.useState(null); // {d,t}: clase tocada → quién va
   const [moving,setMoving] = React.useState(null); // reserva que el atleta está cambiando de hora
+  // Venir desde «Próximas» con una clase elegida: se abre su semana y su panel (cambiar / anular).
+  React.useEffect(()=>{ if(!focus) return; setWk(mondayOfDate(focus.d)); setWho({d:focus.d,t:focus.t}); setPicked([]); setMoving(null); onFocusDone&&onFocusDone(); },[focus]);
   // Quién va a una clase: nombre de pila + inicial y foto (lo mismo que se ve en la comunidad).
   const peopleAt=(d,t)=>allSessions.filter(s=>s.date===d&&s.time===t).map(s=>{ const me=s.client_id===client.id, c=(allClients||[]).find(x=>x.id===s.client_id)||{};
     const nm=me?"Tú":(c.name?(String(c.name).split(" ")[0]+(String(c.name).split(" ")[1]?" "+String(c.name).split(" ")[1][0]+".":"")):(s.first_name||"Alguien"));
@@ -10219,6 +10223,13 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   // Cambiar una clase reservada: solo con MOVE_H horas de antelación (lo comprueba también el servidor).
   const MOVE_H=(config&&config.moveHours!=null)?Number(config.moveHours):6;
   const canMove=(m)=>!!(m&&m.id&&m.status!=="completed"&&new Date(`${m.date}T${String(m.time).slice(0,5)}:00`).getTime()-Date.now()>=MOVE_H*3600000);
+  // Anular su clase (misma antelación): la plaza y la sesión del bono quedan libres.
+  const cancelMine=async(m)=>{ if(!window.confirm(`¿Anular tu clase del ${fmtDate(m.date)} a las ${m.time}? La sesión vuelve a tu bono.`)) return;
+    setSaving(true); const r=await sb.rpc("cancel_my_booking",{p_id:m.id}); setSaving(false);
+    if(r.error){ const msg=String(r.error.message||"");
+      return notify(/cancel_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo anular la clase","err"); }
+    setWho(null); await loadAll(); notify("Clase anulada ✓ · la sesión vuelve a tu bono"); };
+  const hasUpcoming=allSessions.some(s=>s.client_id===client.id&&s.status!=="completed"&&(s.date>TODAY||(s.date===TODAY&&s.time>nowHM)));
   const freeAt=(d,t)=>Math.max(0,capOf(t)-allSessions.filter(s=>s.date===d&&s.time===t).length);
   const myWait=(d,t)=>(waitlist||[]).find(w=>w.client_id===client.id&&w.date===d&&w.time===t);
   const myOpen=(d)=>(opens||[]).find(o=>o.date===d);
@@ -10381,8 +10392,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           </div>
           :<div style={{fontSize:12,color:"rgba(255,255,255,.6)",marginTop:5}}>Aún no hay nadie apuntado. ¡Sé el primero! 💪</div>}
           {m&&m.status!=="completed"&&(canMove(m)
-            ?<button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{marginTop:8,width:"100%",padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
-            :<div data-move-late="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>Faltan menos de {MOVE_H} h: ya no se puede cambiar desde la app. Escribe a tu trainer.</div>)}
+            ?<div style={{display:"flex",gap:6,marginTop:8}}>
+              <button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
+              <button type="button" data-cancel="1" disabled={saving} onClick={()=>cancelMine(m)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Anular</button>
+            </div>
+            :<div data-move-late="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>Faltan menos de {MOVE_H} h: ya no se puede cambiar ni anular desde la app. Escribe a tu trainer.</div>)}
         </div>; })()}
       {/* Confirmar: botón tipo píldora */}
       <div style={{position:"relative",marginTop:(who||picked.length)?0:10,flexShrink:0,pointerEvents:"auto"}}>
@@ -10394,7 +10408,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           </div>
           :embedded?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
             <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{hybrid&&<span style={{color:"#fcd34d"}}>● open</span>}
-            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>Toca una clase para ver quién va 👥</span>}
+            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Toca tu clase para cambiarla o anularla · o cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
           </div>}
       </div>
       </div>
