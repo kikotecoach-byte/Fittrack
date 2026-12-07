@@ -14,6 +14,8 @@
 //   {action:"unsubscribe", endpoint}       → lo quita (el suyo)
 //   {action:"status", endpoint}            → {on, devices}
 //   {action:"test"}                        → aviso de prueba a sus móviles
+//   {action:"cancel", id}                  → un atleta ha anulado su clase (lo llama la
+//                                            base de datos; id de booking_cancels)
 //   {action:"booking", ids}                → lo llama la base de datos cuando un
 //                                            cliente reserva clase(s); manda el aviso
 //   {action:"forum", id}                   → nueva publicación en la comunidad:
@@ -204,6 +206,20 @@ export async function handle(req: Request): Promise<Response> {
   try {
     switch (b.action) {
       case "key": return json({ publicKey: (await getVapid()).publicKey });
+      case "cancel": {
+        // Anulación hecha por un atleta: los datos se leen de booking_cancels (no del cuerpo),
+        // así nadie puede inventarse un aviso.
+        if (!/^[0-9a-f-]{8,40}$/i.test(String(b.id || ""))) return json({ error: "bad" }, 400);
+        const r = await rest(`booking_cancels?id=eq.${b.id}&select=*`); const row = r.data && r.data[0];
+        if (!row) return json({ skipped: "no existe" });
+        const d = await rest("push_sent?on_conflict=key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ key: `cancel:${b.id}` }) });
+        if (!d.ok || !d.data || !d.data.length) return json({ skipped: "ya avisado" });
+        const c = await rest(`clients?id=eq.${row.client_id}&select=name`); const name = (c.data && c.data[0] && c.data[0].name) || "Un cliente";
+        const day = String(row.date || "").slice(0, 10), hour = String(row.time || "").slice(0, 5);
+        const msg = { title: `❌ ${String(name).split(" ")[0]} ha anulado su clase`, body: `${fmtDay(day)}${hour ? " · " + hour : ""} · la plaza queda libre`,
+          tag: `kk-cancel-${b.id}`, url: "/?aviso=reserva" };
+        return json({ sent: await sendAll(msg) });
+      }
       case "booking": {
         const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x: string) => /^[0-9a-f-]+$/i.test(x)).slice(0, 50);
         if (!ids.length) return json({ error: "bad" }, 400);
