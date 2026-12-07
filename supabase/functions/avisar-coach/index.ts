@@ -119,19 +119,26 @@ async function caller(req: Request): Promise<{ uid: string; admin: boolean; clie
 }
 
 // to: "coach" (móviles del coach) · "athletes" (de los atletas, salvo `except`) · user_id concreto
-async function sendAll(data: Record<string, unknown>, to: string = "coach", except?: string | null) {
+// out (opcional): aquí se apunta por qué no se entregó a cada móvil (para el aviso de prueba).
+async function sendAll(data: Record<string, unknown>, to: string = "coach", except?: string | null, out?: unknown[]) {
   const v = await getVapid();
   const f = to === "coach" ? "&client_id=is.null" : to === "athletes" ? `&client_id=not.is.null${except ? `&client_id=neq.${except}` : ""}`
     : to.startsWith("client:") ? `&client_id=eq.${to.slice(7)}` : `&user_id=eq.${to}`;
   const r = await rest(`push_subs?select=id,endpoint,p256dh,auth${f}`);
   let sent = 0;
+  if (!r.ok) console.log("avisar-coach: no se pudo leer push_subs", r.status, JSON.stringify(r.data));
   for (const s of (r.data || [])) {
+    const host = (() => { try { return new URL(s.endpoint).host; } catch (_) { return "?"; } })();
     try {
       const res = await sendPush({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, data, v, SUBJECT);
+      if (res.ok) { sent++; continue; }
+      const why = (await res.text().catch(() => "")).slice(0, 160);
+      console.log("avisar-coach: no entregado", host, res.status, why);
+      out && out.push({ host, status: res.status, why });
       if (res.status === 404 || res.status === 410) await rest(`push_subs?id=eq.${s.id}`, { method: "DELETE" }); // ese móvil ya no existe
-      else if (res.ok) sent++;
-    } catch (_) { /* sigue con los demás */ }
+    } catch (e) { console.log("avisar-coach: error al enviar", host, String(e)); out && out.push({ host, status: 0, why: String(e).slice(0, 160) }); }
   }
+  console.log("avisar-coach:", String((data as any).tag || ""), "→", to, "·", sent, "de", (r.data || []).length, "móviles");
   return sent;
 }
 
@@ -284,9 +291,12 @@ export async function handle(req: Request): Promise<Response> {
           const all = await rest(`push_subs?user_id=eq.${uid}&select=endpoint`);
           return json({ on: !!(all.data || []).some((x: any) => x.endpoint === b.endpoint), devices: (all.data || []).length });
         }
-        if (b.action === "test") return json({ sent: await sendAll(me.admin
-          ? { title: "🔔 Avisos activados", body: "Así te llegará cuando un cliente reserve una clase 📅", tag: "kk-test", url: "/" }
-          : { title: "🔔 Avisos activados", body: "Te avisaremos de lo nuevo en la comunidad 💬", tag: "kk-test", url: "/" }, uid) });
+        if (b.action === "test") { const errs: unknown[] = [];
+          const sent = await sendAll(me.admin
+            ? { title: "🔔 Avisos activados", body: "Así te llegará cuando un cliente reserve una clase 📅", tag: "kk-test", url: "/" }
+            : { title: "🔔 Avisos activados", body: "Te avisaremos de lo nuevo en la comunidad 💬", tag: "kk-test", url: "/" }, uid, null, errs);
+          const all = await rest(`push_subs?user_id=eq.${uid}&select=id,client_id`);
+          return json({ sent, errs, devices: (all.data || []).length, asCoach: (all.data || []).filter((x: any) => !x.client_id).length, admin: me.admin }); }
         return json({ error: "acción desconocida" }, 400);
       }
     }
