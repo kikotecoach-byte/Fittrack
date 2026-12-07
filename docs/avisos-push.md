@@ -19,7 +19,12 @@ Cuando un cliente **termina su entreno** te llega un aviso al móvil **aunque te
 2. En el nombre de la función escribe `avisar-coach`.
 3. Borra el código de ejemplo y pega el contenido de
    [`supabase/functions/avisar-coach/index.ts`](../supabase/functions/avisar-coach/index.ts).
-4. Pulsa **Deploy function**. Deja «Verify JWT» activado, que es lo que viene por defecto.
+4. Pulsa **Deploy function**.
+5. En la pestaña **Settings** de la función, **desactiva «Verify JWT»** (o «Enforce JWT verification») y guarda.
+   Si se queda activado, los avisos que lanza la base de datos (reservas, anulaciones, comunidad) se
+   rechazan con `401 UNAUTHORIZED_INVALID_JWT_FORMAT` y no llega nada. La función ya comprueba por su
+   cuenta quién llama cuando un móvil se apunta o pide la prueba, y los avisos de la base de datos
+   leen los datos de la propia base de datos, así que no se pueden inventar.
 
 No hace falta configurar claves ni secretos. La función crea sola sus claves la primera vez y las guarda en una tabla privada.
 
@@ -32,6 +37,7 @@ Supabase → **SQL Editor** → pega [`docs/avisos-push.sql`](avisos-push.sql) �
 - También puedes activarlo en el ordenador. En **Alertas → «Avisos en tu móvil»** verás el estado y podrás **Enviar prueba** o **Desactivar**.
 
 ## Si no llega
+- **En Supabase → SQL Editor, `select status_code, content from net._http_response order by created desc limit 5;` da 401 `UNAUTHORIZED_INVALID_JWT_FORMAT`:** desactiva «Verify JWT» en la función (paso 1.5).
 - **La tarjeta pone «Falta un paso en Supabase»:** te falta el paso 1 o el 2.
 - **La tarjeta pone «Bloqueados en el navegador»:** activa las notificaciones de la app en los ajustes del navegador o del móvil.
 - **iPhone:** solo funciona con la app añadida a la pantalla de inicio y abierta desde ese icono.

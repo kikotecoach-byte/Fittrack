@@ -7,6 +7,9 @@
 // Via Editor → nombre «avisar-coach» → pega este archivo → Deploy.
 // No necesita secretos: las claves VAPID se crean solas la primera vez y se
 // guardan en la tabla privada push_config (docs/avisos-push.sql).
+// IMPORTANTE: en Settings de la función, «Verify JWT» DESACTIVADO. Si no, las
+// llamadas de la base de datos se rechazan (401 UNAUTHORIZED_INVALID_JWT_FORMAT).
+// La función comprueba ella misma quién llama (caller) donde hace falta.
 //
 // Acciones (POST JSON):
 //   {action:"key"}                         → {publicKey}
