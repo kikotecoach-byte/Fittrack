@@ -89,15 +89,27 @@ end $$;
 revoke all on function public.move_my_booking(uuid, text, text) from public, anon;
 grant execute on function public.move_my_booking(uuid, text, text) to authenticated;
 
--- Anular su clase: misma antelación mínima. La plaza y la sesión del bono quedan libres.
+-- Anulaciones (para avisarte al móvil). Privada: solo la usa el servidor.
+create table if not exists public.booking_cancels (
+  id uuid primary key default gen_random_uuid(),
+  client_id uuid,
+  date text,
+  time text,
+  at timestamptz default now()
+);
+alter table public.booking_cancels enable row level security;
+
+-- Anular su clase: misma antelación mínima. La plaza y la sesión del bono quedan libres,
+-- y te llega un aviso al móvil («❌ Ana ha anulado su clase»).
 create or replace function public.cancel_my_booking(p_id uuid)
 returns jsonb
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare
   me    uuid := public.my_client_id();
   s     record;
   cfg   jsonb;
   horas int;
+  aviso uuid;
 begin
   if me is null then raise exception 'Solo para atletas'; end if;
   select * into s from public.sessions where id = p_id and client_id = me for update;
@@ -110,6 +122,19 @@ begin
     raise exception 'Solo se puede anular con % h de antelación. Escribe a tu trainer.', horas;
   end if;
   delete from public.sessions where id = s.id;
+  -- Aviso al móvil del coach (si falla, la anulación sigue adelante).
+  begin
+    insert into public.booking_cancels (client_id, date, time)
+    values (me, s.date::text, left(s.time::text, 5)) returning id into aviso;
+    perform net.http_post(
+      url     := 'https://enknfffiyexuvodqlfmh.supabase.co/functions/v1/avisar-coach',
+      body    := jsonb_build_object('action','cancel','id',aviso),
+      headers := jsonb_build_object(
+        'Content-Type','application/json',
+        -- clave pública (anon) de la app: la misma que ya va en index.html
+        'Authorization','Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVua25mZmZpeWV4dXZvZHFsZm1oIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3MTE4NTUsImV4cCI6MjA5MjI4Nzg1NX0.9VvbzXpPiKBJAnbwHIbIivixfnhENoL4LR_s2KtX7yY'));
+  exception when others then null;
+  end;
   return jsonb_build_object('ok', true);
 end $$;
 
