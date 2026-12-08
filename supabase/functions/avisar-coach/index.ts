@@ -17,6 +17,8 @@
 //   {action:"unsubscribe", endpoint}       → lo quita (el suyo)
 //   {action:"status", endpoint}            → {on, devices}
 //   {action:"test"}                        → aviso de prueba a sus móviles
+//   {action:"vacation", ids}               → el coach ha enviado un plan de vacaciones:
+//                                            aviso al móvil de esos atletas (solo el coach)
 //   {action:"cancel", id}                  → un atleta ha anulado su clase (lo llama la
 //                                            base de datos; id de booking_cancels)
 //   {action:"booking", ids}                → lo llama la base de datos cuando un
@@ -300,6 +302,18 @@ export async function handle(req: Request): Promise<Response> {
             : { title: "🔔 Avisos activados", body: "Te avisaremos de lo nuevo en la comunidad 💬", tag: "kk-test", url: "/" }, uid, null, errs);
           const all = await rest(`push_subs?user_id=eq.${uid}&select=id,client_id`);
           return json({ sent, errs, devices: (all.data || []).length, asCoach: (all.data || []).filter((x: any) => !x.client_id).length, admin: me.admin }); }
+        if (b.action === "vacation") {
+          if (!me.admin) return json({ error: "solo el coach" }, 403);
+          const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x: string) => /^[0-9a-f-]{8,40}$/i.test(x)).slice(0, 200);
+          let sent = 0;
+          for (const id of ids) {
+            const c = await rest(`clients?id=eq.${id}&select=name,profile`); const row = c.data && c.data[0];
+            const v = row && row.profile && row.profile.vacation_plan; if (!v || !v.from || !v.to) continue;
+            sent += await sendAll({ title: `🏖️ ¡${String(row.name || "").split(" ")[0] || "Hola"}, tu plan de vacaciones está listo!`,
+              body: `Del ${fmtDay(String(v.from))} al ${fmtDay(String(v.to))} · entrenos, hábitos y recursos en tu Inicio`, tag: `kk-vac-${id}`, url: "/?aviso=vacaciones" }, `client:${id}`);
+          }
+          return json({ sent });
+        }
         return json({ error: "acción desconocida" }, 400);
       }
     }
