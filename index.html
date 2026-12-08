@@ -5665,6 +5665,9 @@ function ClientQuickView({loadAll,notify,client,date,sessions,history,progress,r
           onSetType={onSetType} onPlanWeek={onPlanWeek} onCopyWeek={onCopyWeek} onAdjust={onAdjust} onOpenHistory={onOpenHistory} onEditSession={onEditSession}/>
 
         </Fold>
+        <Fold id="vacaciones" icon="🏖️" title="Vacaciones" sub={vacOf(client)?`Del ${fmtDate(vacOf(client).from)} al ${fmtDate(vacOf(client).to)}`:"Entrenos, hábitos y recursos para cuando se va"}>
+          <VacationCoach client={client} assignedSessions={assignedSessions} assignedExercises={assignedExercises} loadAll={loadAll} notify={notify}/>
+        </Fold>
         <Fold id="perfil" icon="👤" title="Perfil, objetivos y notas" sub={`Nivel ${LEVEL_LABEL[levelOf(client)]||levelOf(client)} · ${client.goal==="estetica"?"Estética/Masa":"Salud"}`}>
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,flexWrap:"wrap"}}>
           <span className="lbl" style={{marginBottom:0}}>NIVEL</span>
@@ -6061,6 +6064,7 @@ function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assign
                   :<select value={curType||""} onChange={e=>{const v=e.target.value; onSetType(d,v||undefined);}} onClick={e=>e.stopPropagation()}
                       style={{flex:1,minWidth:0,appearance:"none",fontSize:12,fontWeight:700,color:asig?"#0284c7":"#65a30d",border:"1px solid #dbe2ec",borderRadius:8,padding:"6px 8px",background:"#fff",cursor:"pointer"}}>
                       {!curType&&<option value="">{isReal?"— elegir tipo —":"＋ asignar entreno"}</option>}
+                      {curType&&!DAY_TYPES.some(([id])=>id===curType)&&<option value={curType}>{DAY_LABEL[curType]||curType}</option>}
                       {DAY_TYPES.map(([id,lbl])=><option key={id} value={id}>{lbl}</option>)}
                     </select>}
                 {exs.length>0&&(()=>{ const v=sessionVolume(exs.map(e=>({name:e.exercise_name,sets:e.sets,proto:e.protocol}))); const t=levelTarget(lvl,blockForDate(annualBlocks,d,client),client.goal); const ok=v.ex<3||(v.sets>=t.min&&v.sets<=t.max); return v.sets>0&&<span title={`Series de trabajo (objetivo ${t.min}-${t.max})`} className="mono" style={{flexShrink:0,fontSize:10,fontWeight:800,color:ok?"#15803d":"#b45309",background:ok?"#f0fdf4":"#fffbeb",border:`1px solid ${ok?"#bbf7d0":"#fde68a"}`,borderRadius:20,padding:"1px 6px"}}>{v.sets} ser.</span>; })()}
@@ -8797,6 +8801,222 @@ function DietCoachBox({client,onEdit}){
   </div>;
 }
 
+// ── VACACIONES (plan en clients.profile.vacation_plan · hábitos en habit_logs) ──
+// El coach prepara, para unas fechas: entrenos sin gimnasio (se crean como sus sesiones
+// de esos días), hábitos diarios para marcar, recursos (enlaces o consejos) y un mensaje.
+// El atleta lo ve en su Inicio desde 3 días antes hasta el último día.
+const VAC_HABITS = [["pasos","🚶 8.000 pasos"],["agua","💧 2 L de agua"],["sueno","😴 Dormir 7-8 h"],["movilidad","🧘 10 min de movilidad"],
+  ["proteina","🍗 Proteína en cada comida"],["verdura","🥗 Fruta y verdura"],["alcohol","🍷 Alcohol con moderación"],["aire","☀️ Moverte al aire libre"]];
+const VAC_HABITS_DEF = ["pasos","agua","sueno","movilidad","proteina"];
+const VAC_EQUIP = [["sin","🚫 Sin material"],["gomas","🎗️ Gomas"],["mancuernas","🏋️ Mancuernas"]];
+// [nombre, series, reps, descanso (s), nota]
+const VAC_ROUTINES = {
+  sin:[
+    {t:"Pierna y core",ex:[["Sentadilla al aire (air squat)",3,"15-20",45],["Zancada inversa",3,"10/lado",45],["Puente de glúteo",3,"15-20",45],["Sentadilla isométrica en pared (wall sit)",3,"40s",45],["Plancha frontal",3,"40s",45],["Mountain climbers",3,"30s",45]]},
+    {t:"Torso",ex:[["Flexiones",3,"8-15",60,"Si cuestan, con las rodillas apoyadas o las manos en un banco"],["Remo invertido (peso corporal)",3,"8-12",60,"Bajo una mesa robusta o con una toalla en una puerta"],["Flexiones pica (hombro)",3,"6-10",60],["Fondos de tríceps (banco)",3,"10-15",45,"En una silla o un banco"],["Superman",3,"12",45],["Plancha lateral",3,"30s/lado",45]]},
+    {t:"Metabólico",ex:[["Burpees",3,"10",45],["Sentadilla con salto",3,"12",45],["Mountain climbers",3,"30s",30],["Zancada caminando",3,"20",45],["Jumping jacks",3,"40s",30],["Dead bug",3,"10/lado",30]]}],
+  gomas:[
+    {t:"Pierna con gomas",ex:[["Sentadilla con goma",3,"15",45],["Puente de glúteo con goma",3,"15-20",45],["Peso muerto rumano con goma",3,"12",45],["Zancada inversa",3,"10/lado",45],["Activación de glúteo (banda)",3,"15",30],["Pallof press con goma",3,"12/lado",30]]},
+    {t:"Torso con gomas",ex:[["Remo con goma",3,"12-15",45],["Press de pecho con goma",3,"12-15",45],["Press de hombro con goma",3,"12",45],["Face pull con goma",3,"15",30],["Curl con goma",3,"12-15",30],["Extensión de tríceps con goma",3,"12-15",30]]},
+    {t:"Circuito con gomas",ex:[["Sentadilla con goma",3,"20",30],["Remo con goma",3,"20",30],["Burpees",3,"10",45],["Press de pecho con goma",3,"15",30],["Mountain climbers",3,"30s",30],["Plancha frontal",3,"40s",30]]}],
+  mancuernas:[
+    {t:"Pierna con mancuernas",ex:[["Sentadilla goblet",3,"10-12",60],["Peso muerto rumano con mancuernas",3,"10",60],["Zancadas con mancuernas",3,"10/lado",60],["Puente de glúteo con mancuerna",3,"12-15",45],["Plancha frontal",3,"40s",45],["Dead bug",3,"10/lado",30]]},
+    {t:"Torso con mancuernas",ex:[["Press de suelo con mancuernas",3,"10-12",60],["Remo con mancuerna",3,"10/lado",60],["Press de hombro con mancuernas",3,"10",60],["Elevaciones laterales",3,"12-15",45],["Curl con mancuernas",3,"12",45],["Fondos de tríceps (banco)",3,"12",45,"En una silla o un banco"]]},
+    {t:"Metabólico con mancuernas",ex:[["Thrusters con mancuernas",3,"10",60],["Burpees",3,"10",45],["Paseo del granjero con mancuernas",3,"40 m",45],["Zancada caminando",3,"20",45],["Mountain climbers",3,"30s",30],["Plancha frontal",3,"40s",30]]}],
+};
+const VAC_DAYS = {2:[1,4],3:[1,3,5],4:[1,2,4,5],5:[1,2,3,4,5]};
+const vacOf = (c) => { const v=profileOf(c).vacation_plan; return v&&typeof v==="object"&&v.from&&v.to?v:null; };
+// El atleta lo ve desde 3 días antes hasta el último día.
+const vacVisible = (c) => { const v=vacOf(c); return !!v&&TODAY>=addDays(v.from,-3)&&TODAY<=v.to; };
+const vacHabits = (v) => [...VAC_HABITS.filter(([k])=>(v.habits||[]).includes(k)),...(v.custom||[]).map((t,i)=>["c"+i,"✅ "+t])];
+const vacDates = (from,to) => { const out=[]; for(let d=from; d<=to&&out.length<120; d=addDays(d,1)) out.push(d); return out; };
+// Días de entreno dentro de las fechas (si no cae ninguno, uno de cada dos días).
+const vacWorkoutDays = (from,to,n) => { if(!n) return []; const all=vacDates(from,to), wd=VAC_DAYS[n]||VAC_DAYS[3];
+  const pick=all.filter(d=>wd.includes(new Date(d+"T12:00:00").getDay())); return pick.length?pick:all.filter((d,i)=>i%2===0).slice(0,n); };
+// Ejercicios de un entreno según material y duración (20 min: 4 ej · 30: 5 · 45: 6 con 4 series).
+const vacRoutine = (equip,i,mins) => { const R=(VAC_ROUTINES[equip]||VAC_ROUTINES.sin)[i%3], n=mins>=45?6:mins>=30?5:4, sets=mins>=45?4:3;
+  return {t:R.t,ex:R.ex.slice(0,n).map(([name,_s,reps,rest,note])=>({name,sets,reps,rest,note:note||""}))}; };
+const isVacSession = (a) => !!a&&a.day_type==="vacaciones";
+
+// Ficha del coach: crear / ver / quitar el plan de vacaciones.
+function VacationCoach({client,assignedSessions,assignedExercises,loadAll,notify}){
+  // La ficha puede tener el cliente de cuando se abrió: lo guardado aquí manda hasta que cambie de cliente.
+  const [local,setLocal]=React.useState(undefined);
+  React.useEffect(()=>{ setLocal(undefined); },[client.id]);
+  const cur=local!==undefined?local:vacOf(client);
+  const blank=()=>({from:addDays(TODAY,7),to:addDays(TODAY,13),days:3,equip:"sin",mins:30,habits:VAC_HABITS_DEF.slice(),custom:[],res:[],note:""});
+  const [f,setF]=React.useState(null); // formulario abierto
+  const [busy,setBusy]=React.useState(false);
+  const [logs,setLogs]=React.useState(null);
+  const [cust,setCust]=React.useState(""); const [rt,setRt]=React.useState(""); const [ru,setRu]=React.useState("");
+  React.useEffect(()=>{ if(!cur) return; let off=false; (async()=>{ try{ const r=await sb.from("habit_logs").select("*").eq("client_id",client.id).gte("date",cur.from).lte("date",cur.to);
+    if(!off) setLogs(r&&!r.error?(r.data||[]):"missing"); }catch(e){ if(!off) setLogs("missing"); } })(); return ()=>{ off=true; }; },[client.id,cur&&cur.from,cur&&cur.to]);
+  const mine=(assignedSessions||[]).filter(a=>a.client_id===client.id);
+  const vacSess=cur?mine.filter(a=>isVacSession(a)&&a.date>=cur.from&&a.date<=cur.to).sort((a,b)=>a.date.localeCompare(b.date)):[];
+  const exsOf=(a)=>(assignedExercises||[]).filter(e=>e.session_id===a.id);
+  const sessDone=(a)=>a.status==="done"||a.status==="completed"||(exsOf(a).length>0&&exsOf(a).every(e=>e.done));
+  const tog=(k)=>setF(x=>({...x,habits:x.habits.includes(k)?x.habits.filter(z=>z!==k):[...x.habits,k]}));
+  const chip=(on,label,onClick,data)=><button key={label} type="button" data-vac={data} aria-pressed={on} onClick={onClick} style={{fontSize:12,fontWeight:700,padding:"6px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#334155"}}>{label}</button>;
+  const send=async()=>{ if(!f.from||!f.to||f.to<f.from) return notify("Revisa las fechas","err");
+    const days=vacWorkoutDays(f.from,f.to,f.days), taken=days.filter(d=>mine.some(a=>a.date===d&&!isVacSession(a)));
+    if(taken.length&&!window.confirm(`${taken.length} de esos días ya tienen un entreno preparado (${taken.map(fmtDate).join(", ")}). Se dejan como están y no se pone el de vacaciones. ¿Seguir?`)) return;
+    setBusy(true);
+    // Quita los entrenos de vacaciones anteriores sin hacer (si se rehace el plan).
+    const old=mine.filter(a=>isVacSession(a)&&!sessDone(a)&&a.date>=TODAY);
+    if(old.length){ await sb.from("assigned_exercises").delete().in("session_id",old.map(a=>a.id)); await sb.from("assigned_sessions").delete().in("id",old.map(a=>a.id)); }
+    let made=0, err=null;
+    for(const [i,d] of days.filter(d=>!taken.includes(d)).entries()){ const R=vacRoutine(f.equip,i,f.mins);
+      let ins=await sb.from("assigned_sessions").insert({client_id:client.id,date:d,status:"pending",day_type:"vacaciones"}).select().single();
+      if(ins.error) ins=await sb.from("assigned_sessions").insert({client_id:client.id,date:d,status:"pending"}).select().single();
+      if(ins.error||!ins.data){ err=ins.error; break; }
+      const rows=R.ex.map((e,j)=>({session_id:ins.data.id,exercise_name:e.name,sets:e.sets,reps:e.reps,rest_seconds:e.rest,order_index:j,prescribed_weight:null,
+        protocol:isIsoRow({exercise_name:e.name,reps:e.reps})?"isometrico":"",notes:[j===0?`🏖️ ${R.t}`:"",e.note].filter(Boolean).join(" · ")}));
+      const r2=await sb.from("assigned_exercises").insert(rows); if(r2.error){ err=r2.error; break; } made++; }
+    const plan={from:f.from,to:f.to,days:f.days,equip:f.equip,mins:f.mins,habits:f.habits,custom:f.custom,res:f.res.filter(x=>x.t||x.u),note:f.note.trim(),sent:TODAY};
+    const r=await sb.from("clients").update({profile:{...profileOf(client),vacation_plan:plan}}).eq("id",client.id).select("id");
+    await loadAll(); setBusy(false);
+    if(r.error||(Array.isArray(r.data)&&!r.data.length)) return notify("No se pudo guardar el plan"+(r.error?": "+r.error.message:" (sesión caducada)"),"err");
+    setLocal(plan);
+    if(err) notify(`Plan guardado, pero solo ${made} de ${days.length-taken.length} entrenos: ${err.message||err}`,"err");
+    else notify(`🏖️ Plan de vacaciones enviado · ${made} entreno${made!==1?"s":""} · ${plan.habits.length+plan.custom.length} hábitos`);
+    setF(null); };
+  const remove=async()=>{ if(!window.confirm(`¿Quitar el plan de vacaciones de ${client.name.split(" ")[0]}? Se borran también los entrenos de vacaciones que aún no ha hecho.`)) return; setBusy(true);
+    const old=mine.filter(a=>isVacSession(a)&&!sessDone(a));
+    if(old.length){ await sb.from("assigned_exercises").delete().in("session_id",old.map(a=>a.id)); await sb.from("assigned_sessions").delete().in("id",old.map(a=>a.id)); }
+    const p={...profileOf(client)}; delete p.vacation_plan; const r=await sb.from("clients").update({profile:p}).eq("id",client.id);
+    await loadAll(); setBusy(false); if(!r.error) setLocal(null); notify(r.error?"No se pudo quitar":"Plan de vacaciones quitado",r.error?"err":undefined); };
+  const wa=cur&&client.phone?waLink(client.phone,`¡Hola ${client.name.split(" ")[0]}! 🏖️ Te he preparado un plan para tus vacaciones (del ${fmtDate(cur.from)} al ${fmtDate(cur.to)}): entrenos sin gimnasio, hábitos para cada día y recursos. Lo tienes en la app, en Inicio. ¡Disfruta! 💪`):null;
+  if(!f) return <div data-vaccoach="1">
+    {!cur?<>
+      <div style={{fontSize:12,color:"#475569",lineHeight:1.45,marginBottom:10}}>Para cuando se va de viaje: entrenos sin gimnasio (con lo que tenga), hábitos para marcar cada día y recursos. Lo verá en su Inicio desde 3 días antes.</div>
+      <button type="button" className="btn sky" style={{width:"100%",padding:11,justifyContent:"center",fontWeight:800}} onClick={()=>setF(blank())}>🏖️ Preparar plan de vacaciones</button>
+    </>:<>
+      <div style={{background:"#eff6ff",border:"1px solid #bcd3ee",borderRadius:12,padding:"10px 12px",marginBottom:8}}>
+        <div style={{fontSize:13,fontWeight:800,color:"#0f172a"}}>🏖️ Del {fmtDate(cur.from)} al {fmtDate(cur.to)}</div>
+        <div style={{fontSize:11.5,color:"#475569",marginTop:3,lineHeight:1.45}}>
+          {cur.days?`🏋️ ${vacSess.length} entreno${vacSess.length!==1?"s":""} (${(VAC_EQUIP.find(x=>x[0]===cur.equip)||["","Sin material"])[1].replace(/^\S+\s/,"").toLowerCase()}, ${cur.mins} min) · ${vacSess.filter(sessDone).length} hecho${vacSess.filter(sessDone).length!==1?"s":""}`:"Sin entrenos"}
+          {" · "}✅ {vacHabits(cur).length} hábitos{cur.res&&cur.res.length?` · 📎 ${cur.res.length} recurso${cur.res.length>1?"s":""}`:""}</div>
+        {(()=>{ if(logs==="missing") return <div style={{fontSize:11,color:"#b45309",marginTop:4}}>Para ver los hábitos que marca, ejecuta docs/vacaciones.sql en Supabase.</div>;
+          if(!logs||TODAY<cur.from) return null; const hs=vacHabits(cur), days=vacDates(cur.from,TODAY<cur.to?TODAY:cur.to);
+          const pct=hs.length&&days.length?Math.round(days.reduce((s,d)=>{ const x=logs.find(l=>String(l.date).slice(0,10)===d); return s+(x?(x.done||[]).filter(k=>hs.some(h=>h[0]===k)).length:0); },0)/(hs.length*days.length)*100):0;
+          return <div style={{fontSize:11.5,fontWeight:800,color:pct>=70?"#15803d":pct>=40?"#b45309":"#dc2626",marginTop:4}}>Hábitos cumplidos: {pct}% ({days.length} día{days.length!==1?"s":""})</div>; })()}
+      </div>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+        <button type="button" className="btn ghost" style={{flex:1,padding:9,fontSize:12,justifyContent:"center"}} disabled={busy} onClick={()=>setF({...blank(),...cur,custom:cur.custom||[],res:cur.res||[],note:cur.note||""})}>✏️ Cambiar</button>
+        {wa&&<a href={wa} target="_blank" rel="noreferrer" className="btn ghost" style={{flex:1,padding:9,fontSize:12,justifyContent:"center",color:"#16a34a",textDecoration:"none"}}>📱 Avisar por WhatsApp</a>}
+        <button type="button" className="btn ghost" style={{padding:"9px 11px",fontSize:12,color:"#dc2626"}} disabled={busy} onClick={remove}>🗑 Quitar</button>
+      </div>
+    </>}
+  </div>;
+  const nDays=vacWorkoutDays(f.from,f.to,f.days).length;
+  return <div data-vacform="1" style={{display:"flex",flexDirection:"column",gap:12}}>
+    <div style={{display:"flex",gap:8}}>
+      <label style={{flex:1,fontSize:11,fontWeight:800,color:"#64748b"}}>DESDE<input type="date" className="inp" data-vac="from" value={f.from} onChange={e=>setF({...f,from:e.target.value})} style={{marginTop:3,padding:"8px 9px"}}/></label>
+      <label style={{flex:1,fontSize:11,fontWeight:800,color:"#64748b"}}>HASTA<input type="date" className="inp" data-vac="to" value={f.to} min={f.from} onChange={e=>setF({...f,to:e.target.value})} style={{marginTop:3,padding:"8px 9px"}}/></label>
+    </div>
+    <div>
+      <div style={{fontSize:11,fontWeight:800,color:"#64748b",marginBottom:5}}>🏋️ ENTRENOS · DÍAS POR SEMANA</div>
+      <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{[0,2,3,4,5].map(n=>chip(f.days===n,n?`${n} días`:"Sin entrenos",()=>setF({...f,days:n}),"days"+n))}</div>
+      {f.days>0&&<>
+        <div style={{display:"flex",gap:5,flexWrap:"wrap",marginTop:7}}>{VAC_EQUIP.map(([k,l])=>chip(f.equip===k,l,()=>setF({...f,equip:k}),"eq-"+k))}</div>
+        <div style={{display:"flex",gap:5,flexWrap:"wrap",marginTop:7}}>{[20,30,45].map(m=>chip(f.mins===m,`⏱ ${m} min`,()=>setF({...f,mins:m}),"min"+m))}</div>
+        <div style={{fontSize:11,color:"#475569",marginTop:6}}>Se crean <b>{nDays}</b> entreno{nDays!==1?"s":""} en sus días ({vacWorkoutDays(f.from,f.to,f.days).map(d=>new Date(d+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric"})).join(", ")||"—"}), alternando {(VAC_ROUTINES[f.equip]||[]).map(r=>r.t.toLowerCase()).join(" / ")}. Luego puedes cambiarlos como cualquier entreno.</div>
+      </>}
+    </div>
+    <div>
+      <div style={{fontSize:11,fontWeight:800,color:"#64748b",marginBottom:5}}>✅ HÁBITOS PARA CADA DÍA</div>
+      <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{VAC_HABITS.map(([k,l])=>chip(f.habits.includes(k),l,()=>tog(k),"h-"+k))}
+        {f.custom.map((t,i)=>chip(true,"✅ "+t+" ✕",()=>setF({...f,custom:f.custom.filter((_,j)=>j!==i)}),"hc"+i))}</div>
+      <div style={{display:"flex",gap:6,marginTop:7}}><input className="inp" data-vac="custom" placeholder="Otro hábito (p. ej. 20 sentadillas al despertar)" value={cust} onChange={e=>setCust(e.target.value)} style={{flex:1,padding:"8px 9px",fontSize:12}}/>
+        <button type="button" className="btn ghost" style={{padding:"8px 11px",fontSize:12}} disabled={!cust.trim()} onClick={()=>{ setF({...f,custom:[...f.custom,cust.trim()]}); setCust(""); }}>＋</button></div>
+    </div>
+    <div>
+      <div style={{fontSize:11,fontWeight:800,color:"#64748b",marginBottom:5}}>📎 RECURSOS (vídeos, enlaces o consejos)</div>
+      {f.res.map((x,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:6,fontSize:12,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:9,padding:"6px 8px",marginBottom:5}}>
+        <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}><b>{x.t||x.u}</b>{x.u&&x.t?<span style={{color:"#94a3b8"}}> · {x.u}</span>:null}</span>
+        <button type="button" onClick={()=>setF({...f,res:f.res.filter((_,j)=>j!==i)})} style={{border:"none",background:"none",color:"#dc2626",cursor:"pointer",fontWeight:800}}>✕</button></div>)}
+      <input className="inp" data-vac="rt" placeholder="Título (p. ej. Movilidad de cadera 10 min)" value={rt} onChange={e=>setRt(e.target.value)} style={{padding:"8px 9px",fontSize:12,marginBottom:5}}/>
+      <div style={{display:"flex",gap:6}}><input className="inp" data-vac="ru" placeholder="Enlace (opcional): YouTube, PDF…" value={ru} onChange={e=>setRu(e.target.value)} style={{flex:1,padding:"8px 9px",fontSize:12}}/>
+        <button type="button" className="btn ghost" style={{padding:"8px 11px",fontSize:12}} disabled={!rt.trim()&&!ru.trim()} onClick={()=>{ let u=ru.trim(); if(u&&!/^https?:\/\//i.test(u)) u="https://"+u; setF({...f,res:[...f.res,{t:rt.trim(),u}]}); setRt(""); setRu(""); }}>＋</button></div>
+    </div>
+    <label style={{fontSize:11,fontWeight:800,color:"#64748b"}}>💬 MENSAJE PARA EL VIAJE
+      <textarea className="inp" data-vac="note" rows={3} value={f.note} onChange={e=>setF({...f,note:e.target.value})} placeholder="Disfruta: muévete cada día, aunque sea caminar. Si un día no puedes entrenar, no pasa nada…" style={{marginTop:3,padding:"8px 9px",fontSize:12,resize:"vertical"}}/></label>
+    <div style={{display:"flex",gap:8}}>
+      <button type="button" data-vac="send" className="btn grn" style={{flex:1,padding:11,justifyContent:"center",fontWeight:800}} disabled={busy} onClick={send}>{busy?"Enviando…":"🏖️ Enviar plan de vacaciones"}</button>
+      <button type="button" className="btn ghost" style={{padding:"11px 14px"}} disabled={busy} onClick={()=>setF(null)}>Cancelar</button>
+    </div>
+  </div>;
+}
+
+// Atleta (Inicio): tira del plan; al tocarla, la hoja con hábitos de hoy, entrenos y recursos.
+function VacationStrip({client,onOpen}){
+  const v=vacOf(client); if(!v||!vacVisible(client)) return null;
+  const before=TODAY<v.from, dd=daysUntil(v.from);
+  return <button type="button" data-vacstrip="1" onClick={onOpen} style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",
+    background:"linear-gradient(135deg,rgba(56,189,248,.18),rgba(45,212,191,.12))",border:"1px solid rgba(56,189,248,.45)",color:DK.tx}}>
+    <span style={{fontSize:22}}>🏖️</span>
+    <span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:13.5,fontWeight:800}}>Tu plan de vacaciones</span>
+      <span style={{display:"block",fontSize:11,color:DK.mu,fontWeight:700}}>{before?`Empieza ${dd===1?"mañana":`en ${dd} días`} · del ${fmtDate(v.from)} al ${fmtDate(v.to)}`:`Hasta el ${fmtDate(v.to)} · toca para tus hábitos de hoy`}</span></span>
+    <span style={{fontSize:16,color:"#7dd3fc"}}>›</span>
+  </button>;
+}
+function VacationSheet({client,assignedSessions,assignedExercises,onGoTrain,onClose}){
+  const v=vacOf(client)||{}, hs=vacHabits(v), lsKey=`kk_vac_${client.id}`;
+  const [logs,setLogs]=React.useState(()=>{ try{ const x=JSON.parse(localStorage.getItem(lsKey)||"null"); if(x&&typeof x==="object") return x; }catch(e){} return {}; });
+  React.useEffect(()=>{ let off=false; (async()=>{ try{ const r=await sb.from("habit_logs").select("*").eq("client_id",client.id).gte("date",v.from).lte("date",v.to);
+    if(off||!r||r.error) return; const m={}; (r.data||[]).forEach(x=>{ m[String(x.date).slice(0,10)]=x.done||[]; }); setLogs(l=>({...l,...m})); }catch(e){} })(); return ()=>{ off=true; }; },[client.id]);
+  const today=logs[TODAY]||[], inRange=TODAY>=v.from&&TODAY<=v.to;
+  const toggle=async(k)=>{ const nx=today.includes(k)?today.filter(x=>x!==k):[...today,k]; const all={...logs,[TODAY]:nx}; setLogs(all);
+    try{ localStorage.setItem(lsKey,JSON.stringify(all)); }catch(e){}
+    try{ await sb.from("habit_logs").upsert({client_id:client.id,date:TODAY,done:nx,updated_at:new Date().toISOString()},{onConflict:"client_id,date"}); }catch(e){} };
+  const sess=(assignedSessions||[]).filter(a=>a.client_id===client.id&&isVacSession(a)&&a.date>=v.from&&a.date<=v.to).sort((a,b)=>a.date.localeCompare(b.date));
+  const exsOf=(a)=>(assignedExercises||[]).filter(e=>e.session_id===a.id).sort((x,y)=>(x.order_index||0)-(y.order_index||0));
+  const done=(a)=>a.status==="done"||a.status==="completed"||(exsOf(a).length>0&&exsOf(a).every(e=>e.done));
+  const nDone=hs.filter(([k])=>today.includes(k)).length, allDone=hs.length>0&&nDone===hs.length;
+  const days=vacDates(v.from,v.to);
+  return <div className="ovl" onClick={onClose} style={{zIndex:420}}>
+    <div className="mdl fade" role="dialog" aria-label="Tu plan de vacaciones" data-vacsheet="1" onClick={e=>e.stopPropagation()} style={{maxWidth:460,maxHeight:"90vh",overflowY:"auto",background:DK.bg,color:DK.tx,border:`1px solid ${DK.line}`}}>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
+        <span style={{fontSize:30}}>🏖️</span>
+        <div style={{flex:1,minWidth:0}}><div style={{fontSize:18,fontWeight:800}}>Tu plan de vacaciones</div>
+          <div style={{fontSize:12,color:DK.mu,fontWeight:700}}>Del {fmtDate(v.from)} al {fmtDate(v.to)}</div></div>
+        <button type="button" aria-label="Cerrar" onClick={onClose} style={{border:"none",background:"transparent",color:DK.mu,fontSize:20,cursor:"pointer"}}>✕</button>
+      </div>
+      {v.note&&<div style={{fontSize:13,color:DK.sub,lineHeight:1.5,background:DK.card2,borderRadius:12,padding:"10px 12px",marginBottom:14,whiteSpace:"pre-wrap"}}><b style={{color:DK.ac2}}>💬 Tu coach:</b> {v.note}</div>}
+      {hs.length>0&&<div style={{marginBottom:16}}>
+        <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",marginBottom:8}}>
+          <span style={{fontSize:14,fontWeight:800}}>✅ Hábitos de hoy</span>
+          {inRange&&<span style={{fontSize:12,fontWeight:800,color:allDone?DK.grn:DK.mu}}>{nDone}/{hs.length}</span>}</div>
+        {!inRange&&<div style={{fontSize:12,color:DK.mu,marginBottom:8}}>Podrás marcarlos desde el {fmtDate(v.from)}.</div>}
+        <div style={{display:"flex",flexDirection:"column",gap:6}}>
+          {hs.map(([k,l])=>{ const on=today.includes(k); return <button key={k} type="button" data-habit={k} disabled={!inRange} aria-pressed={on} onClick={()=>toggle(k)} className="dk-row" style={{opacity:inRange?(on?.75:1):.5}}>
+            <span style={{width:26,height:26,borderRadius:"50%",flexShrink:0,display:"grid",placeItems:"center",fontSize:13,fontWeight:900,color:"#0b0b0e",background:on?DK.grn:"transparent",border:on?"none":`2px solid ${DK.dim}`,boxShadow:on?"0 0 10px rgba(52,211,153,.55)":"none"}}>{on?"✓":""}</span>
+            <span style={{flex:1,fontSize:14,fontWeight:800,textDecoration:on?"line-through":"none",textAlign:"left"}}>{l}</span></button>; })}
+        </div>
+        {allDone&&<div className="ember-pop" style={{textAlign:"center",fontSize:13,fontWeight:800,color:DK.grn,marginTop:8}}>¡Todos los hábitos de hoy! 🔥</div>}
+        {days.length>1&&<div style={{display:"flex",gap:4,marginTop:10}} aria-label="Días del viaje">{days.map(d=>{ const x=(logs[d]||[]).filter(k=>hs.some(h=>h[0]===k)).length, f=hs.length?x/hs.length:0;
+          return <div key={d} title={`${fmtDate(d)}: ${x}/${hs.length}`} style={{flex:1,textAlign:"center"}}><div style={{height:7,borderRadius:4,background:f>0?`rgba(52,211,153,${.25+f*.75})`:"rgba(255,255,255,.07)",outline:d===TODAY?`1.5px solid ${DK.ac2}`:"none"}}/></div>; })}</div>}
+      </div>}
+      {sess.length>0&&<div style={{marginBottom:16}}>
+        <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>🏋️ Tus entrenos</div>
+        <div style={{display:"flex",flexDirection:"column",gap:6}}>
+          {sess.map(a=>{ const ex=exsOf(a), ok=done(a), t=a.date===TODAY, title=(String((ex[0]||{}).notes||"").match(/🏖️ ([^·]+)/)||[])[1]; return <button key={a.id} type="button" data-vacwk={a.date} onClick={()=>onGoTrain(a.date)} className="dk-row" style={{border:t?`1px solid ${DK.ac2}`:undefined}}>
+            <span style={{width:40,flexShrink:0,textAlign:"center"}}><span style={{display:"block",fontSize:9,fontWeight:800,color:DK.ac2,textTransform:"uppercase"}}>{new Date(a.date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short"}).replace(".","")}</span><span style={{display:"block",fontSize:16,fontWeight:800}}>{new Date(a.date+"T12:00:00").getDate()}</span></span>
+            <span style={{flex:1,minWidth:0,textAlign:"left"}}><span style={{display:"block",fontSize:13.5,fontWeight:800}}>{(title||"Entreno").trim()}</span><span style={{display:"block",fontSize:11,color:DK.mu}}>{ex.length} ejercicios{t?" · hoy":""}</span></span>
+            <span style={{fontSize:12,fontWeight:800,color:ok?DK.grn:DK.mu}}>{ok?"✓ hecho":"›"}</span></button>; })}
+        </div>
+      </div>}
+      {(v.res||[]).length>0&&<div style={{marginBottom:6}}>
+        <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>📎 Recursos</div>
+        <div style={{display:"flex",flexDirection:"column",gap:6}}>
+          {v.res.map((x,i)=>x.u?<a key={i} href={x.u} target="_blank" rel="noreferrer" className="dk-row" style={{textDecoration:"none",color:DK.tx}}><span style={{fontSize:18}}>{/youtu/.test(x.u)?"▶️":/\.pdf/i.test(x.u)?"📄":"🔗"}</span><span style={{flex:1,minWidth:0,fontSize:13.5,fontWeight:800,overflow:"hidden",textOverflow:"ellipsis"}}>{x.t||x.u}</span><span style={{color:DK.mu}}>↗</span></a>
+            :<div key={i} className="dk-row" style={{cursor:"default"}}><span style={{fontSize:18}}>💡</span><span style={{flex:1,fontSize:13.5,fontWeight:700,lineHeight:1.4}}>{x.t}</span></div>)}
+        </div>
+      </div>}
+    </div>
+  </div>;
+}
+
 // ── RESERVAS CON APROBACIÓN DEL COACH ─────────────────────────────────────
 // Si config.approveBookings no es false, lo que reserva el atleta queda como solicitud
 // (requested:true, status "pending"): ocupa su plaza y su sesión del bono mientras tanto,
@@ -9114,6 +9334,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
     navigator.serviceWorker.addEventListener("message",h); return ()=>navigator.serviceWorker.removeEventListener("message",h); },[]);
   const nextSess=mySessions.find(s=>!s.requested);
   const [bookFocus,setBookFocus]=React.useState(null); // clase que abrir en «Reservar» (cambiar / anular)
+  const [showVac,setShowVac]=React.useState(false); // hoja del plan de vacaciones
   const nextCountdown=nextSess?daysUntil(nextSess.date):null;
   const thisMonthSessions=myHistory.filter(h=>h.date&&h.date.startsWith(TODAY.slice(0,7))).length;
 
@@ -9214,6 +9435,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
 
         {/* Inicio sin scroll: 1) tus reservas · 2) calendario para reservar · 3) tu bono, en una pantalla. */}
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
+        <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
         {client.sessions_left<=1 && (
           <div className="dk-note" style={{borderColor:client.sessions_left<=0?"rgba(248,113,113,.45)":"rgba(251,191,36,.4)"}}>
             <div style={{fontSize:13,fontWeight:800,color:client.sessions_left<=0?DK.red:DK.gold,marginBottom:9}}>
@@ -9317,6 +9539,8 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
 
       {tab==="comunidad"&&<ForumTab client={client} forum={forum} comments={forumComments} allClients={allClients} loadAll={loadAll} notify={notify}/>}
     </div>
+    {showVac&&<VacationSheet client={client} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} onClose={()=>setShowVac(false)}
+      onGoTrain={(d)=>{ setShowVac(false); setPpView(d===TODAY?"hoy":"next"); go("entreno"); }}/>}
     {showTut&&<AthleteTutorial client={client} config={config} hybrid={hyb} approve={needsApproval(config)} onClose={closeTut} onGo={go}/>}
     {/* Navegación inferior: 5 secciones, siempre a mano */}
     <nav className="portal-nav dk">
@@ -12920,6 +13144,7 @@ const DAY_TYPES = [
   ["mobility","🧘 Movilidad / Regeneración"],
 ];
 const DAY_LABEL = Object.fromEntries(DAY_TYPES);
+DAY_LABEL.vacaciones = "🏖️ Entreno de vacaciones"; // los crea el plan de vacaciones (no se elige en las listas)
 // ── PROGRAMACIÓN ONDULANTE (A/B) Y PROGRESIÓN ──────────────────────────────
 // Dentro de cada bloque del macrociclo las semanas alternan A y B: el split de
 // A se repite cada dos semanas, igual que el de B. Cada par A+B es un "ciclo";
