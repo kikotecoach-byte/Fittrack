@@ -3249,7 +3249,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -5550,7 +5550,7 @@ function Fold({id,icon,title,sub,open:o0,children}){
     {o&&<div style={{padding:"11px 12px 12px"}}>{children}</div>}
   </div>);
 }
-function ClientQuickView({loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
   const sess=(assignedSessions||[]).find(s=>s.client_id===client.id&&s.date===date);
@@ -5666,7 +5666,7 @@ function ClientQuickView({loadAll,notify,client,date,sessions,history,progress,r
 
         </Fold>
         <Fold id="vacaciones" icon="🏖️" title="Vacaciones" sub={vacOf(client)?`Del ${fmtDate(vacOf(client).from)} al ${fmtDate(vacOf(client).to)}`:"Entrenos, hábitos y recursos para cuando se va"}>
-          <VacationCoach client={client} assignedSessions={assignedSessions} assignedExercises={assignedExercises} loadAll={loadAll} notify={notify}/>
+          <VacationCoach client={client} allClients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} loadAll={loadAll} notify={notify}/>
         </Fold>
         <Fold id="perfil" icon="👤" title="Perfil, objetivos y notas" sub={`Nivel ${LEVEL_LABEL[levelOf(client)]||levelOf(client)} · ${client.goal==="estetica"?"Estética/Masa":"Salud"}`}>
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,flexWrap:"wrap"}}>
@@ -8839,7 +8839,7 @@ const vacRoutine = (equip,i,mins) => { const R=(VAC_ROUTINES[equip]||VAC_ROUTINE
 const isVacSession = (a) => !!a&&a.day_type==="vacaciones";
 
 // Ficha del coach: crear / ver / quitar el plan de vacaciones.
-function VacationCoach({client,assignedSessions,assignedExercises,loadAll,notify}){
+function VacationCoach({client,allClients,assignedSessions,assignedExercises,loadAll,notify}){
   // La ficha puede tener el cliente de cuando se abrió: lo guardado aquí manda hasta que cambie de cliente.
   const [local,setLocal]=React.useState(undefined);
   React.useEffect(()=>{ setLocal(undefined); },[client.id]);
@@ -8849,6 +8849,7 @@ function VacationCoach({client,assignedSessions,assignedExercises,loadAll,notify
   const [busy,setBusy]=React.useState(false);
   const [logs,setLogs]=React.useState(null);
   const [cust,setCust]=React.useState(""); const [rt,setRt]=React.useState(""); const [ru,setRu]=React.useState("");
+  const [others,setOthers]=React.useState([]); const [showOthers,setShowOthers]=React.useState(false); const [oq,setOq]=React.useState("");
   React.useEffect(()=>{ if(!cur) return; let off=false; (async()=>{ try{ const r=await sb.from("habit_logs").select("*").eq("client_id",client.id).gte("date",cur.from).lte("date",cur.to);
     if(!off) setLogs(r&&!r.error?(r.data||[]):"missing"); }catch(e){ if(!off) setLogs("missing"); } })(); return ()=>{ off=true; }; },[client.id,cur&&cur.from,cur&&cur.to]);
   const mine=(assignedSessions||[]).filter(a=>a.client_id===client.id);
@@ -8857,29 +8858,39 @@ function VacationCoach({client,assignedSessions,assignedExercises,loadAll,notify
   const sessDone=(a)=>a.status==="done"||a.status==="completed"||(exsOf(a).length>0&&exsOf(a).every(e=>e.done));
   const tog=(k)=>setF(x=>({...x,habits:x.habits.includes(k)?x.habits.filter(z=>z!==k):[...x.habits,k]}));
   const chip=(on,label,onClick,data)=><button key={label} type="button" data-vac={data} aria-pressed={on} onClick={onClick} style={{fontSize:12,fontWeight:700,padding:"6px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#334155"}}>{label}</button>;
-  const send=async()=>{ if(!f.from||!f.to||f.to<f.from) return notify("Revisa las fechas","err");
-    const days=vacWorkoutDays(f.from,f.to,f.days), taken=days.filter(d=>mine.some(a=>a.date===d&&!isVacSession(a)));
-    if(taken.length&&!window.confirm(`${taken.length} de esos días ya tienen un entreno preparado (${taken.map(fmtDate).join(", ")}). Se dejan como están y no se pone el de vacaciones. ¿Seguir?`)) return;
-    setBusy(true);
-    // Quita los entrenos de vacaciones anteriores sin hacer (si se rehace el plan).
-    const old=mine.filter(a=>isVacSession(a)&&!sessDone(a)&&a.date>=TODAY);
+  // Aplica el plan a un cliente: quita sus entrenos de vacaciones sin hacer, crea los nuevos
+  // (sin pisar días que ya tienen entreno) y guarda el plan en su ficha.
+  const applyTo=async(c,plan)=>{ const ms=(assignedSessions||[]).filter(a=>a.client_id===c.id);
+    const days=vacWorkoutDays(plan.from,plan.to,plan.days), taken=days.filter(d=>ms.some(a=>a.date===d&&!isVacSession(a)));
+    const old=ms.filter(a=>isVacSession(a)&&!sessDone(a)&&a.date>=TODAY);
     if(old.length){ await sb.from("assigned_exercises").delete().in("session_id",old.map(a=>a.id)); await sb.from("assigned_sessions").delete().in("id",old.map(a=>a.id)); }
     let made=0, err=null;
-    for(const [i,d] of days.filter(d=>!taken.includes(d)).entries()){ const R=vacRoutine(f.equip,i,f.mins);
-      let ins=await sb.from("assigned_sessions").insert({client_id:client.id,date:d,status:"pending",day_type:"vacaciones"}).select().single();
-      if(ins.error) ins=await sb.from("assigned_sessions").insert({client_id:client.id,date:d,status:"pending"}).select().single();
-      if(ins.error||!ins.data){ err=ins.error; break; }
+    for(const [i,d] of days.filter(d=>!taken.includes(d)).entries()){ const R=vacRoutine(plan.equip,i,plan.mins);
+      let ins=await sb.from("assigned_sessions").insert({client_id:c.id,date:d,status:"pending",day_type:"vacaciones"}).select().single();
+      if(ins.error) ins=await sb.from("assigned_sessions").insert({client_id:c.id,date:d,status:"pending"}).select().single();
+      if(ins.error||!ins.data){ err=ins.error||"sin permiso"; break; }
       const rows=R.ex.map((e,j)=>({session_id:ins.data.id,exercise_name:e.name,sets:e.sets,reps:e.reps,rest_seconds:e.rest,order_index:j,prescribed_weight:null,
         protocol:isIsoRow({exercise_name:e.name,reps:e.reps})?"isometrico":"",notes:[j===0?`🏖️ ${R.t}`:"",e.note].filter(Boolean).join(" · ")}));
       const r2=await sb.from("assigned_exercises").insert(rows); if(r2.error){ err=r2.error; break; } made++; }
+    const r=await sb.from("clients").update({profile:{...profileOf(c),vacation_plan:plan}}).eq("id",c.id).select("id");
+    if(r.error||(Array.isArray(r.data)&&!r.data.length)) err=r.error||"sesión caducada";
+    return {made,want:days.length-taken.length,taken,err}; };
+  const send=async()=>{ if(!f.from||!f.to||f.to<f.from) return notify("Revisa las fechas","err");
+    const targets=[client,...(allClients||[]).filter(c=>others.includes(c.id)&&c.id!==client.id)];
+    const days=vacWorkoutDays(f.from,f.to,f.days), taken=days.filter(d=>(assignedSessions||[]).some(a=>a.client_id===client.id&&a.date===d&&!isVacSession(a)));
+    if(taken.length&&!window.confirm(`${taken.length} de esos días ya tienen un entreno preparado (${taken.map(fmtDate).join(", ")}). Se dejan como están y no se pone el de vacaciones. ¿Seguir?`)) return;
+    if(targets.length>1&&!window.confirm(`¿Enviar este plan a ${targets.length} personas (${targets.map(c=>c.name.split(" ")[0]).join(", ")})? A quien ya tenga entreno algún día de esos, se le respeta.`)) return;
+    setBusy(true);
     const plan={from:f.from,to:f.to,days:f.days,equip:f.equip,mins:f.mins,habits:f.habits,custom:f.custom,res:f.res.filter(x=>x.t||x.u),note:f.note.trim(),sent:TODAY};
-    const r=await sb.from("clients").update({profile:{...profileOf(client),vacation_plan:plan}}).eq("id",client.id).select("id");
+    const res=[]; for(const c of targets) res.push({c,...(await applyTo(c,plan))});
     await loadAll(); setBusy(false);
-    if(r.error||(Array.isArray(r.data)&&!r.data.length)) return notify("No se pudo guardar el plan"+(r.error?": "+r.error.message:" (sesión caducada)"),"err");
-    setLocal(plan);
-    if(err) notify(`Plan guardado, pero solo ${made} de ${days.length-taken.length} entrenos: ${err.message||err}`,"err");
-    else notify(`🏖️ Plan de vacaciones enviado · ${made} entreno${made!==1?"s":""} · ${plan.habits.length+plan.custom.length} hábitos`);
-    setF(null); };
+    const bad=res.filter(x=>x.err), me=res[0];
+    if(!me.err) setLocal(plan);
+    // Aviso al móvil de cada atleta (si tiene los avisos activados). Si la función no lo admite aún, no pasa nada.
+    pushFn({action:"vacation",ids:res.filter(x=>!x.err).map(x=>x.c.id)});
+    if(bad.length) notify(`No se pudo con ${bad.map(x=>x.c.name.split(" ")[0]).join(", ")}: ${String((bad[0].err&&bad[0].err.message)||bad[0].err)}`,"err");
+    else notify(targets.length>1?`🏖️ Plan enviado a ${targets.length} personas`:`🏖️ Plan de vacaciones enviado · ${me.made} entreno${me.made!==1?"s":""} · ${plan.habits.length+plan.custom.length} hábitos`);
+    if(!bad.length){ setF(null); setOthers([]); setShowOthers(false); } };
   const remove=async()=>{ if(!window.confirm(`¿Quitar el plan de vacaciones de ${client.name.split(" ")[0]}? Se borran también los entrenos de vacaciones que aún no ha hecho.`)) return; setBusy(true);
     const old=mine.filter(a=>isVacSession(a)&&!sessDone(a));
     if(old.length){ await sb.from("assigned_exercises").delete().in("session_id",old.map(a=>a.id)); await sb.from("assigned_sessions").delete().in("id",old.map(a=>a.id)); }
@@ -8941,8 +8952,21 @@ function VacationCoach({client,assignedSessions,assignedExercises,loadAll,notify
     </div>
     <label style={{fontSize:11,fontWeight:800,color:"#64748b"}}>💬 MENSAJE PARA EL VIAJE
       <textarea className="inp" data-vac="note" rows={3} value={f.note} onChange={e=>setF({...f,note:e.target.value})} placeholder="Disfruta: muévete cada día, aunque sea caminar. Si un día no puedes entrenar, no pasa nada…" style={{marginTop:3,padding:"8px 9px",fontSize:12,resize:"vertical"}}/></label>
+    {(allClients||[]).length>1&&<div data-vacothers="1" style={{background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:12,padding:"9px 10px"}}>
+      <button type="button" onClick={()=>setShowOthers(v=>!v)} aria-expanded={showOthers} style={{width:"100%",display:"flex",alignItems:"center",gap:8,border:"none",background:"none",cursor:"pointer",fontFamily:"inherit",padding:0,textAlign:"left"}}>
+        <span style={{flex:1,fontSize:12,fontWeight:800,color:"#334155"}}>👥 Enviar también a otros clientes{others.length?<span style={{color:"#0284c7"}}> · {others.length}</span>:""}</span><span style={{color:"#94a3b8"}}>{showOthers?"▲":"▼"}</span></button>
+      {showOthers&&(()=>{ const list=(allClients||[]).filter(c=>c.id!==client.id).sort((a,b)=>a.name.localeCompare(b.name)), nq=(x)=>String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+        const vis=list.filter(c=>!oq||nq(c.name).includes(nq(oq))), allOn=list.length>0&&list.every(c=>others.includes(c.id));
+        return <div style={{marginTop:8}}>
+          <div style={{fontSize:11,color:"#64748b",marginBottom:6}}>Para cuando cierras el gimnasio o se van varios a la vez: cada uno recibe el mismo plan y sus propios entrenos.</div>
+          <div style={{display:"flex",gap:6,marginBottom:6}}><input className="inp" placeholder="Buscar…" value={oq} onChange={e=>setOq(e.target.value)} style={{flex:1,padding:"7px 9px",fontSize:12}}/>
+            <button type="button" data-vac="all" className="btn ghost" style={{fontSize:11,padding:"6px 10px",whiteSpace:"nowrap"}} onClick={()=>setOthers(allOn?[]:list.map(c=>c.id))}>{allOn?"Ninguno":`Todos (${list.length})`}</button></div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:5,maxHeight:170,overflowY:"auto"}}>{vis.map(c=>{ const on=others.includes(c.id), has=vacOf(c); return chip(on,`${c.name.split(" ").slice(0,2).join(" ")}${has?" 🏖️":""}`,()=>setOthers(o=>on?o.filter(x=>x!==c.id):[...o,c.id]),"o-"+c.id); })}</div>
+          {vis.some(c=>vacOf(c))&&<div style={{fontSize:10.5,color:"#94a3b8",marginTop:5}}>🏖️ = ya tiene un plan: se sustituye por este.</div>}
+        </div>; })()}
+    </div>}
     <div style={{display:"flex",gap:8}}>
-      <button type="button" data-vac="send" className="btn grn" style={{flex:1,padding:11,justifyContent:"center",fontWeight:800}} disabled={busy} onClick={send}>{busy?"Enviando…":"🏖️ Enviar plan de vacaciones"}</button>
+      <button type="button" data-vac="send" className="btn grn" style={{flex:1,padding:11,justifyContent:"center",fontWeight:800}} disabled={busy} onClick={send}>{busy?"Enviando…":others.length?`🏖️ Enviar a ${others.length+1} personas`:"🏖️ Enviar plan de vacaciones"}</button>
       <button type="button" className="btn ghost" style={{padding:"11px 14px"}} disabled={busy} onClick={()=>setF(null)}>Cancelar</button>
     </div>
   </div>;
