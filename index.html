@@ -8860,7 +8860,15 @@ function PushSetup({notify,compact,athlete}){
       if(r.error||!r.data.ok){ if(r.error) fail(r); else setSt("off"); notify(r.status===401||r.status===403?"Tu sesión ha caducado: sal y vuelve a entrar, y actívalo de nuevo":"No se pudo activar en este dispositivo","err"); return; }
       setSt("on"); notify("🔔 Avisos activados en este dispositivo"); pushFn({action:"test"}); check(true);
     }catch(e){ setSt("off"); notify("Este navegador no deja activar los avisos","err"); } };
-  const probar=async()=>{ const r=await pushFn({action:"test"}); notify(r.error?"No se pudo enviar la prueba":"Prueba enviada: te llegará en unos segundos",r.error?"err":undefined); };
+  // Prueba: dice cuántos móviles la recibieron y, si no llegó, qué contestó Apple/Google.
+  const [testRes,setTestRes]=React.useState(null);
+  const probar=async()=>{ setTestRes(null); const r=await pushFn({action:"test"});
+    if(r.error){ fail(r); return notify("No se pudo enviar la prueba","err"); }
+    const d=r.data||{}, e=(d.errs||[])[0];
+    if(d.sent>0){ setTestRes({ok:true,t:`Enviada a ${d.sent} dispositivo${d.sent>1?"s":""}. Si en unos segundos no ves el aviso, revisa en el iPhone Ajustes → Notificaciones → Kikote Gym, y que no haya un modo Concentración activo.`}); return notify("Prueba enviada ✓"); }
+    const t=e?`No ha llegado: ${/apple/.test(e.host)?"Apple":/google|fcm/.test(e.host)?"Google":e.host} respondió ${e.status||"error"}${e.why?` (${e.why})`:""}.${e.status===404||e.status===410?" Ese registro había caducado y se ha borrado: pulsa Desactivar y Activar.":""}`
+      :!d.devices?"Este móvil no está apuntado en el servidor: pulsa Desactivar y luego Activar.":"No se pudo entregar a ningún dispositivo.";
+    setTestRes({ok:false,t}); notify("La prueba no ha llegado","err"); };
   const desactivar=async()=>{ setSt("busy"); try{ localStorage.setItem("kk-push-off","1"); }catch(e){} try{ const reg=await regP(); const sub=await reg.pushManager.getSubscription();
     if(sub){ await pushFn({action:"unsubscribe",endpoint:sub.endpoint}); await sub.unsubscribe(); } }catch(e){} setSt("off"); notify("Avisos desactivados en este dispositivo"); };
   const iosTip=isIOS()&&!isStandalone();
@@ -8882,6 +8890,7 @@ function PushSetup({notify,compact,athlete}){
       {st==="nofn"&&<div style={{fontSize:11.5,color:"#78350f",marginTop:8}}>Despliega la función <b>avisar-coach</b> y ejecuta <b>docs/avisos-push.sql</b> y <b>docs/avisos-reservas.sql</b> en Supabase (pasos en docs/avisos-push.md).</div>}
       {st==="auth"&&<div style={{fontSize:11.5,color:"#78350f",marginTop:8}}>El servidor de avisos no reconoce tu sesión. Sal con la puerta 🚪 de arriba a la derecha, vuelve a entrar y pulsa <b>Activar en este dispositivo</b>.</div>}
       {(st==="nofn"||st==="auth")&&why&&<div data-push-why style={{fontSize:10.5,color:"#94a3b8",marginTop:4}}>Detalle: {why}</div>}
+      {testRes&&<div data-push-test={testRes.ok?"ok":"err"} style={{fontSize:11.5,color:testRes.ok?"#166534":"#9a3412",background:testRes.ok?"#f0fdf4":"#fff7ed",border:`1px solid ${testRes.ok?"#bbf7d0":"#fdba74"}`,borderRadius:10,padding:"7px 9px",marginTop:8,lineHeight:1.4}}>{testRes.t}</div>}
       {iosTip&&<div style={{fontSize:11.5,color:"#334155",marginTop:8}}>📱 En iPhone/iPad: pulsa <b>Compartir → «Añadir a pantalla de inicio»</b>, abre la app desde ese icono y actívalos desde ahí (iOS 16.4 o posterior).</div>}
       <div style={{display:"flex",gap:8,marginTop:10,flexWrap:"wrap"}}>
         {(st==="off"||st==="nofn"||st==="auth")&&<button className="btn sky" style={{flex:1,padding:10,justifyContent:"center"}} onClick={activar}>🔔 Activar en este dispositivo</button>}
