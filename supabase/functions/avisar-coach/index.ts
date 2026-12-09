@@ -17,6 +17,7 @@
 //   {action:"unsubscribe", endpoint}       → lo quita (el suyo)
 //   {action:"status", endpoint}            → {on, devices}
 //   {action:"test"}                        → aviso de prueba a sus móviles
+//   {action:"audience"}                    → coach: cuántos atletas tienen los avisos activados
 //   {action:"vacation", ids}               → el coach ha enviado un plan de vacaciones:
 //                                            aviso al móvil de esos atletas (solo el coach)
 //   {action:"cancel", id}                  → un atleta ha anulado su clase (lo llama la
@@ -302,6 +303,15 @@ export async function handle(req: Request): Promise<Response> {
             : { title: "🔔 Avisos activados", body: "Te avisaremos de lo nuevo en la comunidad 💬", tag: "kk-test", url: "/" }, uid, null, errs);
           const all = await rest(`push_subs?user_id=eq.${uid}&select=id,client_id`);
           return json({ sent, errs, devices: (all.data || []).length, asCoach: (all.data || []).filter((x: any) => !x.client_id).length, admin: me.admin }); }
+        if (b.action === "audience") {
+          // Coach: cuántos atletas reciben avisos (los que los tienen activados en algún móvil).
+          if (!me.admin) return json({ error: "solo el coach" }, 403);
+          const subs = await rest(`push_subs?select=client_id&client_id=not.is.null`);
+          const cl = await rest(`clients?select=id,profile`);
+          const act = (cl.data || []).filter((c: any) => !(c.profile && c.profile.baja && c.profile.baja.date)); // sin los de baja
+          const ids = new Set(act.map((c: any) => c.id));
+          return json({ athletes: new Set((subs.data || []).map((x: any) => x.client_id).filter((id: string) => ids.has(id))).size, total: act.length });
+        }
         if (b.action === "vacation") {
           if (!me.admin) return json({ error: "solo el coach" }, 403);
           const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x: string) => /^[0-9a-f-]{8,40}$/i.test(x)).slice(0, 200);

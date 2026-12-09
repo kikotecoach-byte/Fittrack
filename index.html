@@ -9067,7 +9067,7 @@ const pushFn = async (body) => { try{ const r=await sb.functions.invoke(PUSH_FN,
 const pushKeyBytes = (s) => { s=String(s).replace(/-/g,"+").replace(/_/g,"/"); while(s.length%4) s+="="; return Uint8Array.from(atob(s),c=>c.charCodeAt(0)); };
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent||"")||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 const isStandalone = () => { try{ return window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true; }catch(e){ return false; } };
-function PushSetup({notify,compact,athlete}){
+function PushSetup({notify,compact,athlete,dark}){
   const supported=typeof window!=="undefined"&&"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
   const [st,setSt]=React.useState(supported?"checking":"unsupported"); // checking|off|on|denied|nofn|unsupported|busy
   const [devices,setDevices]=React.useState(0);
@@ -9116,9 +9116,18 @@ function PushSetup({notify,compact,athlete}){
   const desactivar=async()=>{ setSt("busy"); try{ localStorage.setItem("kk-push-off","1"); }catch(e){} try{ const reg=await regP(); const sub=await reg.pushManager.getSubscription();
     if(sub){ await pushFn({action:"unsubscribe",endpoint:sub.endpoint}); await sub.unsubscribe(); } }catch(e){} setSt("off"); notify("Avisos desactivados en este dispositivo"); };
   const iosTip=isIOS()&&!isStandalone();
+  const [hid,setHid]=React.useState(()=>{ try{ return dark&&localStorage.getItem("kk-push-cta-hide")===TODAY; }catch(e){ return false; } });
   if(compact){ // en Inicio: solo si falta activarlo en este móvil
     if(!(st==="off"||(st==="unsupported"&&iosTip))) return null;
-    return <button data-push="cta" className="btn ghost" style={{width:"100%",marginBottom:12,fontSize:12,padding:"9px",justifyContent:"center"}} onClick={st==="off"?activar:()=>notify("En iPhone: Compartir → «Añadir a pantalla de inicio» y abre la app desde el icono")}>{athlete?"🔔 Recibir en el móvil los avisos de la comunidad":"📲 Recibir en el móvil cuando un cliente reserve una clase"}</button>; }
+    if(dark){ if(hid) return null; const go=st==="off"?activar:()=>notify("En iPhone: Compartir → «Añadir a pantalla de inicio» y abre la app desde ese icono. Luego vuelve aquí y actívalos 🔔");
+      return <div data-push="cta-dark" style={{flex:"none",display:"flex",alignItems:"center",gap:8,padding:"8px 8px 8px 12px",borderRadius:14,background:"rgba(255,122,69,.10)",border:"1px solid rgba(255,122,69,.4)",color:DK.tx}}>
+        <span style={{fontSize:20}}>🔔</span>
+        <button type="button" onClick={go} style={{flex:1,minWidth:0,textAlign:"left",border:"none",background:"none",color:DK.tx,cursor:"pointer",fontFamily:"inherit",padding:0}}>
+          <span style={{display:"block",fontSize:13,fontWeight:800}}>Activa los avisos en tu móvil</span>
+          <span style={{display:"block",fontSize:11,color:DK.mu,fontWeight:700}}>{st==="off"?"Entérate al momento de lo que publica tu coach · toca aquí":"En iPhone, primero añade la app a tu pantalla de inicio"}</span></button>
+        <button type="button" aria-label="Ahora no" onClick={()=>{ setHid(true); try{ localStorage.setItem("kk-push-cta-hide",TODAY); }catch(e){} }} style={{border:"none",background:"none",color:DK.mu,fontSize:15,cursor:"pointer",padding:"4px 6px"}}>✕</button>
+      </div>; }
+    return <button data-push="cta" className="btn ghost" style={{width:"100%",marginBottom:12,fontSize:12,padding:"9px",justifyContent:"center"}} onClick={st==="off"?activar:()=>notify("En iPhone: Compartir → «Añadir a pantalla de inicio» y abre la app desde el icono")}>{athlete?"🔔 Recibir en el móvil lo que publica tu coach":"📲 Recibir en el móvil cuando un cliente reserve una clase"}</button>; }
   const txt={checking:"Comprobando…",busy:"Un momento…",off:"Desactivados en este dispositivo",on:"✅ Activados en este dispositivo",denied:"Bloqueados en el navegador",nofn:"Falta un paso en Supabase",auth:"Tu sesión ha caducado",unsupported:"Este navegador no los admite"}[st];
   return(
     <div data-push="card" className="card" style={{marginBottom:14,padding:14,border:"1px solid #bcd3ee",background:"#f5f9ff"}}>
@@ -9460,6 +9469,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
         {/* Inicio sin scroll: 1) tus reservas · 2) calendario para reservar · 3) tu bono, en una pantalla. */}
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
         <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
+        {!preview&&<PushSetup athlete compact dark notify={notify}/>}
         {client.sessions_left<=1 && (
           <div className="dk-note" style={{borderColor:client.sessions_left<=0?"rgba(248,113,113,.45)":"rgba(251,191,36,.4)"}}>
             <div style={{fontSize:13,fontWeight:800,color:client.sessions_left<=0?DK.red:DK.gold,marginBottom:9}}>
@@ -10874,6 +10884,9 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify}){
     </div>);
 }
 function ForumTab({client, forum, comments, allClients, loadAll, notify, coach}) {
+  // Coach: cuántos atletas tienen los avisos activados (les llega cada publicación al móvil).
+  const [aud,setAud]=React.useState(null);
+  React.useEffect(()=>{ if(!coach) return; let off=false; pushFn({action:"audience"}).then(r=>{ if(!off&&r&&r.data&&typeof r.data.athletes==="number") setAud(r.data); }); return ()=>{ off=true; }; },[coach]);
   const me = coach ? {id:null,name:"Coach",color:"#f2441d",avatar_url:null} : client;
   const likeKey = coach ? "coach" : client.id;
   React.useEffect(()=>{ forumMarkSeen(coach?"coach":client.id); },[(forum||[]).length,(comments||[]).length]);
@@ -10909,7 +10922,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach})
     setText(""); setImgFile(null); setImgPreview(null);
     await loadAll();
     setPosting(false);
-    notify(coach?"Publicado ✓ · les llega a tus atletas":"Publicado ✓");
+    notify(coach?(aud?`Publicado ✓ · aviso al móvil de ${aud.athletes} atleta${aud.athletes!==1?"s":""}`:"Publicado ✓ · les llega a tus atletas"):"Publicado ✓");
   };
 
   const toggleLike = async(post) => {
@@ -10957,6 +10970,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach})
             {posting?"Publicando...":"Publicar 🚀"}
           </button>
         </div>
+        {coach&&aud&&<div data-audience="1" style={{fontSize:11.5,color:"#475569",marginTop:8,lineHeight:1.4}}>📣 Les llega como aviso al móvil a <b>{aud.athletes}</b> de {aud.total} atleta{aud.total!==1?"s":""} (los que tienen los avisos activados). El resto lo ve al abrir la app.</div>}
       </div>
 
       {/* Posts */}
