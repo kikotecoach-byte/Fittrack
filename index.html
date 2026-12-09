@@ -1450,7 +1450,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     window.addEventListener("kk-cfg",re); return ()=>window.removeEventListener("kk-cfg",re);
   },[]);
   const saveConfig = (cfg, silent) => w(async()=>{
-    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
+    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY,...(ROOM_LAYOUT?{roomLayout:ROOM_LAYOUT}:{})}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
     setConfig(cfg); setGymEquip(cfg);
     const {error}=await sb.from("app_settings").upsert({id:1,config:cfg});
     if(error) return notify("Guarda la tabla app_settings (ver docs)","err");
@@ -4721,6 +4721,136 @@ function roomStations(people, units){
     return {...x,status};
   }).sort((a,b)=>({red:0,amber:1,ok:2}[a.status]-{red:0,amber:1,ok:2}[b.status])||(EQUIP_ORDER.indexOf(a.k)-EQUIP_ORDER.indexOf(b.k)));
 }
+// ── PLANO DE LA SALA: puestos colocados como en la sala real y cada persona en su puesto ──
+// Cada momento de la clase (ejercicio 1, 2, 3…) se ve dónde está cada uno; si en un puesto no
+// caben, sale en rojo con quién espera. «Repartir» propone por qué ejercicio empieza cada uno
+// para que no se pisen. Los puestos se arrastran (✏️ Colocar) y se guardan para todo el gimnasio.
+// [clave, ancho, alto] en % del ancho del plano.
+const PLAN_TILES = [["rackpines",30,17],["multipower",30,15],["jalon",30,15],["poleas",30,15],["mancuernas",30,15],["dominadas",30,13],["bancoplano",30,13],["bancoinclinable",30,13],
+  ["fondos",30,13],["barra",30,13],["kettlebell",30,13],["legpress",30,14],["legmachine",30,14],["machine",30,14],["remo",30,13],["cardio",30,13],["trineo",30,13],
+  ["cuerdas",30,13],["cajon",30,13],["balon",30,13],["comba",30,13],["banda",30,13],["rueda",30,13],["pesocorporal",62,14]];
+const PLAN_SHORT = {rackpines:"Racks",multipower:"Multipower",jalon:"Jalón",poleas:"Poleas",mancuernas:"Mancuernas",dominadas:"Dominadas",bancoplano:"Banco plano",bancoinclinable:"Banco reclinable",
+  fondos:"Fondos",barra:"Barras",kettlebell:"Kettlebells",legpress:"Prensa",legmachine:"Máq. pierna",machine:"Máquinas",remo:"Remo",cardio:"Cardio",trineo:"Trineo",cuerdas:"Cuerdas",
+  cajon:"Cajón",balon:"Balón",comba:"Comba",banda:"Gomas",rueda:"Rueda",pesocorporal:"Zona libre / suelo"};
+// Puestos que se ven siempre (aunque nadie los use en esta clase); el resto, si los usa alguien o están en tu plano.
+const PLAN_BASE = ["rackpines","multipower","jalon","poleas","mancuernas","bancoplano","bancoinclinable","dominadas","pesocorporal"];
+// Puesto donde está la persona según lo que necesita su ejercicio (el más «fijo» manda).
+const PLAN_PRIO = ["rackpines","multipower","jalon","legpress","legmachine","machine","poleas","dominadas","fondos","bancoinclinable","bancoplano","remo","cardio","trineo","cuerdas",
+  "barra","safetybar","barraz","mancuernas","kettlebell","cajon","balon","banda","comba","rueda","antebrazo","pesocorporal","movilidad","otros"];
+const PLAN_ALIAS = {safetybar:"barra",barraz:"barra",antebrazo:"pesocorporal",movilidad:"pesocorporal",otros:"pesocorporal"};
+const planStationOf = (name) => { const need=roomNeeds(name); const k=PLAN_PRIO.find(x=>need.includes(x))||"pesocorporal"; return PLAN_ALIAS[k]||k; };
+let ROOM_LAYOUT = null; // {pos:{clave:{x,y}}} guardado en app_settings.roomLayout
+const planLabel = (k) => PLAN_SHORT[k]||eqName(k);
+const planIcon = (k) => k==="pesocorporal"?"🤸":eqIcon(k);
+// Colocación por defecto: en filas, en el orden de PLAN_TILES.
+const planAutoPos = (keys) => { const pos={}; let x=2,y=2,rowH=0;
+  PLAN_TILES.filter(([k])=>keys.includes(k)).forEach(([k,w,h])=>{ if(x+w>98.5){ x=2; y+=rowH+2; rowH=0; } pos[k]={x,y}; x+=w+2; rowH=Math.max(rowH,h); }); return pos; };
+// Quién está en cada puesto en el momento «step» (con desfase por persona: empieza por otro ejercicio).
+function planAt(people, step, offs){
+  const at={}; (people||[]).forEach((pp,i)=>{ const n=pp.exs.length; if(!n||step>=n) return; const ex=pp.exs[(step+((offs&&offs[i])||0))%n], k=planStationOf(ex);
+    (at[k]=at[k]||[]).push({client:pp.client,ex}); }); return at; }
+const planCap = (k,units) => { const v=parseInt((units||{})[k],10)||EQUIP_UNITS_DEF[k]||(k==="pesocorporal"?99:1); return v; };
+// Puestos que hacen falta a la vez: en racks/máquinas, mismo ejercicio = se turnan; poleas cuentan poleas.
+const planUsed = (k,list) => { if(k==="poleas"){ const ex=[...new Set(list.map(x=>x.ex))]; return ex.map(pulleySlots).reduce((a,b)=>a+b,0); }
+  return SETUP_EQ.includes(k)?Math.min(list.length,new Set(list.map(x=>x.ex)).size):list.length; };
+const planOver = (at,units) => Object.entries(at).reduce((s,[k,l])=>s+Math.max(0,planUsed(k,l)-planCap(k,units)),0);
+// Reparto: por qué ejercicio empieza cada uno para que haya menos esperas (búsqueda sencilla).
+function planSpread(people, units){
+  const n=(people||[]).length, steps=Math.max(0,...people.map(p=>p.exs.length)), offs=people.map(()=>0);
+  const cost=(o)=>{ let c=0; for(let s=0;s<steps;s++) c+=planOver(planAt(people,s,o),units); return c; };
+  let best=cost(offs);
+  for(let round=0; round<3; round++) for(let i=0;i<n;i++){ const len=people[i].exs.length; for(let o=0;o<len;o++){ const t=offs.slice(); t[i]=o; const c=cost(t); if(c<best||(c===best&&o<offs[i]&&o===0)){ best=c; offs[i]=o; } } }
+  return {offs,cost:best,base:cost(people.map(()=>0))};
+}
+function RoomPlan({people,units,notify}){
+  useExEquip();
+  const ppl=(people||[]).filter(p=>p.exs&&p.exs.length);
+  const steps=Math.max(0,...ppl.map(p=>p.exs.length));
+  const [step,setStep]=React.useState(0);
+  const [spread,setSpread]=React.useState(false);
+  const [edit,setEdit]=React.useState(false);
+  const [pos,setPos]=React.useState(null); // mientras se coloca
+  const [sel,setSel]=React.useState(null); // persona tocada
+  const ref=React.useRef(null), drag=React.useRef(null);
+  const sp=React.useMemo(()=>planSpread(ppl,units),[JSON.stringify(ppl.map(p=>[p.client.id,p.exs])),JSON.stringify(units||{})]);
+  const offs=spread?sp.offs:null;
+  if(!ppl.length) return null;
+  const has=(k)=>!GYM_EQUIP||GYM_EQUIP[k]===undefined||!!GYM_EQUIP[k]||k==="pesocorporal";
+  const usedKeys=new Set(ppl.flatMap(p=>p.exs.map(planStationOf)));
+  const saved=(ROOM_LAYOUT&&ROOM_LAYOUT.pos)||{};
+  const keys=PLAN_TILES.map(t=>t[0]).filter(k=>usedKeys.has(k)||saved[k]||(PLAN_BASE.includes(k)&&has(k))||(GYM_EQUIP&&GYM_EQUIP[k]===true));
+  const auto=planAutoPos(keys);
+  const P=pos||Object.fromEntries(keys.map(k=>[k,saved[k]||auto[k]]));
+  const sizeOf=(k)=>{ const t=PLAN_TILES.find(x=>x[0]===k)||[k,14,10]; return {w:t[1],h:t[2]}; };
+  const H=Math.max(40,...keys.map(k=>(P[k]?P[k].y:0)+sizeOf(k).h+2));
+  const at=planAt(ppl,step,offs), over=(k)=>Math.max(0,planUsed(k,at[k]||[])-planCap(k,units));
+  const stepOver=Array.from({length:steps},(_,s)=>planOver(planAt(ppl,s,offs),units));
+  const av=(c,wait,ex)=><span key={c.id} title={`${c.name} · ${ex}`} onClick={(e)=>{ e.stopPropagation(); setSel(sel===c.id?null:c.id); }}
+    style={{width:22,height:22,borderRadius:"50%",background:c.color||"#94a3b8",color:"#fff",fontSize:8.5,fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer",
+      border:wait?"2px solid #dc2626":sel===c.id?"2px solid #0f172a":"2px solid #fff",boxShadow:wait?"0 0 0 2px rgba(220,38,38,.25)":"0 1px 3px rgba(15,23,42,.25)",opacity:wait?.75:1}}>{ini(c.name)}</span>;
+  // Arrastrar puestos (modo colocar)
+  const down=(e,k)=>{ if(!edit) return; e.preventDefault(); const r=ref.current.getBoundingClientRect(); drag.current={k,sx:e.clientX,sy:e.clientY,ox:P[k].x,oy:P[k].y,W:r.width};
+    const cur={...P}; setPos(cur);
+    const mv=(ev)=>{ const d=drag.current; if(!d) return; const s=sizeOf(d.k); const nx=Math.max(0,Math.min(100-s.w,d.ox+(ev.clientX-d.sx)/d.W*100)), ny=Math.max(0,Math.min(120,d.oy+(ev.clientY-d.sy)/d.W*100));
+      setPos(p=>({...(p||cur),[d.k]:{x:Math.round(nx),y:Math.round(ny)}})); };
+    const up=()=>{ drag.current=null; window.removeEventListener("pointermove",mv); window.removeEventListener("pointerup",up); };
+    window.addEventListener("pointermove",mv); window.addEventListener("pointerup",up); };
+  const save=async()=>{ const layout={pos:P};
+    const r=await sb.from("app_settings").select("config").eq("id",1); const cfg=(r.data&&r.data[0]&&r.data[0].config)||{};
+    const w=await sb.from("app_settings").upsert({id:1,config:{...cfg,roomLayout:layout}});
+    if(w.error) return notify&&notify("No se pudo guardar el plano","err");
+    ROOM_LAYOUT=layout; if(SCHED) SCHED={...SCHED,roomLayout:layout}; setEdit(false); setPos(null); notify&&notify("Plano de la sala guardado ✓"); };
+  const selP=sel&&ppl.find(p=>p.client.id===sel);
+  return(
+    <div data-roomplan="1" style={{background:"#fff",border:"1px solid #e6ebf3",borderRadius:14,padding:"11px 11px 10px",marginBottom:14,boxShadow:"0 1px 3px rgba(15,23,42,.05)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8,flexWrap:"wrap"}}>
+        <span style={{fontSize:13,fontWeight:800,color:"#0f172a",flex:1,minWidth:120}}>🗺️ Plano de la sala</span>
+        {!edit&&sp.base>0&&<button type="button" data-plan="spread" aria-pressed={spread} onClick={()=>setSpread(v=>!v)} style={{fontSize:11.5,fontWeight:800,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${spread?"#16a34a":"#bbf7d0"}`,background:spread?"#16a34a":"#f0fdf4",color:spread?"#fff":"#15803d"}}>{spread?"✓ Reparto sugerido":"🔀 Repartir"}</button>}
+        {!edit?<button type="button" data-plan="edit" onClick={()=>setEdit(true)} style={{fontSize:11.5,fontWeight:800,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px solid #dbe2ec",background:"#fff",color:"#475569"}}>✏️ Colocar</button>
+          :<><button type="button" data-plan="save" onClick={save} style={{fontSize:11.5,fontWeight:800,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"none",background:"#0284c7",color:"#fff"}}>Guardar</button>
+            <button type="button" onClick={()=>setPos(Object.fromEntries(keys.map(k=>[k,auto[k]])))} style={{fontSize:11.5,fontWeight:700,padding:"5px 9px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px solid #dbe2ec",background:"#fff",color:"#475569"}}>↺</button>
+            <button type="button" onClick={()=>{ setEdit(false); setPos(null); }} style={{fontSize:11.5,fontWeight:700,padding:"5px 9px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px solid #dbe2ec",background:"#fff",color:"#475569"}}>Cancelar</button></>}
+      </div>
+      {edit?<div style={{fontSize:11.5,color:"#0369a1",background:"#eff6ff",border:"1px solid #bcd3ee",borderRadius:10,padding:"7px 9px",marginBottom:8}}>✋ Arrastra cada puesto a su sitio, como en tu sala, y pulsa <b>Guardar</b>. Vale para todas las clases.</div>
+      :steps>1&&<div role="tablist" aria-label="Momento de la clase" style={{display:"flex",gap:4,overflowX:"auto",paddingBottom:4,marginBottom:6,scrollbarWidth:"none"}}>
+        {Array.from({length:steps},(_,s)=><button key={s} type="button" role="tab" aria-selected={step===s} data-step={s} onClick={()=>setStep(s)}
+          style={{flexShrink:0,minWidth:42,padding:"5px 8px",borderRadius:10,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:800,border:`1.5px solid ${step===s?"#0284c7":stepOver[s]?"#fecaca":"#e6ebf3"}`,background:step===s?"#0284c7":stepOver[s]?"#fef2f2":"#f8fafc",color:step===s?"#fff":stepOver[s]?"#dc2626":"#475569"}}>
+          {s+1}.º{stepOver[s]?" ⚠":""}</button>)}
+      </div>}
+      <div ref={ref} data-plancanvas="1" style={{position:"relative",width:"100%",aspectRatio:`100 / ${H}`,background:"repeating-linear-gradient(0deg,#f8fafc 0 19px,#eef2f7 19px 20px),repeating-linear-gradient(90deg,transparent 0 19px,#eef2f7 19px 20px)",border:"2px solid #cbd5e1",borderRadius:12,overflow:"hidden",touchAction:edit?"none":"auto"}}>
+        {keys.map(k=>{ const p=P[k]; if(!p) return null; const s=sizeOf(k), list=at[k]||[], cap=planCap(k,units), o=edit?0:over(k), used=planUsed(k,list), busy=list.length>0;
+          // Quién espera: los que no caben (los últimos de la lista, por ejercicio distinto).
+          const waitIds=new Set(); if(o>0){ const exs=[...new Set(list.map(x=>x.ex))]; const keep=new Set(exs.slice(0,Math.max(0,exs.length-o))); list.forEach(x=>{ if(!keep.has(x.ex)) waitIds.add(x.client.id); }); }
+          return <div key={k} data-tile={k} data-over={o||undefined} onPointerDown={(e)=>down(e,k)}
+            style={{position:"absolute",left:p.x+"%",top:(p.y/H*100)+"%",width:s.w+"%",height:(s.h/H*100)+"%",boxSizing:"border-box",borderRadius:10,padding:"4px 5px",display:"flex",flexDirection:"column",gap:2,overflow:"hidden",
+              cursor:edit?"grab":"default",userSelect:"none",
+              background:o?"#fef2f2":busy?"#eff6ff":"rgba(255,255,255,.85)",border:`${o||edit?2:1.5}px ${edit?"dashed":"solid"} ${o?"#dc2626":busy?"#60a5fa":"#cbd5e1"}`,boxShadow:busy?"0 2px 8px rgba(15,23,42,.08)":"none",opacity:busy||edit?1:.6}}>
+            <div style={{display:"flex",alignItems:"center",gap:3,minWidth:0}}>
+              <span style={{fontSize:14,lineHeight:1}}>{planIcon(k)}</span>
+              <span style={{flex:1,minWidth:0,fontSize:10.5,fontWeight:800,color:"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{planLabel(k)}</span>
+              {!edit&&cap<99&&<span style={{fontSize:10,fontWeight:800,color:o?"#dc2626":"#64748b"}}>{used}/{cap}</span>}
+            </div>
+            {!edit&&<div style={{display:"flex",flexWrap:"wrap",gap:2,alignContent:"flex-start"}}>{list.map(x=>av(x.client,waitIds.has(x.client.id),x.ex))}</div>}
+          </div>; })}
+      </div>
+      {!edit&&<>
+        {selP&&(()=>{ const i=ppl.indexOf(selP), n=selP.exs.length, o=(offs&&offs[i])||0; return <div data-planperson="1" style={{marginTop:8,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"7px 9px",fontSize:11.5,color:"#334155"}}>
+          <b>{selP.client.name.split(" ")[0]}</b>: {Array.from({length:n},(_,s)=>{ const ex=selP.exs[(s+o)%n]; return <span key={s} style={{fontWeight:s===step?800:500,color:s===step?"#0284c7":"#475569"}}>{s?" → ":""}{planIcon(planStationOf(ex))} {ex}</span>; })}</div>; })()}
+        <div style={{display:"flex",flexDirection:"column",gap:3,marginTop:8}}>
+          {ppl.map((pp,i)=>{ const n=pp.exs.length; if(step>=n) return <div key={pp.client.id} style={{fontSize:11.5,color:"#94a3b8"}}>{pp.client.name.split(" ")[0]} · ya ha terminado</div>;
+            const ex=pp.exs[(step+((offs&&offs[i])||0))%n], k=planStationOf(ex); return <div key={pp.client.id} style={{display:"flex",alignItems:"center",gap:6,fontSize:11.5,color:"#334155"}}>
+              <span style={{width:9,height:9,borderRadius:"50%",background:pp.client.color||"#94a3b8",flexShrink:0}}/><b style={{minWidth:54}}>{pp.client.name.split(" ")[0]}</b>
+              <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{planIcon(k)} {ex}</span>
+              {offs&&offs[i]>0&&step===0&&<span style={{fontSize:10,fontWeight:800,color:"#15803d",whiteSpace:"nowrap"}}>empieza por su {offs[i]+1}.º</span>}</div>; })}
+        </div>
+        <div style={{fontSize:11,fontWeight:700,marginTop:7,lineHeight:1.4,color:stepOver[step]?"#dc2626":"#16a34a"}}>
+          {stepOver[step]?`⚠️ En el ${step+1}.º ejercicio alguien espera (en rojo). ${sp.cost<sp.base&&!spread?"Toca «🔀 Repartir» para ver por dónde empezar cada uno.":""}`:`🟢 En el ${step+1}.º ejercicio cada uno tiene su sitio.`}
+          {spread&&<span style={{color:"#15803d"}}> Reparto: {sp.cost===0?"nadie espera en toda la clase":`esperas de ${sp.base} a ${sp.cost}`}. Es una propuesta: díselo al empezar; sus entrenos no cambian.</span>}
+        </div>
+      </>}
+    </div>);
+}
+
 const ROOM_COL = {red:{fg:"#dc2626",bg:"#fef2f2",bd:"#fecaca",lbl:"Cuello de botella"},amber:{fg:"#b45309",bg:"#fffbeb",bd:"#fde68a",lbl:"Justo"},ok:{fg:"#16a34a",bg:"#f0fdf4",bd:"#bbf7d0",lbl:"Fluye"}};
 // Mini-tira para la agenda: icono de cada material con su color.
 function RoomStrip({people,units,onOpen}){
@@ -4866,6 +4996,7 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,a
         {/* Mapa de la sala: material y cuellos de botella */}
         {/* Preparación: mancuernas, kettlebells, discos, gomas y máquinas con sus kilos */}
         <ClassPrep rows={[...rutinas.map(({s,r})=>({c:s.client,exs:r.raw||[]})),...opn.map(x=>({c:x.client,exs:x.r.raw||[]}))]}/>
+        <RoomPlan people={[...rutinas.map(({s,r})=>({client:s.client,exs:r.exs.map(e=>e.name)})),...opn.map(x=>({client:x.client,exs:x.r.exs.map(e=>e.name)}))]} units={units} notify={notify}/>
         <RoomMap people={[...rutinas.map(({s,r})=>({client:s.client,exs:r.exs.map(e=>e.name)})),...opn.map(x=>({client:x.client,exs:x.r.exs.map(e=>e.name)}))]} units={units} notify={notify}/>
         {opn.length>0&&<div style={{background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"9px 11px",marginBottom:12}}>
           <div style={{fontSize:11,fontWeight:800,color:"#0f766e",marginBottom:6}}>🔓 OPEN A ESTA HORA · {opn.length} · van por su cuenta (cuentan en el mapa)</div>
@@ -13122,6 +13253,7 @@ const equipRank = (name) => { const i=EQUIP_ORDER.indexOf(equipmentOf(name)); re
 let GYM_EQUIP = null;
 const setGymEquip = (cfg) => { GYM_EQUIP = (cfg && cfg.equip && typeof cfg.equip==="object") ? cfg.equip : null; ROOM_SHARE = !(cfg && cfg.smithShare===false); SCHED = cfg || null;
   const nx=(cfg && cfg.exEquip && typeof cfg.exEquip==="object") ? cfg.exEquip : {}, np=(cfg && cfg.exPulley && typeof cfg.exPulley==="object") ? cfg.exPulley : {};
+  ROOM_LAYOUT=(cfg && cfg.roomLayout && typeof cfg.roomLayout==="object") ? cfg.roomLayout : null;
   if(JSON.stringify(nx)!==JSON.stringify(EX_EQUIP)||JSON.stringify(np)!==JSON.stringify(EX_PULLEY)){ EX_EQUIP=nx; EX_PULLEY=np; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); } };
 // Banco que necesita (además de su material principal): reclinable para inclinados,
 // sentados con respaldo o apoyo de pecho; plano para press banca, hip thrust, press francés…
