@@ -9197,6 +9197,56 @@ function VacationCoach({client,allClients,assignedSessions,assignedExercises,loa
   </div>;
 }
 
+// ── RENOVAR EL BONO (atleta) ─────────────────────────────────────────────
+// Bono agotado (sin sesiones) o caducado (pasó la fecha de pago): aviso importante en Inicio
+// y una hoja con las sesiones de su bono (Nº 1/8, 2/8…) y el botón para renovar.
+const bonoState = (c) => { const left=parseInt(c&&c.sessions_left)||0, pd=c&&c.next_payment?daysUntil(c.next_payment):null;
+  return {agotado:left<=0, caducado:pd!=null&&isFinite(pd)&&pd<0, debe:Math.max(0,-left), pd}; };
+function RenewStrip({client,onOpen}){
+  const b=bonoState(client); if(!b.agotado&&!b.caducado) return null;
+  const why=[b.agotado?(b.debe?`debes ${b.debe} sesión${b.debe>1?"es":""}`:"sin sesiones"):null,b.caducado?`caducado el ${fmtDate(client.next_payment)}`:null].filter(Boolean).join(" · ");
+  return <button type="button" data-renew="1" onClick={onOpen} style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",
+    background:"linear-gradient(135deg,rgba(248,113,113,.22),rgba(242,68,29,.14))",border:"1.5px solid rgba(248,113,113,.7)",color:DK.tx,boxShadow:"0 0 18px rgba(248,113,113,.25)"}}>
+    <span style={{fontSize:22}}>⚠️</span>
+    <span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:13.5,fontWeight:900,color:"#fca5a5"}}>Importante: toca renovar tu bono</span>
+      <span style={{display:"block",fontSize:11,color:DK.mu,fontWeight:700}}>{why} · toca para ver tus sesiones</span></span>
+    <span style={{fontSize:16,color:"#fca5a5"}}>›</span>
+  </button>;
+}
+function RenewSheet({client,history,onClose}){
+  const [pays,setPays]=React.useState(null);
+  React.useEffect(()=>{ let off=false; (async()=>{ try{ const r=await sb.from("payments").select("id,client_id,paid_at,amount").eq("client_id",client.id); if(!off) setPays(r&&!r.error?(r.data||[]):[]); }catch(e){ if(!off) setPays([]); } })(); return ()=>{ off=true; }; },[client.id]);
+  const b=bonoState(client), tot=parseInt(client.total_sessions)||0;
+  const mine=(history||[]).filter(h=>h.client_id===client.id&&h.date);
+  const nums=bonoNumbers(client,mine,pays||[]), start=(pays||[]).map(p=>String(p.paid_at).slice(0,10)).sort().pop()||null;
+  const list=mine.filter(h=>!start||h.date>=start).sort((a,b2)=>(b2.date+(b2.time||"")).localeCompare(a.date+(a.time||"")));
+  const first=list.length?list[list.length-1].date:null, last=list.length?list[0].date:null;
+  const msg=`Hola! Soy ${client.name}, quiero renovar mi bono 💪${list.length?` He hecho ${list.length} sesion${list.length>1?"es":""}${tot?` de ${tot}`:""}${first?` (del ${fmtDate(first)} al ${fmtDate(last)})`:""}.`:""}${b.debe?` Debo ${b.debe} sesión${b.debe>1?"es":""}.`:""}`;
+  return <div className="ovl" onClick={onClose} style={{zIndex:420}}>
+    <div className="mdl fade" role="dialog" aria-label="Renovar tu bono" data-renewsheet="1" onClick={e=>e.stopPropagation()} style={{maxWidth:440,maxHeight:"90vh",overflowY:"auto",background:DK.bg,color:DK.tx,border:"1.5px solid rgba(248,113,113,.6)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+        <span style={{fontSize:30}}>⚠️</span>
+        <div style={{flex:1,minWidth:0}}><div style={{fontSize:18,fontWeight:900,color:"#fca5a5"}}>Importante: toca renovar</div>
+          <div style={{fontSize:12.5,color:DK.sub,fontWeight:700,lineHeight:1.4}}>
+            {b.agotado?(b.debe?`Has gastado tu bono y debes ${b.debe} sesión${b.debe>1?"es":""} (se descuentan del próximo).`:"Has gastado todas las sesiones de tu bono."):null}
+            {b.agotado&&b.caducado?" ":null}{b.caducado?`Tu bono caducó el ${fmtDate(client.next_payment)}.`:null}</div></div>
+        <button type="button" aria-label="Cerrar" onClick={onClose} style={{border:"none",background:"transparent",color:DK.mu,fontSize:20,cursor:"pointer"}}>✕</button>
+      </div>
+      <a href={waLink(TRAINER_PHONE,msg)} target="_blank" rel="noreferrer" style={{textDecoration:"none"}}><span className="dk-pill" style={{display:"flex",justifyContent:"center",marginBottom:14}}>📱 Renovar con mi trainer ›</span></a>
+      <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>📜 Tus sesiones de este bono{tot?<span style={{color:DK.mu,fontWeight:700}}> · {list.length} de {tot}</span>:null}</div>
+      {pays==null?<div style={{fontSize:12,color:DK.mu}}>Cargando…</div>
+      :!list.length?<div style={{fontSize:12,color:DK.mu}}>Aún no hay sesiones registradas en este bono.</div>
+      :<div style={{display:"flex",flexDirection:"column",gap:5}}>
+        {list.map(h=>{ const n=nums[h.id||(h.date+"|"+h.time)], d=new Date(h.date+"T12:00:00"), over=n&&tot&&n.n>tot; return <div key={h.id||h.date+h.time} data-renewrow={n?n.n:""} className="dk-row" style={{cursor:"default"}}>
+          <span style={{width:40,flexShrink:0,textAlign:"center"}}><span style={{display:"block",fontSize:9,fontWeight:800,color:DK.ac2,textTransform:"uppercase"}}>{d.toLocaleDateString("es-ES",{weekday:"short"}).replace(".","")}</span><span style={{display:"block",fontSize:16,fontWeight:800}}>{d.getDate()}</span></span>
+          <span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:13.5,fontWeight:800,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{h.type||"Sesión"}</span><span style={{display:"block",fontSize:11,color:DK.mu}}>{fmtDate(h.date)}{h.time?` · ${String(h.time).slice(0,5)}`:""}</span></span>
+          {n&&<span className="mono" style={{flexShrink:0,fontSize:12,fontWeight:900,color:over?"#fca5a5":"#7dd3fc",background:over?"rgba(248,113,113,.14)":"rgba(56,189,248,.12)",border:`1px solid ${over?"rgba(248,113,113,.45)":"rgba(56,189,248,.35)"}`,borderRadius:9,padding:"3px 8px"}}>Nº {n.n}{tot?`/${tot}`:""}</span>}
+        </div>; })}
+      </div>}
+    </div>
+  </div>;
+}
+
 // Atleta (Inicio): tira del plan; al tocarla, la hoja con hábitos de hoy, entrenos y recursos.
 function VacationStrip({client,onOpen}){
   const v=vacOf(client); if(!v||!vacVisible(client)) return null;
@@ -9593,6 +9643,8 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const nextSess=mySessions.find(s=>!s.requested);
   const [bookFocus,setBookFocus]=React.useState(null); // clase que abrir en «Reservar» (cambiar / anular)
   const [showVac,setShowVac]=React.useState(false); // hoja del plan de vacaciones
+  // Bono agotado o caducado: la hoja de renovar se abre sola una vez al día.
+  const [showRenew,setShowRenew]=React.useState(()=>{ try{ const b=bonoState(client); if(preview||!(b.agotado||b.caducado)) return false; const k=`kk-renew-${client.id}`; if(localStorage.getItem(k)===TODAY) return false; localStorage.setItem(k,TODAY); return true; }catch(e){ return false; } });
   const nextCountdown=nextSess?daysUntil(nextSess.date):null;
   const thisMonthSessions=myHistory.filter(h=>h.date&&h.date.startsWith(TODAY.slice(0,7))).length;
 
@@ -9693,9 +9745,10 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
 
         {/* Inicio sin scroll: 1) tus reservas · 2) calendario para reservar · 3) tu bono, en una pantalla. */}
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
+        <RenewStrip client={client} onOpen={()=>setShowRenew(true)}/>
         <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
         {!preview&&<PushSetup athlete compact dark notify={notify}/>}
-        {client.sessions_left<=1 && (
+        {client.sessions_left===1 && !bonoState(client).caducado && (
           <div className="dk-note" style={{borderColor:client.sessions_left<=0?"rgba(248,113,113,.45)":"rgba(251,191,36,.4)"}}>
             <div style={{fontSize:13,fontWeight:800,color:client.sessions_left<=0?DK.red:DK.gold,marginBottom:9}}>
               {client.sessions_left<0 ? `🧾 Tienes ${owedOf(client)} sesión(es) pendientes de pago (se descuentan del próximo bono)` : client.sessions_left<=0 ? "🚫 Te has quedado sin sesiones del bono" : "⏳ Te queda tu última sesión del bono"}
@@ -9798,6 +9851,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
 
       {tab==="comunidad"&&<ForumTab client={client} forum={forum} comments={forumComments} allClients={allClients} loadAll={loadAll} notify={notify}/>}
     </div>
+    {showRenew&&<RenewSheet client={client} history={myHistory} onClose={()=>setShowRenew(false)}/>}
     {showVac&&<VacationSheet client={client} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} onClose={()=>setShowVac(false)}
       onGoTrain={(d)=>{ setShowVac(false); setPpView(d===TODAY?"hoy":"next"); go("entreno"); }}/>}
     {showTut&&<AthleteTutorial client={client} config={config} hybrid={hyb} approve={needsApproval(config)} onClose={closeTut} onGo={go}/>}
