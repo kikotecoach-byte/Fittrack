@@ -6596,13 +6596,16 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
     setField(row.id,"done",nowDone); setSaving(true);
     if(nowDone&&!noRest) startRest(row.rest,row.name);
     const goma=row.mode==="goma";
-    const w=goma?null:(row.w===""||row.w==null?null:parseFloat(String(row.w).replace(",",".")));
+    let w=goma?null:(row.w===""||row.w==null?null:parseFloat(String(row.w).replace(",",".")));
     const {error}=await sb.from("assigned_exercises").update({
       done:nowDone, actual_weight:nowDone?w:null, load_band:nowDone?(goma?(row.band||null):null):(goma?(row.band||null):null), actual_reps:nowDone?(row.r||null):null, done_at:nowDone?new Date().toISOString():null,
     }).eq("id",row.id);
     if(error){ notify("Ejecuta el SQL de gomas y entrenamiento (docs)","err"); setField(row.id,"done",!nowDone); setSaving(false); return; }
     // Progresión: al marcar hecho con carga, actualizar la carga del cliente y guardar historial.
     if(nowDone && w!=null){
+      // Si hizo series a distinta carga, la próxima parte de la más pesada.
+      const top=Array.isArray(row.ow)&&row.ow.some(v=>v!=null&&v!=="")?topSetOf({...exOfRow(row),actual_weight:w,actual_reps:row.r,set_weights:row.ow,done:true}):null;
+      if(top&&top.kg>w) w=top.kg;
       const cw=(clientWeights||[]).find(x=>x.client_id===client.id && (x.exercise_name||"").toLowerCase()===row.name.toLowerCase());
       const oldW=cw?cw.weight:null;
       await sb.from("client_weights").upsert({client_id:client.id,exercise_name:row.name,weight:w,updated_at:new Date().toISOString()},{onConflict:"client_id,exercise_name"});
@@ -10143,10 +10146,11 @@ const isoSecs=(t)=>{ const s=String(t||""), m=s.match(/(\d+)\s*(s|seg|")/i), mi=
 function strengthLog(client,assignedSessions,assignedExercises){
   const dateOf=Object.fromEntries((assignedSessions||[]).filter(a=>a.client_id===client.id&&a.date&&a.date<=TODAY).map(a=>[a.id,a.date]));
   return (assignedExercises||[]).filter(e=>dateOf[e.session_id]&&exDone(e)&&e.exercise_name).map(e=>{
-    const iso=isIsoRow(e), kg=e.load_band?null:exKg(e), repsTxt=e.actual_reps||e.reps, reps=repsLow(repsTxt), sets=parseInt(e.sets)||1;
+    const iso=isIsoRow(e), top=!iso&&!e.load_band&&Array.isArray(e.set_weights)&&e.set_weights.some(v=>v!=null&&v!=="")?topSetOf(e):null;
+    const kg=e.load_band?null:(top?top.kg:exKg(e)), repsTxt=e.actual_reps||e.reps, reps=top&&top.reps?top.reps:repsLow(repsTxt), sets=parseInt(e.sets)||1;
     const rir=e.actual_rir!=null?Number(e.actual_rir):(e.rir!=null?Number(e.rir):null);
     return {name:String(e.exercise_name).trim(),key:notesKey(e.exercise_name),date:dateOf[e.session_id],kg,band:e.load_band||null,reps,repsTxt,sets,rir,iso,
-      secs:iso?isoSecs(repsTxt):null,e1rm:!iso&&kg?e1rmOf(kg,reps,rir!=null?rir:RIR_DEFAULT_UNKNOWN):null,ton:!iso&&kg&&reps?kg*reps*sets:0,group:strGroupOf(e.exercise_name)};
+      secs:iso?isoSecs(repsTxt):null,e1rm:!iso&&kg?e1rmOf(kg,reps,rir!=null?rir:RIR_DEFAULT_UNKNOWN):null,ton:top?doneSetLoads(e).reduce((t,x)=>t+x.kg*(x.reps||0),0):(!iso&&kg&&reps?kg*reps*sets:0),group:strGroupOf(e.exercise_name)};
   }).sort((a,b)=>a.date.localeCompare(b.date));
 }
 // Por ejercicio: una entrada por día (la mejor carga), récords y totales.
@@ -13547,6 +13551,25 @@ function SetTapper({ex,ss,done,sd,band,onTap,ow,onKg,onKgBlur,keyVal}){
 }
 // Serie «clave» (su peso es el que se guarda y del que salen las demás): el TOP o la 1ª.
 const setKeyIdx=(list)=>{ const k=list.findIndex(x=>x.tag==="TOP"); return k>=0?k:0; };
+// Series hechas de un ejercicio con su carga real, como se ven al ejecutarlo: el plan sale de la
+// carga hecha (actual_weight) y cada serie con peso propio (set_weights) lo usa; las siguientes
+// del mismo tipo lo heredan (salvo las de subida). → [{kg, reps, i}]
+const doneSetLoads=(e)=>{ if(!e||e.load_band) return [];
+  const num=(v)=>{ const x=parseFloat(String(v==null?"":v).replace(",",".")); return isFinite(x)&&x>0?x:null; };
+  const base=num(e.actual_weight)!=null?num(e.actual_weight):num(e.prescribed_weight);
+  let list=[]; try{ list=setsPlan({...e,prescribed_weight:base}).list||[]; }catch(x){} if(!list.length) return [];
+  const key=setKeyIdx(list), ow=Array.isArray(e.set_weights)?e.set_weights:null;
+  const nDone=(e.done||e.completed)?list.length:Math.min(list.length,parseInt(e.sets_done)||0);
+  const out=[]; let inh=null, prevK=null;
+  list.forEach((x,i)=>{ if(x.k!==prevK){ inh=null; prevK=x.k; }
+    const own=ow?num(ow[i]):null; if(own!=null&&x.k!=="ramp") inh=own;
+    let kg=own!=null?own:(i!==key&&x.k!=="ramp"?inh:null);
+    if(kg==null){ const k0=Array.isArray(x.kg)?x.kg[x.kg.length-1]:x.kg; kg=num(k0); }
+    const reps=i===key&&e.actual_reps!=null&&e.actual_reps!==""?repsLow(e.actual_reps):repsLow(x.r);
+    if(i<nDone&&kg!=null) out.push({kg,reps,i}); });
+  return out; };
+// La serie con más carga (si empatan, la de más reps): la que mejor estima su RM y su próxima carga.
+const topSetOf=(e)=>{ const l=doneSetLoads(e); return l.length?l.reduce((a,b)=>b.kg>a.kg||(b.kg===a.kg&&(b.reps||0)>(a.reps||0))?b:a):null; };
 const kgStr=(v)=>v==null||v===""?"":String(Math.round(Number(v)*100)/100).replace(".",",");
 const kgNum=(v)=>{ const n=parseFloat(String(v==null?"":v).replace(",",".")); return n>0?n:null; };
 // Pesos cambiados a mano en series que no son la clave (se recuerdan en el móvil).
@@ -13605,7 +13628,9 @@ function rmHistory(clientId, assignedSessions, assignedExercises, tests){
   const g={}; const push=(name,p)=>{ const k=notesKey(name); (g[k]=g[k]||{name,pts:[]}).pts.push(p); };
   (assignedExercises||[]).forEach(e=>{
     const d=dateOf[e.session_id]; if(!d||d>TODAY||!(e.done||e.completed)||!isRmRow(e)) return;
-    const kg=e.actual_weight!=null&&e.actual_weight!==""?Number(e.actual_weight):(e.completed&&e.prescribed_weight!=null?Number(e.prescribed_weight):null); const reps=repsLow(e.actual_reps!=null?e.actual_reps:e.reps);
+    // Con series a distinta carga, cuenta la más pesada (la estimación más real para las próximas cargas).
+    const top=Array.isArray(e.set_weights)&&e.set_weights.some(v=>v!=null&&v!=="")?topSetOf(e):null;
+    const kg=top?top.kg:(e.actual_weight!=null&&e.actual_weight!==""?Number(e.actual_weight):(e.completed&&e.prescribed_weight!=null?Number(e.prescribed_weight):null)); const reps=top&&top.reps?top.reps:repsLow(e.actual_reps!=null?e.actual_reps:e.reps);
     const rpe=e.rpe_felt!=null&&e.rpe_felt!==""?Number(e.rpe_felt):null;
     const rir=e.actual_rir!=null?Number(e.actual_rir):(rpe!=null&&rpe>=5&&rpe<=10?Math.round(10-rpe):(e.rir!=null?Number(e.rir):null));
     const v=e1rmOf(kg,reps,rir!=null?rir:RIR_DEFAULT_UNKNOWN); if(!v) return;
