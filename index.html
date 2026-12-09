@@ -1450,7 +1450,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     window.addEventListener("kk-cfg",re); return ()=>window.removeEventListener("kk-cfg",re);
   },[]);
   const saveConfig = (cfg, silent) => w(async()=>{
-    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
+    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY,...(ROOM_LAYOUT?{roomLayout:ROOM_LAYOUT}:{})}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
     setConfig(cfg); setGymEquip(cfg);
     const {error}=await sb.from("app_settings").upsert({id:1,config:cfg});
     if(error) return notify("Guarda la tabla app_settings (ver docs)","err");
@@ -1647,15 +1647,33 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     return (fallback&&fallback!=="Sesión")?fallback:"Sesión";
   };
 
+  // Bono: suma o resta sobre el valor ACTUAL de la base de datos (no el de pantalla, que
+  // puede estar desfasado si se marcan dos seguidas o desde dos dispositivos).
+  const bonoAdd = async(clientId,delta)=>{ const r=await sb.from("clients").select("sessions_left").eq("id",clientId);
+    const cur=r.data&&r.data[0]?parseInt(r.data[0].sessions_left)||0:(parseInt((allClients.find(c=>c.id===clientId)||{}).sessions_left)||0);
+    await sb.from("clients").update({sessions_left:cur+delta}).eq("id",clientId); };
+  // Cuenta UNA asistencia: solo si esta reserva aún no estaba hecha (lo decide la base de datos)
+  // y sin repetir el registro del historial. Devuelve 1 si la ha contado, 0 si ya lo estaba.
+  const countAttendance = async(sess)=>{
+    const u=await sb.from("sessions").update({status:"completed"}).eq("id",sess.id).neq("status","completed").select("id");
+    if(!u.error&&Array.isArray(u.data)&&!u.data.length) return 0; // ya contada (otro toque u otro dispositivo)
+    const ex=await sb.from("history").select("id").eq("client_id",sess.client_id).eq("date",sess.date).eq("time",sess.time);
+    if(ex.data&&ex.data.length) return 0;
+    await sb.from("history").insert({client_id:sess.client_id,date:sess.date,time:sess.time,type:trainingName(sess.client_id,sess.date,sess.type)});
+    await bonoAdd(sess.client_id,-1); // puede quedar en negativo (debe sesiones)
+    return 1; };
+  // Quita un registro repetido del historial y devuelve la sesión al bono.
+  const fixDupHistory = (h) => w(async()=>{ const c=allClients.find(x=>x.id===h.client_id);
+    if(!window.confirm(`¿Quitar la sesión repetida de ${c?c.name.split(" ")[0]:"este cliente"} del ${fmtDate(h.date)}${h.time?` (${h.time})`:""}? Se le devuelve 1 sesión al bono.`)) return;
+    const r=await sb.from("history").delete().eq("id",h.id).select("id");
+    if(r.error||(Array.isArray(r.data)&&!r.data.length)) return notify("No se pudo quitar (sesión caducada o sin permiso)","err");
+    await bonoAdd(h.client_id,1); notify("Repetida quitada · bono corregido ✓"); });
   // Marcar asistencia: la sesión se queda en la agenda (status "completed") para
   // verla, se registra en el historial y se descuenta 1 del bono (una sola vez).
   const completeSession = (sess) => w(async()=>{
     if(sess.status==="completed") return;
-    await sb.from("sessions").update({status:"completed"}).eq("id",sess.id);
-    await sb.from("history").insert({client_id:sess.client_id,date:sess.date,time:sess.time,type:trainingName(sess.client_id,sess.date,sess.type)});
-    const client=allClients.find(c=>c.id===sess.client_id);
-    if(client) await sb.from("clients").update({sessions_left:(parseInt(client.sessions_left)||0)-1}).eq("id",client.id); // puede quedar en negativo (debe sesiones)
-    notify("✓ Vino · sesión contada");
+    const n=await countAttendance(sess);
+    notify(n?"✓ Vino · sesión contada":"Ya estaba contada ✓");
   });
   // Deshacer la asistencia: devuelve el bono y quita el registro del historial.
   const uncompleteSession = (sess) => w(async()=>{
@@ -1663,7 +1681,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     await sb.from("sessions").update({status:"confirmed"}).eq("id",sess.id);
     await sb.from("history").delete().eq("client_id",sess.client_id).eq("date",sess.date).eq("time",sess.time);
     const client=allClients.find(c=>c.id===sess.client_id);
-    if(client) await sb.from("clients").update({sessions_left:client.sessions_left+1}).eq("id",client.id);
+    if(client) await bonoAdd(client.id,1);
     notify("Asistencia deshecha");
   });
 
@@ -1671,12 +1689,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   // entreno con las cargas previstas, para resguardar la sesión en un toque.
   const _quickRecord = async(client,date)=>{
     const bk=sessions.find(s=>s.client_id===client.id&&s.date===date&&s.status!=="completed");
-    if(bk){
-      await sb.from("sessions").update({status:"completed"}).eq("id",bk.id);
-      await sb.from("history").insert({client_id:client.id,date,time:bk.time,type:trainingName(client.id,date,bk.type)});
-      const c=allClients.find(x=>x.id===client.id);
-      if(c) await sb.from("clients").update({sessions_left:(parseInt(c.sessions_left)||0)-1}).eq("id",c.id);
-    }
+    if(bk) await countAttendance(bk);
     const asig=assignedSessions.find(s=>s.client_id===client.id&&s.date===date);
     if(asig){
       const exs=assignedExercises.filter(e=>e.session_id===asig.id);
@@ -1695,9 +1708,14 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   // Cuenta una sesión suelta (cliente que entrena sin cita previa): la registra
   // hoy en el historial y descuenta 1 del bono.
   const countWalkin = (client) => w(async()=>{
+    // Si hoy ya tiene una reserva (aunque esté por aprobar), se cuenta esa, no una suelta.
+    const bk=sessions.find(s=>s.client_id===client.id&&s.date===TODAY&&s.status!=="completed");
+    if(bk){ const n=await countAttendance(bk); return notify(n?"✓ Vino · sesión contada":"Ya estaba contada ✓"); }
+    const hoy=await sb.from("history").select("id").eq("client_id",client.id).eq("date",TODAY);
+    if(hoy.data&&hoy.data.length&&!window.confirm(`${client.name.split(" ")[0]} ya tiene ${hoy.data.length} sesión contada hoy. ¿Contar otra más?`)) return;
     const now=new Date().toTimeString().slice(0,5);
     await sb.from("history").insert({client_id:client.id,date:TODAY,time:now,type:"Sesión"});
-    await sb.from("clients").update({sessions_left:(parseInt(client.sessions_left)||0)-1}).eq("id",client.id);
+    await bonoAdd(client.id,-1);
     notify("Sesión contada ✓");
   });
 
@@ -2574,7 +2592,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         <ClientGestureNotes client={c}/>
                         {/* Historial: sesiones por día/fecha y pagos (toca una sesión para ver cargas y replicar) */}
                         <div style={{marginBottom:14}}>
-                          <ClientHistoryPanel client={c} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} onOpenSession={(h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}/>
+                          <ClientHistoryPanel onFixDup={fixDupHistory} client={c} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} onOpenSession={(h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}/>
                         </div>
                         {/* Avatar upload */}
                         <div style={{marginBottom:14}}>
@@ -3249,7 +3267,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -4446,7 +4464,7 @@ function SwipeDismiss({onDismiss,children,style,radius=0,label="🗑 Quitar"}) {
 }
 
 // ── HISTORIAL DEL CLIENTE (sesiones por día/fecha y pagos registrados) ─────
-function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact}) {
+function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact,onFixDup}) {
   const [tab,setTab]=React.useState("todo");
   const [limit,setLimit]=React.useState(compact?6:12);
   const DOW=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
@@ -4467,8 +4485,18 @@ function ClientHistoryPanel({client,history,payments,assignedSessions,assignedEx
   const eur=(n)=>`${Math.round((parseFloat(n)||0)*100)/100}€`;
   let lastM="";
   const TABS=[["todo","Todo"],["ses",`Clases (${ses2.length})`],...(opens.length||isHybrid(client)?[["open",`🔓 Open (${opens.length})`]]:[]),["pay",`Pagos (${pays.length})`]];
+  // Días con la sesión contada más de una vez (mismo día): descuadran el bono.
+  const byDay={}; (history||[]).filter(h=>h.client_id===client.id&&h.date).forEach(h=>{ (byDay[h.date]=byDay[h.date]||[]).push(h); });
+  const dups=Object.entries(byDay).filter(([,l])=>l.length>1).sort((a,b)=>b[0].localeCompare(a[0]));
   return(
     <div>
+      {dups.length>0&&<div data-dups="1" style={{background:"#fff7ed",border:"1px solid #fdba74",borderRadius:10,padding:"8px 10px",marginBottom:8,fontSize:12,color:"#9a3412"}}>
+        <b>⚠️ {dups.length===1?"Un día tiene":`${dups.length} días tienen`} la sesión contada dos veces</b> (descuenta de más del bono). Si solo vino una vez, quita la repetida:
+        {dups.map(([d,l])=><div key={d} style={{display:"flex",alignItems:"center",gap:8,marginTop:6}}>
+          <span style={{flex:1,minWidth:0}}>{fmtDate(d)} · {l.length} veces{l.map(h=>h.time).filter(Boolean).length?` (${l.map(h=>h.time||"—").join(", ")})`:""}</span>
+          {onFixDup&&<button type="button" data-fixdup={d} className="btn ghost" style={{fontSize:11,padding:"5px 9px",color:"#c2410c",border:"1px solid #fdba74",whiteSpace:"nowrap"}} onClick={()=>onFixDup(l.slice().sort((a,b)=>String(b.created_at||b.time||"").localeCompare(String(a.created_at||a.time||"")))[0])}>Quitar 1 repetida</button>}
+        </div>)}
+      </div>}
       <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8,marginBottom:6}}>
         <span className="lbl" style={{marginBottom:0}}>📜 HISTORIAL</span>
         <span style={{fontSize:10,color:"#94a3b8",fontWeight:700,textAlign:"right"}}>{ses2.length+opens.length} sesiones{opens.length?` (${opens.length} open)`:""} · {pays.length} pagos ({eur(totalPaid)}){lastPay?` · último pago ${fmtDate(lastPay.date)}`:""}</span>
@@ -4721,6 +4749,189 @@ function roomStations(people, units){
     return {...x,status};
   }).sort((a,b)=>({red:0,amber:1,ok:2}[a.status]-{red:0,amber:1,ok:2}[b.status])||(EQUIP_ORDER.indexOf(a.k)-EQUIP_ORDER.indexOf(b.k)));
 }
+// ── PLANO DE LA SALA: puestos colocados como en la sala real y cada persona en su puesto ──
+// Cada momento de la clase (ejercicio 1, 2, 3…) se ve dónde está cada uno; si en un puesto no
+// caben, sale en rojo con quién espera. «Repartir» propone por qué ejercicio empieza cada uno
+// para que no se pisen. Los puestos se arrastran (✏️ Colocar) y se guardan para todo el gimnasio.
+// [clave, ancho, alto] en % del ancho del plano.
+// Medidas reales de cada puesto en metros [largo, ancho] (se giran en «✏️ Colocar»).
+// Medidas reales de cada puesto en metros [largo, ancho] (se giran en «✏️ Colocar»).
+const PLAN_TILES = [["rackpines",1.5,1.4],["multipower",1.4,1.3],["jalon",0.65,1.0],["poleas",1.1,0.5],["mancuernas",1.3,0.6],["dominadas",0.9,0.4],["bancoplano",1.2,0.6],["bancoinclinable",1.2,0.6],
+  ["fondos",0.5,0.4],["barra",1.6,0.6],["kettlebell",0.6,0.4],["legpress",1.6,1.2],["legmachine",1.1,1.0],["machine",1.2,1.0],["remo",2.0,0.6],["cardio",0.9,0.7],["trineo",3.0,0.6],
+  ["cuerdas",1.2,0.6],["cajon",0.5,0.5],["balon",0.6,0.6],["comba",0.8,0.8],["banda",0.7,0.3],["rueda",0.6,0.6],["pesocorporal",2.8,0.8]];
+// Sala de Kikote Gym: 6,5 m de largo × 3,2 m de ancho. x: desde la pared de las ventanas (soportes
+// rojos) hacia la del balcón · y: desde la pared del material (mancuernas, ATLETICA) hacia la de los espejos.
+const ROOM_SIZE_DEF = {w:6.5,h:3.2};
+const ROOM_POS_DEF = {
+  cardio:{x:0.1,y:0.1}, remo:{x:3.8,y:1.95}, banda:{x:1.05,y:0.05}, kettlebell:{x:1.05,y:0.4}, legmachine:{x:1.7,y:0.1}, mancuernas:{x:2.85,y:0.05},
+  multipower:{x:4.2,y:0.05}, jalon:{x:5.62,y:0.05}, fondos:{x:4.3,y:1.4}, cajon:{x:5.75,y:1.15},
+  rackpines:{x:0.15,y:0.9,r:true}, bancoplano:{x:1.62,y:1.1,r:true},
+  barra:{x:0.6,y:2.6}, dominadas:{x:2.3,y:2.8}, poleas:{x:3.35,y:2.7}, bancoinclinable:{x:2.35,y:1.6}, pesocorporal:{x:3.65,y:1.85}};
+// Lo que no es un puesto: ventanas, estantería, entrada (puerta de cristal del fondo) y espejos (solo dibujo).
+const ROOM_DECOR_DEF = [
+  {x:0,y:0.5,w:0.07,h:2.2,c:"#7dd3fc",t:"Ventanas"},
+  {x:6.25,y:0.1,w:0.25,h:1.8,c:"#d6b98c",t:"Estantería"},{x:6.43,y:0.6,w:0.07,h:0.9,c:"#7dd3fc"},{x:6.43,y:2.1,w:0.07,h:0.85,c:"#16a34a"},{x:5.95,y:2.68,w:0.48,h:0.45,c:"rgba(22,163,74,.14)",t:"🚪 Entrada"},
+  {x:2.85,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.55,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.4,y:0,w:0.8,h:0.05,c:"#94a3b8"}];
+const PLAN_SHORT = {rackpines:"Racks",multipower:"ATLETICA",jalon:"Jalón",poleas:"Poleas",mancuernas:"Mancuernas",dominadas:"Dominadas",bancoplano:"Banco plano",bancoinclinable:"Banco reclinable",
+  fondos:"Fondos",barra:"Barras",kettlebell:"Kettlebells",legpress:"Prensa",legmachine:"Máq. pierna",machine:"Máquinas",remo:"Remo",cardio:"Cardio",trineo:"Trineo",cuerdas:"Cuerdas",
+  cajon:"Cajón",balon:"Balón",comba:"Comba",banda:"Gomas",rueda:"Rueda",pesocorporal:"Zona libre (césped)",cardio:"Bici (se saca)",remo:"Remo (se saca)",barra:"Barras y discos",legmachine:"Cuádriceps / femoral",mancuernas:"Mancuernas"};
+// Puestos que se ven siempre (aunque nadie los use en esta clase); el resto, si los usa alguien o están en tu plano.
+const PLAN_BASE = ["rackpines","multipower","jalon","poleas","mancuernas","bancoplano","bancoinclinable","dominadas","pesocorporal","legmachine","barra","banda","cajon","kettlebell","fondos"];
+// Se guardan y se sacan cuando hacen falta (la bici y el remo): solo salen si alguien los usa en la clase.
+const PLAN_STORED = ["cardio","remo"];
+// Puesto donde está la persona según lo que necesita su ejercicio (el más «fijo» manda).
+const PLAN_PRIO = ["rackpines","multipower","jalon","legpress","legmachine","machine","poleas","dominadas","fondos","bancoinclinable","bancoplano","remo","cardio","trineo","cuerdas",
+  "barra","safetybar","barraz","mancuernas","kettlebell","cajon","balon","banda","comba","rueda","antebrazo","pesocorporal","movilidad","otros"];
+const PLAN_ALIAS = {safetybar:"barra",barraz:"barra",antebrazo:"pesocorporal",movilidad:"pesocorporal",otros:"pesocorporal"};
+const planStationOf = (name) => { const need=roomNeeds(name); const k=PLAN_PRIO.find(x=>need.includes(x))||"pesocorporal"; return PLAN_ALIAS[k]||k; };
+let ROOM_LAYOUT = null; // {v:2, size:{w,h} (m), pos:{clave:{x,y,r}} (m; r = girado)} en app_settings.roomLayout
+const planLabel = (k) => PLAN_SHORT[k]||eqName(k);
+const planIcon = (k) => k==="pesocorporal"?"🤸":eqIcon(k);
+// Colocación por defecto: la de la sala si coinciden las medidas; si no, en filas.
+const planAutoPos = (keys,W,H) => { const pos={}, def=W===ROOM_SIZE_DEF.w&&H===ROOM_SIZE_DEF.h?ROOM_POS_DEF:{}, boxes=[];
+  const tiles=PLAN_TILES.filter(([k])=>keys.includes(k)), free=(x,y,w,h)=>x+w<=W+1e-6&&y+h<=H+1e-6&&!boxes.some(b=>x<b.x+b.w+0.05&&b.x<x+w+0.05&&y<b.y+b.h+0.05&&b.y<y+h+0.05);
+  tiles.forEach(([k,w,h])=>{ if(def[k]){ pos[k]={...def[k]}; boxes.push({...def[k],w:def[k].r?h:w,h:def[k].r?w:h}); } });
+  // El resto: el primer hueco libre (recorriendo la sala cada 10 cm); si no cabe, en una esquina.
+  tiles.forEach(([k,w,h])=>{ if(pos[k]) return; let spot=null;
+    for(let y=0.1; y+h<=H+1e-6&&!spot; y=Math.round((y+0.1)*10)/10) for(let x=0.1; x+w<=W+1e-6; x=Math.round((x+0.1)*10)/10) if(free(x,y,w,h)){ spot={x,y}; break; }
+    if(!spot) spot={x:Math.max(0,W-w),y:Math.max(0,H-h)}; pos[k]=spot; boxes.push({...spot,w,h}); });
+  return pos; };
+// Quién está en cada puesto en el momento «step» (con desfase por persona: empieza por otro ejercicio).
+function planAt(people, step, offs){
+  const at={}; (people||[]).forEach((pp,i)=>{ const n=pp.exs.length; if(!n||step>=n) return; const ex=pp.exs[(step+((offs&&offs[i])||0))%n], k=planStationOf(ex);
+    (at[k]=at[k]||[]).push({client:pp.client,ex}); }); return at; }
+const planCap = (k,units) => { const v=parseInt((units||{})[k],10)||EQUIP_UNITS_DEF[k]||(k==="pesocorporal"?99:1); return v; };
+// Puestos que hacen falta a la vez: en racks/máquinas, mismo ejercicio = se turnan; poleas cuentan poleas.
+const planUsed = (k,list) => { if(k==="poleas"){ const ex=[...new Set(list.map(x=>x.ex))]; return ex.map(pulleySlots).reduce((a,b)=>a+b,0); }
+  return SETUP_EQ.includes(k)?Math.min(list.length,new Set(list.map(x=>x.ex)).size):list.length; };
+const planOver = (at,units) => Object.entries(at).reduce((s,[k,l])=>s+Math.max(0,planUsed(k,l)-planCap(k,units)),0);
+// Reparto: por qué ejercicio empieza cada uno para que haya menos esperas (búsqueda sencilla).
+function planSpread(people, units){
+  const n=(people||[]).length, steps=Math.max(0,...people.map(p=>p.exs.length)), offs=people.map(()=>0);
+  const cost=(o)=>{ let c=0; for(let s=0;s<steps;s++) c+=planOver(planAt(people,s,o),units); return c; };
+  let best=cost(offs);
+  for(let round=0; round<3; round++) for(let i=0;i<n;i++){ const len=people[i].exs.length; for(let o=0;o<len;o++){ const t=offs.slice(); t[i]=o; const c=cost(t); if(c<best||(c===best&&o<offs[i]&&o===0)){ best=c; offs[i]=o; } } }
+  return {offs,cost:best,base:cost(people.map(()=>0))};
+}
+function RoomPlan({people,units,notify}){
+  useExEquip();
+  const ppl=(people||[]).filter(p=>p.exs&&p.exs.length);
+  const steps=Math.max(0,...ppl.map(p=>p.exs.length));
+  const [step,setStep]=React.useState(0);
+  const [spread,setSpread]=React.useState(false);
+  const [edit,setEdit]=React.useState(false);
+  const [draft,setDraft]=React.useState(null); // {size,pos} mientras se coloca
+  const [pick,setPick]=React.useState(null);   // puesto elegido al colocar
+  const [sel,setSel]=React.useState(null);     // persona tocada
+  const [vert,setVert]=React.useState(()=>typeof window!=="undefined"&&window.innerWidth<640); // en vertical (móvil)
+  const ref=React.useRef(null), drag=React.useRef(null);
+  const sp=React.useMemo(()=>planSpread(ppl,units),[JSON.stringify(ppl.map(p=>[p.client.id,p.exs])),JSON.stringify(units||{})]);
+  const offs=spread?sp.offs:null;
+  if(!ppl.length) return null;
+  const L=(ROOM_LAYOUT&&ROOM_LAYOUT.v===2)?ROOM_LAYOUT:null;
+  const size=draft?draft.size:((L&&L.size)||ROOM_SIZE_DEF), W=Math.max(1,+size.w||ROOM_SIZE_DEF.w), H=Math.max(1,+size.h||ROOM_SIZE_DEF.h);
+  const has=(k)=>!GYM_EQUIP||GYM_EQUIP[k]===undefined||!!GYM_EQUIP[k]||k==="pesocorporal";
+  const usedKeys=new Set(ppl.flatMap(p=>p.exs.map(planStationOf)));
+  const saved=(L&&L.pos)||{};
+  const keys=PLAN_TILES.map(t=>t[0]).filter(k=>usedKeys.has(k)||(!PLAN_STORED.includes(k)&&(saved[k]||(PLAN_BASE.includes(k)&&has(k))||(GYM_EQUIP&&GYM_EQUIP[k]===true))));
+  const auto=planAutoPos(keys,W,H);
+  const P=draft?draft.pos:Object.fromEntries(keys.map(k=>[k,saved[k]||auto[k]]));
+  const dimOf=(k)=>{ const t=PLAN_TILES.find(x=>x[0]===k)||[k,1,1], r=P[k]&&P[k].r; return r?{w:t[2],h:t[1]}:{w:t[1],h:t[2]}; };
+  // Vista: en vertical se gira 90° (la pared de arriba pasa a la derecha).
+  const DW=vert?H:W, DH=vert?W:H;
+  const toView=(x,y,w,h)=>vert?{X:H-(y+h),Y:x,w:h,h:w}:{X:x,Y:y,w,h};
+  const at=planAt(ppl,step,offs), over=(k)=>Math.max(0,planUsed(k,at[k]||[])-planCap(k,units));
+  const stepOver=Array.from({length:steps},(_,s)=>planOver(planAt(ppl,s,offs),units));
+  const fmtM=(v)=>String(Math.round(v*100)/100).replace(".",",");
+  const av=(c,wait,ex)=><span key={c.id} title={`${c.name} · ${ex}`} onClick={(e)=>{ e.stopPropagation(); setSel(sel===c.id?null:c.id); }}
+    style={{width:22,height:22,borderRadius:"50%",background:c.color||"#94a3b8",color:"#fff",fontSize:8.5,fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer",
+      border:wait?"2px solid #dc2626":sel===c.id?"2px solid #0f172a":"2px solid #fff",boxShadow:wait?"0 0 0 2px rgba(220,38,38,.25)":"0 1px 3px rgba(15,23,42,.25)",opacity:wait?.75:1}}>{ini(c.name)}</span>;
+  const startEdit=()=>{ setDraft({size:{w:W,h:H},pos:JSON.parse(JSON.stringify(P))}); setEdit(true); setPick(null); };
+  // Arrastrar (modo colocar): los píxeles se pasan a metros de la sala, teniendo en cuenta el giro de la vista.
+  const down=(e,k)=>{ if(!edit) return; e.preventDefault(); setPick(k); const r=ref.current.getBoundingClientRect(), pxm=r.width/DW;
+    drag.current={k,sx:e.clientX,sy:e.clientY,ox:P[k].x,oy:P[k].y,pxm};
+    const mv=(ev)=>{ const d=drag.current; if(!d) return; const dX=(ev.clientX-d.sx)/d.pxm, dY=(ev.clientY-d.sy)/d.pxm, dm=dimOf(d.k);
+      const dx=vert?dY:dX, dy=vert?-dX:dY;
+      const nx=Math.max(0,Math.min(W-dm.w,d.ox+dx)), ny=Math.max(0,Math.min(H-dm.h,d.oy+dy));
+      setDraft(df=>({...df,pos:{...df.pos,[d.k]:{...df.pos[d.k],x:Math.round(nx*20)/20,y:Math.round(ny*20)/20}}})); };
+    const up=()=>{ drag.current=null; window.removeEventListener("pointermove",mv); window.removeEventListener("pointerup",up); };
+    window.addEventListener("pointermove",mv); window.addEventListener("pointerup",up); };
+  const rotate=(k)=>setDraft(df=>{ const t=PLAN_TILES.find(x=>x[0]===k), r=!(df.pos[k]&&df.pos[k].r), w=r?t[2]:t[1], h=r?t[1]:t[2], p=df.pos[k]||{x:0,y:0};
+    return {...df,pos:{...df.pos,[k]:{x:Math.min(p.x,Math.max(0,W-w)),y:Math.min(p.y,Math.max(0,H-h)),r}}}; });
+  const setSize=(f,v)=>{ const n=parseFloat(String(v).replace(",",".")); setDraft(df=>({...df,size:{...df.size,[f]:isFinite(n)&&n>0?n:df.size[f]}})); };
+  const save=async()=>{ const layout={v:2,size:{w:W,h:H},pos:P};
+    const r=await sb.from("app_settings").select("config").eq("id",1); const cfg=(r.data&&r.data[0]&&r.data[0].config)||{};
+    const w=await sb.from("app_settings").upsert({id:1,config:{...cfg,roomLayout:layout}});
+    if(w.error) return notify&&notify("No se pudo guardar el plano","err");
+    ROOM_LAYOUT=layout; if(SCHED) SCHED={...SCHED,roomLayout:layout}; setEdit(false); setDraft(null); setPick(null); notify&&notify("Plano de la sala guardado ✓"); };
+  const selP=sel&&ppl.find(p=>p.client.id===sel);
+  const pill={fontSize:11.5,fontWeight:700,padding:"5px 9px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px solid #dbe2ec",background:"#fff",color:"#475569"};
+  return(
+    <div data-roomplan="1" style={{background:"#fff",border:"1px solid #e6ebf3",borderRadius:14,padding:"11px 11px 10px",marginBottom:14,boxShadow:"0 1px 3px rgba(15,23,42,.05)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8,flexWrap:"wrap"}}>
+        <span style={{fontSize:13,fontWeight:800,color:"#0f172a",flex:1,minWidth:120}}>🗺️ Plano de la sala <span style={{fontSize:11,fontWeight:700,color:"#94a3b8"}}>{fmtM(W)} × {fmtM(H)} m</span></span>
+        {!edit&&sp.base>0&&<button type="button" data-plan="spread" aria-pressed={spread} onClick={()=>setSpread(v=>!v)} style={{...pill,fontWeight:800,border:`1px solid ${spread?"#16a34a":"#bbf7d0"}`,background:spread?"#16a34a":"#f0fdf4",color:spread?"#fff":"#15803d"}}>{spread?"✓ Reparto sugerido":"🔀 Repartir"}</button>}
+        <button type="button" data-plan="vert" title="Girar la vista" aria-label="Girar la vista del plano" onClick={()=>setVert(v=>!v)} style={pill}>⟳</button>
+        {!edit?<button type="button" data-plan="edit" onClick={startEdit} style={{...pill,fontWeight:800}}>✏️ Colocar</button>
+          :<><button type="button" data-plan="save" onClick={save} style={{...pill,fontWeight:800,border:"none",background:"#0284c7",color:"#fff"}}>Guardar</button>
+            <button type="button" title="Colocación de partida" onClick={()=>setDraft(df=>({...df,pos:planAutoPos(keys,W,H)}))} style={pill}>↺</button>
+            <button type="button" onClick={()=>{ setEdit(false); setDraft(null); setPick(null); }} style={pill}>Cancelar</button></>}
+      </div>
+      {edit?<div style={{fontSize:11.5,color:"#0369a1",background:"#eff6ff",border:"1px solid #bcd3ee",borderRadius:10,padding:"7px 9px",marginBottom:8,lineHeight:1.45}}>
+        ✋ Arrastra cada puesto a su sitio, como en tu sala, y pulsa <b>Guardar</b>. Toca uno para girarlo.
+        <div style={{display:"flex",alignItems:"center",gap:6,marginTop:6,flexWrap:"wrap"}}>
+          <span style={{fontWeight:800}}>Sala:</span>
+          <input data-plan="w" inputMode="decimal" className="inp" defaultValue={fmtM(W)} onBlur={e=>setSize("w",e.target.value)} style={{width:62,padding:"5px 7px",fontSize:12}}/> ×
+          <input data-plan="h" inputMode="decimal" className="inp" defaultValue={fmtM(H)} onBlur={e=>setSize("h",e.target.value)} style={{width:62,padding:"5px 7px",fontSize:12}}/> m
+          {pick&&<button type="button" data-plan="rot" onClick={()=>rotate(pick)} style={{...pill,fontWeight:800,marginLeft:"auto"}}>⟲ Girar {planLabel(pick)}</button>}
+        </div></div>
+      :steps>1&&<div role="tablist" aria-label="Momento de la clase" style={{display:"flex",gap:4,overflowX:"auto",paddingBottom:4,marginBottom:6,scrollbarWidth:"none"}}>
+        {Array.from({length:steps},(_,s)=><button key={s} type="button" role="tab" aria-selected={step===s} data-step={s} onClick={()=>setStep(s)}
+          style={{flexShrink:0,minWidth:42,padding:"5px 8px",borderRadius:10,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:800,border:`1.5px solid ${step===s?"#0284c7":stepOver[s]?"#fecaca":"#e6ebf3"}`,background:step===s?"#0284c7":stepOver[s]?"#fef2f2":"#f8fafc",color:step===s?"#fff":stepOver[s]?"#dc2626":"#475569"}}>
+          {s+1}.º{stepOver[s]?" ⚠":""}</button>)}
+      </div>}
+      <div style={{position:"relative",maxWidth:vert?Math.min(420,DW/DH*640):undefined,margin:"0 auto"}}>
+      <div ref={ref} data-plancanvas="1" style={{position:"relative",width:"100%",aspectRatio:`${DW} / ${DH}`,boxSizing:"border-box",
+        backgroundColor:"#f8fafc",backgroundImage:"linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px)",backgroundSize:`${100/DW}% ${100/DH}%`,
+        border:"3px solid #475569",borderRadius:6,touchAction:edit?"none":"auto"}}>
+        {W===ROOM_SIZE_DEF.w&&H===ROOM_SIZE_DEF.h&&ROOM_DECOR_DEF.map((d,i)=>{ const v=toView(d.x,d.y,d.w,d.h); return <div key={"dc"+i} aria-hidden="true" title={d.t||""}
+          style={{position:"absolute",left:(v.X/DW*100)+"%",top:(v.Y/DH*100)+"%",width:(v.w/DW*100)+"%",height:(v.h/DH*100)+"%",background:d.c,opacity:.85,borderRadius:2,pointerEvents:"none",zIndex:0}}>
+          {d.t&&d.w>0.2&&d.h>0.2&&<span style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:8.5,fontWeight:800,color:"#5b4630",writingMode:(vert?d.w<d.h:d.h<d.w)||d.w>=0.4&&d.h>=0.4?"horizontal-tb":"vertical-rl",textAlign:"center",lineHeight:1.05}}>{d.t}</span>}</div>; })}
+        {keys.map(k=>{ const p=P[k]; if(!p) return null; const d=dimOf(k), v=toView(p.x,p.y,d.w,d.h), list=at[k]||[], cap=planCap(k,units), o=edit?0:over(k), used=planUsed(k,list), busy=list.length>0;
+          const waitIds=new Set(); if(o>0){ const exs=[...new Set(list.map(x=>x.ex))]; const keep=new Set(exs.slice(0,Math.max(0,exs.length-o))); list.forEach(x=>{ if(!keep.has(x.ex)) waitIds.add(x.client.id); }); }
+          const tiny=v.w/DW<0.2||v.h/DH<0.12;
+          return <div key={k} data-tile={k} data-over={o||undefined} onPointerDown={(e)=>down(e,k)} title={`${planLabel(k)} · ${fmtM(d.w)} × ${fmtM(d.h)} m`}
+            style={{position:"absolute",left:(v.X/DW*100)+"%",top:(v.Y/DH*100)+"%",width:(v.w/DW*100)+"%",height:(v.h/DH*100)+"%",boxSizing:"border-box",borderRadius:6,padding:"2px 3px",display:"flex",flexDirection:"column",gap:1,overflow:"hidden",
+              cursor:edit?"grab":"default",userSelect:"none",zIndex:edit&&pick===k?3:busy?2:1,
+              background:o?"#fef2f2":busy?"#dbeafe":k==="pesocorporal"?"rgba(220,252,231,.7)":"#ffffff",border:`${o||(edit&&pick===k)?2:1.5}px ${edit?"dashed":"solid"} ${o?"#dc2626":edit&&pick===k?"#0284c7":busy?"#3b82f6":"#94a3b8"}`,boxShadow:busy?"0 2px 6px rgba(15,23,42,.12)":"none"}}>
+            <div style={{display:"flex",alignItems:"center",gap:2,minWidth:0}}>
+              <span style={{fontSize:12,lineHeight:1}}>{planIcon(k)}</span>
+              {!tiny&&<span style={{flex:1,minWidth:0,fontSize:9.5,fontWeight:800,color:"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{planLabel(k)}</span>}
+              {!edit&&cap<99&&<span style={{fontSize:9,fontWeight:800,color:o?"#dc2626":"#64748b",marginLeft:"auto"}}>{used}/{cap}</span>}
+            </div>
+            {!edit&&<div style={{display:"flex",flexWrap:"wrap",gap:2,alignContent:"flex-start"}}>{list.map(x=>av(x.client,waitIds.has(x.client.id),x.ex))}</div>}
+          </div>; })}
+      </div>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:9.5,color:"#94a3b8",fontWeight:700,marginTop:3}}><span>Cada cuadro = 1 m</span><span>{vert?`↕ ${fmtM(W)} m · ↔ ${fmtM(H)} m`:`↔ ${fmtM(W)} m · ↕ ${fmtM(H)} m`}</span></div>
+      </div>
+      {!edit&&<>
+        {selP&&(()=>{ const i=ppl.indexOf(selP), n=selP.exs.length, o=(offs&&offs[i])||0; return <div data-planperson="1" style={{marginTop:8,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"7px 9px",fontSize:11.5,color:"#334155"}}>
+          <b>{selP.client.name.split(" ")[0]}</b>: {Array.from({length:n},(_,s)=>{ const ex=selP.exs[(s+o)%n]; return <span key={s} style={{fontWeight:s===step?800:500,color:s===step?"#0284c7":"#475569"}}>{s?" → ":""}{planIcon(planStationOf(ex))} {ex}</span>; })}</div>; })()}
+        <div style={{display:"flex",flexDirection:"column",gap:3,marginTop:8}}>
+          {ppl.map((pp,i)=>{ const n=pp.exs.length; if(step>=n) return <div key={pp.client.id} style={{fontSize:11.5,color:"#94a3b8"}}>{pp.client.name.split(" ")[0]} · ya ha terminado</div>;
+            const ex=pp.exs[(step+((offs&&offs[i])||0))%n], k=planStationOf(ex); return <div key={pp.client.id} style={{display:"flex",alignItems:"center",gap:6,fontSize:11.5,color:"#334155"}}>
+              <span style={{width:9,height:9,borderRadius:"50%",background:pp.client.color||"#94a3b8",flexShrink:0}}/><b style={{minWidth:54}}>{pp.client.name.split(" ")[0]}</b>
+              <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{planIcon(k)} {ex}</span>
+              {offs&&offs[i]>0&&step===0&&<span style={{fontSize:10,fontWeight:800,color:"#15803d",whiteSpace:"nowrap"}}>empieza por su {offs[i]+1}.º</span>}</div>; })}
+        </div>
+        <div style={{fontSize:11,fontWeight:700,marginTop:7,lineHeight:1.4,color:stepOver[step]?"#dc2626":"#16a34a"}}>
+          {stepOver[step]?`⚠️ En el ${step+1}.º ejercicio alguien espera (en rojo). ${sp.cost<sp.base&&!spread?"Toca «🔀 Repartir» para ver por dónde empezar cada uno.":""}`:`🟢 En el ${step+1}.º ejercicio cada uno tiene su sitio.`}
+          {spread&&<span style={{color:"#15803d"}}> Reparto: {sp.cost===0?"nadie espera en toda la clase":`esperas de ${sp.base} a ${sp.cost}`}. Es una propuesta: díselo al empezar; sus entrenos no cambian.</span>}
+        </div>
+      </>}
+    </div>);
+}
+
 const ROOM_COL = {red:{fg:"#dc2626",bg:"#fef2f2",bd:"#fecaca",lbl:"Cuello de botella"},amber:{fg:"#b45309",bg:"#fffbeb",bd:"#fde68a",lbl:"Justo"},ok:{fg:"#16a34a",bg:"#f0fdf4",bd:"#bbf7d0",lbl:"Fluye"}};
 // Mini-tira para la agenda: icono de cada material con su color.
 function RoomStrip({people,units,onOpen}){
@@ -4866,6 +5077,7 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,a
         {/* Mapa de la sala: material y cuellos de botella */}
         {/* Preparación: mancuernas, kettlebells, discos, gomas y máquinas con sus kilos */}
         <ClassPrep rows={[...rutinas.map(({s,r})=>({c:s.client,exs:r.raw||[]})),...opn.map(x=>({c:x.client,exs:x.r.raw||[]}))]}/>
+        <RoomPlan people={[...rutinas.map(({s,r})=>({client:s.client,exs:r.exs.map(e=>e.name)})),...opn.map(x=>({client:x.client,exs:x.r.exs.map(e=>e.name)}))]} units={units} notify={notify}/>
         <RoomMap people={[...rutinas.map(({s,r})=>({client:s.client,exs:r.exs.map(e=>e.name)})),...opn.map(x=>({client:x.client,exs:x.r.exs.map(e=>e.name)}))]} units={units} notify={notify}/>
         {opn.length>0&&<div style={{background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"9px 11px",marginBottom:12}}>
           <div style={{fontSize:11,fontWeight:800,color:"#0f766e",marginBottom:6}}>🔓 OPEN A ESTA HORA · {opn.length} · van por su cuenta (cuentan en el mapa)</div>
@@ -5550,7 +5762,7 @@ function Fold({id,icon,title,sub,open:o0,children}){
     {o&&<div style={{padding:"11px 12px 12px"}}>{children}</div>}
   </div>);
 }
-function ClientQuickView({allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
   const sess=(assignedSessions||[]).find(s=>s.client_id===client.id&&s.date===date);
@@ -5706,7 +5918,7 @@ function ClientQuickView({allClients,loadAll,notify,client,date,sessions,history
         <Fold id="historial" icon="📜" title="Historial y pagos">
         {/* Historial: sesiones por día/fecha y pagos */}
         <div style={{marginBottom:14}}>
-          <ClientHistoryPanel client={client} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} compact onOpenSession={onOpenHistory}/>
+          <ClientHistoryPanel client={client} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} compact onOpenSession={onOpenHistory} onFixDup={onFixDup}/>
         </div>
 
         </Fold>
@@ -6412,13 +6624,16 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
     setField(row.id,"done",nowDone); setSaving(true);
     if(nowDone&&!noRest) startRest(row.rest,row.name);
     const goma=row.mode==="goma";
-    const w=goma?null:(row.w===""||row.w==null?null:parseFloat(String(row.w).replace(",",".")));
+    let w=goma?null:(row.w===""||row.w==null?null:parseFloat(String(row.w).replace(",",".")));
     const {error}=await sb.from("assigned_exercises").update({
       done:nowDone, actual_weight:nowDone?w:null, load_band:nowDone?(goma?(row.band||null):null):(goma?(row.band||null):null), actual_reps:nowDone?(row.r||null):null, done_at:nowDone?new Date().toISOString():null,
     }).eq("id",row.id);
     if(error){ notify("Ejecuta el SQL de gomas y entrenamiento (docs)","err"); setField(row.id,"done",!nowDone); setSaving(false); return; }
     // Progresión: al marcar hecho con carga, actualizar la carga del cliente y guardar historial.
     if(nowDone && w!=null){
+      // Si hizo series a distinta carga, la próxima parte de la más pesada.
+      const top=Array.isArray(row.ow)&&row.ow.some(v=>v!=null&&v!=="")?topSetOf({...exOfRow(row),actual_weight:w,actual_reps:row.r,set_weights:row.ow,done:true}):null;
+      if(top&&top.kg>w) w=top.kg;
       const cw=(clientWeights||[]).find(x=>x.client_id===client.id && (x.exercise_name||"").toLowerCase()===row.name.toLowerCase());
       const oldW=cw?cw.weight:null;
       await sb.from("client_weights").upsert({client_id:client.id,exercise_name:row.name,weight:w,updated_at:new Date().toISOString()},{onConflict:"client_id,exercise_name"});
@@ -9959,10 +10174,11 @@ const isoSecs=(t)=>{ const s=String(t||""), m=s.match(/(\d+)\s*(s|seg|")/i), mi=
 function strengthLog(client,assignedSessions,assignedExercises){
   const dateOf=Object.fromEntries((assignedSessions||[]).filter(a=>a.client_id===client.id&&a.date&&a.date<=TODAY).map(a=>[a.id,a.date]));
   return (assignedExercises||[]).filter(e=>dateOf[e.session_id]&&exDone(e)&&e.exercise_name).map(e=>{
-    const iso=isIsoRow(e), kg=e.load_band?null:exKg(e), repsTxt=e.actual_reps||e.reps, reps=repsLow(repsTxt), sets=parseInt(e.sets)||1;
+    const iso=isIsoRow(e), top=!iso&&!e.load_band&&Array.isArray(e.set_weights)&&e.set_weights.some(v=>v!=null&&v!=="")?topSetOf(e):null;
+    const kg=e.load_band?null:(top?top.kg:exKg(e)), repsTxt=e.actual_reps||e.reps, reps=top&&top.reps?top.reps:repsLow(repsTxt), sets=parseInt(e.sets)||1;
     const rir=e.actual_rir!=null?Number(e.actual_rir):(e.rir!=null?Number(e.rir):null);
     return {name:String(e.exercise_name).trim(),key:notesKey(e.exercise_name),date:dateOf[e.session_id],kg,band:e.load_band||null,reps,repsTxt,sets,rir,iso,
-      secs:iso?isoSecs(repsTxt):null,e1rm:!iso&&kg?e1rmOf(kg,reps,rir!=null?rir:RIR_DEFAULT_UNKNOWN):null,ton:!iso&&kg&&reps?kg*reps*sets:0,group:strGroupOf(e.exercise_name)};
+      secs:iso?isoSecs(repsTxt):null,e1rm:!iso&&kg?e1rmOf(kg,reps,rir!=null?rir:RIR_DEFAULT_UNKNOWN):null,ton:top?doneSetLoads(e).reduce((t,x)=>t+x.kg*(x.reps||0),0):(!iso&&kg&&reps?kg*reps*sets:0),group:strGroupOf(e.exercise_name)};
   }).sort((a,b)=>a.date.localeCompare(b.date));
 }
 // Por ejercicio: una entrada por día (la mejor carga), récords y totales.
@@ -13085,7 +13301,7 @@ const EQUIP = [
   [/cajón|cajon|box jump|step-?up|salto/i,"cajon"],
   [/banda|activación de glúteo|activacion de gluteo/i,"banda"],
   [/rueda abdominal/i,"rueda"],
-  [/remo \(máquina\)|remo \(maquina\)|bicicleta|assault bike|cinta|carrera|sprints|intervalos|skierg/i,"cardio"],
+  [/remo \(máquina\)|remo \(maquina\)|bicicleta|bici\b|spinning|el[íi]ptica|assault bike|cinta|carrera|sprints|intervalos|skierg/i,"cardio"],
   [/curl de muñeca|curl de muneca|farmer|granjero/i,"antebrazo"],
   [/movilidad|gato-camello|90\/90|world's greatest|estiramiento|sentadilla profunda \(holds\)|círculos de hombro|circulos de hombro/i,"movilidad"],
 ];
@@ -13122,6 +13338,7 @@ const equipRank = (name) => { const i=EQUIP_ORDER.indexOf(equipmentOf(name)); re
 let GYM_EQUIP = null;
 const setGymEquip = (cfg) => { GYM_EQUIP = (cfg && cfg.equip && typeof cfg.equip==="object") ? cfg.equip : null; ROOM_SHARE = !(cfg && cfg.smithShare===false); SCHED = cfg || null;
   const nx=(cfg && cfg.exEquip && typeof cfg.exEquip==="object") ? cfg.exEquip : {}, np=(cfg && cfg.exPulley && typeof cfg.exPulley==="object") ? cfg.exPulley : {};
+  ROOM_LAYOUT=(cfg && cfg.roomLayout && typeof cfg.roomLayout==="object") ? cfg.roomLayout : null;
   if(JSON.stringify(nx)!==JSON.stringify(EX_EQUIP)||JSON.stringify(np)!==JSON.stringify(EX_PULLEY)){ EX_EQUIP=nx; EX_PULLEY=np; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); } };
 // Banco que necesita (además de su material principal): reclinable para inclinados,
 // sentados con respaldo o apoyo de pecho; plano para press banca, hip thrust, press francés…
@@ -13362,6 +13579,25 @@ function SetTapper({ex,ss,done,sd,band,onTap,ow,onKg,onKgBlur,keyVal}){
 }
 // Serie «clave» (su peso es el que se guarda y del que salen las demás): el TOP o la 1ª.
 const setKeyIdx=(list)=>{ const k=list.findIndex(x=>x.tag==="TOP"); return k>=0?k:0; };
+// Series hechas de un ejercicio con su carga real, como se ven al ejecutarlo: el plan sale de la
+// carga hecha (actual_weight) y cada serie con peso propio (set_weights) lo usa; las siguientes
+// del mismo tipo lo heredan (salvo las de subida). → [{kg, reps, i}]
+const doneSetLoads=(e)=>{ if(!e||e.load_band) return [];
+  const num=(v)=>{ const x=parseFloat(String(v==null?"":v).replace(",",".")); return isFinite(x)&&x>0?x:null; };
+  const base=num(e.actual_weight)!=null?num(e.actual_weight):num(e.prescribed_weight);
+  let list=[]; try{ list=setsPlan({...e,prescribed_weight:base}).list||[]; }catch(x){} if(!list.length) return [];
+  const key=setKeyIdx(list), ow=Array.isArray(e.set_weights)?e.set_weights:null;
+  const nDone=(e.done||e.completed)?list.length:Math.min(list.length,parseInt(e.sets_done)||0);
+  const out=[]; let inh=null, prevK=null;
+  list.forEach((x,i)=>{ if(x.k!==prevK){ inh=null; prevK=x.k; }
+    const own=ow?num(ow[i]):null; if(own!=null&&x.k!=="ramp") inh=own;
+    let kg=own!=null?own:(i!==key&&x.k!=="ramp"?inh:null);
+    if(kg==null){ const k0=Array.isArray(x.kg)?x.kg[x.kg.length-1]:x.kg; kg=num(k0); }
+    const reps=i===key&&e.actual_reps!=null&&e.actual_reps!==""?repsLow(e.actual_reps):repsLow(x.r);
+    if(i<nDone&&kg!=null) out.push({kg,reps,i}); });
+  return out; };
+// La serie con más carga (si empatan, la de más reps): la que mejor estima su RM y su próxima carga.
+const topSetOf=(e)=>{ const l=doneSetLoads(e); return l.length?l.reduce((a,b)=>b.kg>a.kg||(b.kg===a.kg&&(b.reps||0)>(a.reps||0))?b:a):null; };
 const kgStr=(v)=>v==null||v===""?"":String(Math.round(Number(v)*100)/100).replace(".",",");
 const kgNum=(v)=>{ const n=parseFloat(String(v==null?"":v).replace(",",".")); return n>0?n:null; };
 // Pesos cambiados a mano en series que no son la clave (se recuerdan en el móvil).
@@ -13420,7 +13656,9 @@ function rmHistory(clientId, assignedSessions, assignedExercises, tests){
   const g={}; const push=(name,p)=>{ const k=notesKey(name); (g[k]=g[k]||{name,pts:[]}).pts.push(p); };
   (assignedExercises||[]).forEach(e=>{
     const d=dateOf[e.session_id]; if(!d||d>TODAY||!(e.done||e.completed)||!isRmRow(e)) return;
-    const kg=e.actual_weight!=null&&e.actual_weight!==""?Number(e.actual_weight):(e.completed&&e.prescribed_weight!=null?Number(e.prescribed_weight):null); const reps=repsLow(e.actual_reps!=null?e.actual_reps:e.reps);
+    // Con series a distinta carga, cuenta la más pesada (la estimación más real para las próximas cargas).
+    const top=Array.isArray(e.set_weights)&&e.set_weights.some(v=>v!=null&&v!=="")?topSetOf(e):null;
+    const kg=top?top.kg:(e.actual_weight!=null&&e.actual_weight!==""?Number(e.actual_weight):(e.completed&&e.prescribed_weight!=null?Number(e.prescribed_weight):null)); const reps=top&&top.reps?top.reps:repsLow(e.actual_reps!=null?e.actual_reps:e.reps);
     const rpe=e.rpe_felt!=null&&e.rpe_felt!==""?Number(e.rpe_felt):null;
     const rir=e.actual_rir!=null?Number(e.actual_rir):(rpe!=null&&rpe>=5&&rpe<=10?Math.round(10-rpe):(e.rir!=null?Number(e.rir):null));
     const v=e1rmOf(kg,reps,rir!=null?rir:RIR_DEFAULT_UNKNOWN); if(!v) return;
