@@ -4464,11 +4464,20 @@ function SwipeDismiss({onDismiss,children,style,radius=0,label="🗑 Quitar"}) {
 }
 
 // ── HISTORIAL DEL CLIENTE (sesiones por día/fecha y pagos registrados) ─────
+// Número de cada sesión dentro de su bono: el bono empieza con cada pago registrado (si no hay
+// pagos, desde la primera). → {id → {n, of}} (of = sesiones del bono actual del cliente).
+function bonoNumbers(client,history,payments){
+  const pays=(payments||[]).filter(p=>p.client_id===client.id&&p.paid_at).map(p=>String(p.paid_at).slice(0,10)).sort();
+  const rows=(history||[]).filter(h=>h.client_id===client.id&&h.date).slice().sort((a,b)=>(a.date+(a.time||"")+(a.created_at||"")).localeCompare(b.date+(b.time||"")+(b.created_at||"")));
+  const out={}, of=parseInt(client.total_sessions)||0; let start=null, n=0;
+  rows.forEach(h=>{ const st=pays.filter(d=>d<=h.date).pop()||null; if(st!==start){ start=st; n=0; } n++; out[h.id||(h.date+"|"+h.time)]={n,of}; });
+  return out; }
 function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact,onFixDup}) {
   const [tab,setTab]=React.useState("todo");
   const [limit,setLimit]=React.useState(compact?6:12);
   const DOW=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
-  const ses=(history||[]).filter(h=>h.client_id===client.id&&h.date).map(h=>({kind:"s",date:h.date,time:h.time||"",h:{...h,type:sessionName(h,assignedSessions,sessionTemplates)}}));
+  const bn=bonoNumbers(client,history,payments);
+  const ses=(history||[]).filter(h=>h.client_id===client.id&&h.date).map(h=>({kind:"s",date:h.date,time:h.time||"",num:bn[h.id||(h.date+"|"+h.time)],h:{...h,type:sessionName(h,assignedSessions,sessionTemplates)}}));
   // Open (días por su cuenta) y entrenos registrados sin asistencia: también cuentan en el historial.
   const hDates=new Set(ses.map(x=>x.date));
   const isOpenDay=(d)=>(OPEN.list||[]).some(o=>o.client_id===client.id&&o.date===d);
@@ -4524,6 +4533,7 @@ function ClientHistoryPanel({client,history,payments,assignedSessions,assignedEx
                         <div style={{fontSize:12,fontWeight:700,color:x.kind==="o"?"#0f766e":"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.kind==="o"?"":x.kind==="e"?"🏋️ ":"✅ "}{x.h.type||"Sesión"}</div>
                         <div style={{fontSize:10,color:"#94a3b8"}}>{fmtDate(x.date)}{x.time?` · ${String(x.time).slice(0,5)}`:""}{x.x&&x.x.exs&&x.x.exs.length?` · ${x.x.nDone}/${x.x.exs.length} ejercicios`:x.kind==="o"?" · por su cuenta":""}{x.x&&x.x.vol?` · ${x.x.vol.toLocaleString("es-ES")} kg`:""}</div>
                       </div>
+                      {x.num&&<span data-num={x.num.n} title="Número de sesión dentro de su bono (cuenta desde cada pago)" className="mono" style={{flexShrink:0,fontSize:11,fontWeight:800,color:x.num.of&&x.num.n>x.num.of?"#dc2626":"#0369a1",background:x.num.of&&x.num.n>x.num.of?"#fef2f2":"#eff6ff",border:`1px solid ${x.num.of&&x.num.n>x.num.of?"#fecaca":"#bfdbfe"}`,borderRadius:8,padding:"2px 7px",whiteSpace:"nowrap"}}>Nº {x.num.n}{x.num.of?`/${x.num.of}`:""}</span>}
                       {onOpenSession&&<span style={{fontSize:11,color:"#0284c7",fontWeight:700,flexShrink:0}}>ver ›</span>}
                     </>
                     :<>
