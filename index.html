@@ -4827,6 +4827,48 @@ function planSpread(people, units){
   for(let round=0; round<3; round++) for(let i=0;i<n;i++){ const len=people[i].exs.length; for(let o=0;o<len;o++){ const t=offs.slice(); t[i]=o; const c=cost(t); if(c<best||(c===best&&o<offs[i]&&o===0)){ best=c; offs[i]=o; } } }
   return {offs,cost:best,base:cost(people.map(()=>0))};
 }
+// Dibujo de cada aparato visto desde arriba (escala real del puesto). Se dibuja con el lado
+// largo en horizontal y se gira si el puesto está en vertical.
+const ART_C={metal:"#334155",metal2:"#64748b",pad:"#111827",red:"#dc2626",chrome:"#cbd5e1",plate1:"#1d4ed8",plate2:"#eab308",plate3:"#16a34a",plate4:"#b91c1c",wood:"#c8a36a",turf:"#4ade80",turf2:"#22c55e",rub:"#1f2937"};
+function PlanArt({k,w,h,big}){
+  const vert=h>w, L=vert?h:w, S=vert?w:h, C=ART_C, sw=Math.max(0.6,Math.min(L,S)*0.025);
+  const R=(x,y,ww,hh,f,extra)=>React.createElement("rect",{x,y,width:ww,height:hh,fill:f,...(extra||{})});
+  const Ci=(cx,cy,r,f,extra)=>React.createElement("circle",{cx,cy,r,fill:f,...(extra||{})});
+  const Ln=(x1,y1,x2,y2,st,wid)=>React.createElement("line",{x1,y1,x2,y2,stroke:st,strokeWidth:wid||sw,strokeLinecap:"round"});
+  const bar=(y,x1,x2)=>[Ln(x1,y,x2,y,C.chrome,S*0.035),R(x1+L*0.02,y-S*0.12,L*0.035,S*0.24,C.plate4,{rx:1}),R(x2-L*0.055,y-S*0.12,L*0.035,S*0.24,C.plate4,{rx:1})];
+  const post=(x,y,s,f)=>R(x,y,s,s,f||C.metal,{rx:s*0.15});
+  let el=[];
+  switch(k){
+    case "rackpines": { const s=S*0.12; el=[R(L*0.06,S*0.08,L*0.88,S*0.84,"none",{stroke:C.metal2,strokeWidth:sw,strokeDasharray:`${sw*3} ${sw*2}`}),
+      post(L*0.18,S*0.18,s,C.red),post(L*0.18,S*0.7,s,C.red),post(L*0.74,S*0.18,s,C.red),post(L*0.74,S*0.7,s,C.red),
+      R(L*0.3,S*0.38,L*0.4,S*0.24,C.pad,{rx:S*0.05}),...bar(S*0.5,L*0.04,L*0.96)]; break; }
+    case "multipower": { const s=S*0.1; el=[R(L*0.05,S*0.06,L*0.9,S*0.88,"none",{stroke:C.metal,strokeWidth:sw*1.6,rx:S*0.03}),
+      post(L*0.05,S*0.06,s),post(L*0.85,S*0.06,s),post(L*0.05,S*0.84,s),post(L*0.85,S*0.84,s),
+      Ln(L*0.3,S*0.12,L*0.3,S*0.88,C.metal2,sw*1.4),Ln(L*0.7,S*0.12,L*0.7,S*0.88,C.metal2,sw*1.4),...bar(S*0.5,L*0.08,L*0.92),Ci(L*0.92,S*0.5,S*0.07,C.metal2)]; break; }
+    case "jalon": el=[R(L*0.1,S*0.1,L*0.22,S*0.8,C.metal,{rx:S*0.04}),Ci(L*0.21,S*0.5,S*0.09,C.chrome),R(L*0.45,S*0.25,L*0.3,S*0.5,C.pad,{rx:S*0.08}),R(L*0.8,S*0.3,L*0.12,S*0.4,C.pad,{rx:S*0.06}),Ln(L*0.21,S*0.5,L*0.5,S*0.5,C.chrome,sw)]; break;
+    case "poleas": el=[R(L*0.02,S*0.15,L*0.96,S*0.55,C.metal,{rx:S*0.05}),...[0.3,0.55].map(x=>R(L*x,S*0.22,L*0.14,S*0.4,C.pad)),...[0.3,0.55].flatMap(x=>[0,1,2,3].map(i=>Ln(L*x,S*(0.27+i*0.1),L*(x+0.14),S*(0.27+i*0.1),C.metal2,sw*0.6))),
+      Ci(L*0.08,S*0.42,S*0.1,C.chrome),Ci(L*0.92,S*0.42,S*0.1,C.chrome),Ln(L*0.08,S*0.42,L*0.08,S*0.88,C.chrome,sw*0.7),Ln(L*0.92,S*0.42,L*0.92,S*0.88,C.chrome,sw*0.7)]; break;
+    case "mancuernas": { const n=Math.max(4,Math.round(L/S*2.2)); el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.08}),
+      ...Array.from({length:n},(_,i)=>{ const x=L*(0.08+0.84*i/(n-1)); return [0.32,0.68].map((y,j)=>React.createElement("g",{key:i+"-"+j},Ci(x,S*y,S*0.11,C.pad,{stroke:C.metal2,strokeWidth:sw*0.6}))); }).flat()]; break; }
+    case "dominadas": el=[R(L*0.05,S*0.1,L*0.06,S*0.8,C.metal),R(L*0.89,S*0.1,L*0.06,S*0.8,C.metal),Ln(L*0.08,S*0.75,L*0.92,S*0.75,C.chrome,S*0.12),Ln(L*0.08,S*0.25,L*0.92,S*0.25,C.metal2,S*0.06)]; break;
+    case "fondos": el=[Ln(L*0.1,S*0.3,L*0.9,S*0.3,C.chrome,S*0.12),Ln(L*0.1,S*0.7,L*0.9,S*0.7,C.chrome,S*0.12),R(L*0.05,S*0.1,L*0.1,S*0.8,C.metal,{rx:2})]; break;
+    case "bancoplano": el=[R(L*0.04,S*0.18,L*0.92,S*0.64,C.pad,{rx:S*0.18}),Ln(L*0.2,S*0.12,L*0.2,S*0.88,C.metal2,sw*1.4),Ln(L*0.8,S*0.12,L*0.8,S*0.88,C.metal2,sw*1.4)]; break;
+    case "bancoinclinable": el=[R(L*0.04,S*0.2,L*0.32,S*0.6,C.pad,{rx:S*0.14}),R(L*0.39,S*0.18,L*0.57,S*0.64,C.pad,{rx:S*0.14}),Ci(L*0.375,S*0.5,S*0.06,C.metal2),Ln(L*0.1,S*0.1,L*0.9,S*0.1,C.metal2,sw)]; break;
+    case "barra": el=[...[[0.14,0.42,C.plate4],[0.34,0.36,C.plate2],[0.52,0.3,C.plate3],[0.68,0.24,C.plate1]].map(([x,r,f],i)=>Ci(L*x,S*0.5,S*r,f,{stroke:"#0f172a",strokeWidth:sw*0.6,key:"p"+i})),Ci(L*0.14,S*0.5,S*0.07,C.chrome),...[0.8,0.87,0.94].map((x,i)=>Ci(L*x,S*0.5,S*0.08,C.chrome,{stroke:C.metal,strokeWidth:sw*0.6,key:"b"+i}))]; break;
+    case "kettlebell": el=[0.18,0.42,0.66,0.88].map((x,i)=>React.createElement("g",{key:i},Ci(L*x,S*0.58,S*(0.2+i*0.02),C.pad),React.createElement("path",{d:`M ${L*x-S*0.14} ${S*0.45} Q ${L*x} ${S*0.05} ${L*x+S*0.14} ${S*0.45}`,fill:"none",stroke:C.pad,strokeWidth:S*0.07}))); break;
+    case "legmachine": el=[R(L*0.05,S*0.15,L*0.35,S*0.7,C.pad,{rx:S*0.1}),R(L*0.05,S*0.15,L*0.1,S*0.7,C.metal),Ln(L*0.45,S*0.5,L*0.75,S*0.5,C.metal,sw*2),R(L*0.75,S*0.12,L*0.1,S*0.76,C.pad,{rx:S*0.05}),Ln(L*0.9,S*0.5,L*0.98,S*0.5,C.chrome,S*0.08)]; break;
+    case "cardio": el=[Ci(L*0.2,S*0.5,S*0.3,C.metal2),Ci(L*0.2,S*0.5,S*0.12,C.metal),Ln(L*0.3,S*0.5,L*0.85,S*0.5,C.metal,sw*2),R(L*0.72,S*0.3,L*0.18,S*0.4,C.pad,{rx:S*0.08}),Ln(L*0.38,S*0.2,L*0.38,S*0.8,C.metal,sw*1.5)]; break;
+    case "remo": el=[Ln(L*0.15,S*0.5,L*0.97,S*0.5,C.metal2,S*0.12),Ci(L*0.1,S*0.5,S*0.32,C.metal),R(L*0.55,S*0.3,L*0.12,S*0.4,C.pad,{rx:S*0.08}),Ln(L*0.22,S*0.25,L*0.22,S*0.75,C.metal,sw*1.5)]; break;
+    case "cajon": el=[R(L*0.06,S*0.06,L*0.88,S*0.88,C.pad,{rx:S*0.06}),R(L*0.18,S*0.18,L*0.64,S*0.64,"none",{stroke:C.plate3,strokeWidth:sw*1.4}),React.createElement("text",{x:L*0.5,y:S*0.6,textAnchor:"middle",fontSize:S*0.3,fontWeight:800,fill:"#fff"},"16")]; break;
+    case "banda": el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.06}),...[C.plate4,C.plate2,C.plate3,C.plate1,"#7c3aed","#f97316"].map((f,i)=>R(L*(0.08+i*0.145),S*0.2,L*0.06,S*0.6,f,{rx:2,key:i}))]; break;
+    case "pesocorporal": el=[R(0,0,L,S,C.turf,{rx:S*0.04}),...Array.from({length:8},(_,i)=>R(L*i/8,0,L/16,S,C.turf2,{opacity:.45,key:i})),R(L*0.06,S*0.2,L*0.25,S*0.6,"#334155",{rx:S*0.08,opacity:.55})]; break;
+    case "trineo": el=[R(L*0.1,S*0.2,L*0.5,S*0.6,C.metal,{rx:S*0.1}),Ln(L*0.6,S*0.5,L*0.95,S*0.5,"#f59e0b",sw*1.5)]; break;
+    case "legpress": case "machine": el=[R(L*0.05,S*0.1,L*0.3,S*0.8,C.pad,{rx:S*0.1}),Ln(L*0.35,S*0.5,L*0.7,S*0.5,C.metal,sw*2.5),R(L*0.7,S*0.1,L*0.25,S*0.8,C.metal,{rx:S*0.05})]; break;
+    default: el=[R(L*0.1,S*0.1,L*0.8,S*0.8,C.metal2,{rx:S*0.1})];
+  }
+  return React.createElement("svg",{"data-art":k,viewBox:`0 0 ${w} ${h}`,preserveAspectRatio:"xMidYMid meet",width:"100%",height:"100%",style:{display:"block"},"aria-hidden":big?undefined:"true",role:big?"img":undefined,"aria-label":big?planLabel(k):undefined},
+    React.createElement("g",{transform:vert?`translate(${w} 0) rotate(90)`:undefined},...el.map((x,i)=>x&&x.key==null?React.cloneElement(x,{key:"a"+i}):x)));
+}
 function RoomPlan({people,units,notify}){
   useExEquip();
   const ppl=(people||[]).filter(p=>p.exs&&p.exs.length);
@@ -4837,6 +4879,7 @@ function RoomPlan({people,units,notify}){
   const [draft,setDraft]=React.useState(null); // {size,pos} mientras se coloca
   const [pick,setPick]=React.useState(null);   // puesto elegido al colocar
   const [sel,setSel]=React.useState(null);     // persona tocada
+  const [info,setInfo]=React.useState(null);   // puesto tocado (ficha con su dibujo)
   const [vert,setVert]=React.useState(()=>typeof window!=="undefined"&&window.innerWidth<640); // en vertical (móvil)
   const ref=React.useRef(null), drag=React.useRef(null);
   const sp=React.useMemo(()=>planSpread(ppl,units),[JSON.stringify(ppl.map(p=>[p.client.id,p.exs])),JSON.stringify(units||{})]);
@@ -4943,20 +4986,31 @@ function RoomPlan({people,units,notify}){
         {keys.map(k=>{ const p=P[k]; if(!p) return null; const d=dimOf(k), v=toView(p.x,p.y,d.w,d.h), list=at[k]||[], cap=planCap(k,units), o=edit?0:over(k), used=planUsed(k,list), busy=list.length>0;
           const waitIds=new Set(); if(o>0){ const exs=[...new Set(list.map(x=>x.ex))]; const keep=new Set(exs.slice(0,Math.max(0,exs.length-o))); list.forEach(x=>{ if(!keep.has(x.ex)) waitIds.add(x.client.id); }); }
           const tiny=v.w/DW<0.2||v.h/DH<0.12;
-          return <div key={k} data-tile={k} data-over={o||undefined} onPointerDown={(e)=>down(e,k)} title={`${planLabel(k)} · ${fmtM(d.w)} × ${fmtM(d.h)} m`}
+          return <div key={k} data-tile={k} data-over={o||undefined} onPointerDown={(e)=>down(e,k)} onClick={()=>{ if(!edit) setInfo(info===k?null:k); }} title={`${planLabel(k)} · ${fmtM(d.w)} × ${fmtM(d.h)} m`}
             style={{position:"absolute",left:(v.X/DW*100)+"%",top:(v.Y/DH*100)+"%",width:(v.w/DW*100)+"%",height:(v.h/DH*100)+"%",boxSizing:"border-box",borderRadius:6,padding:"2px 3px",display:"flex",flexDirection:"column",gap:1,overflow:"hidden",
-              cursor:edit?"grab":"default",userSelect:"none",zIndex:edit&&pick===k?3:busy?2:1,
-              background:o?"#fef2f2":busy?"#dbeafe":k==="pesocorporal"?"rgba(220,252,231,.7)":"#ffffff",border:`${o||(edit&&pick===k)?2:1.5}px ${edit?"dashed":"solid"} ${o?"#dc2626":edit&&pick===k?"#0284c7":busy?"#3b82f6":"#94a3b8"}`,boxShadow:busy?"0 2px 6px rgba(15,23,42,.12)":"none"}}>
-            <div style={{display:"flex",alignItems:"center",gap:2,minWidth:0}}>
+              cursor:edit?"grab":"pointer",userSelect:"none",zIndex:edit&&pick===k?3:busy?2:1,
+              background:o?"#fef2f2":busy?"#dbeafe":"#f8fafc",border:`${o||(edit&&pick===k)||info===k?2:1.5}px ${edit?"dashed":"solid"} ${o?"#dc2626":(edit&&pick===k)||info===k?"#0284c7":busy?"#3b82f6":"#94a3b8"}`,boxShadow:busy?"0 2px 6px rgba(15,23,42,.12)":"none"}}>
+            <div aria-hidden="true" style={{position:"absolute",inset:2,opacity:busy||edit?.9:.75,pointerEvents:"none"}}><PlanArt k={k} w={v.w} h={v.h}/></div>
+            <div style={{position:"relative",display:"flex",alignItems:"center",gap:2,minWidth:0,alignSelf:"flex-start",maxWidth:"100%",background:"rgba(255,255,255,.82)",borderRadius:4,padding:"0 2px"}}>
               <span style={{fontSize:12,lineHeight:1}}>{planIcon(k)}</span>
               {!tiny&&<span style={{flex:1,minWidth:0,fontSize:9.5,fontWeight:800,color:"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{planLabel(k)}</span>}
               {!edit&&cap<99&&<span style={{fontSize:9,fontWeight:800,color:o?"#dc2626":"#64748b",marginLeft:"auto"}}>{used}/{cap}</span>}
             </div>
-            {!edit&&<div style={{display:"flex",flexWrap:"wrap",gap:2,alignContent:"flex-start"}}>{list.map(x=>av(x.client,waitIds.has(x.client.id),x.ex))}</div>}
+            {!edit&&<div style={{position:"relative",display:"flex",flexWrap:"wrap",gap:2,alignContent:"flex-start"}}>{list.map(x=>av(x.client,waitIds.has(x.client.id),x.ex))}</div>}
           </div>; })}
       </div>
-      <div style={{display:"flex",justifyContent:"space-between",fontSize:9.5,color:"#94a3b8",fontWeight:700,marginTop:3}}><span>Cada cuadro = 1 m</span><span>{vert?`↕ ${fmtM(W)} m · ↔ ${fmtM(H)} m`:`↔ ${fmtM(W)} m · ↕ ${fmtM(H)} m`}</span></div>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:9.5,color:"#94a3b8",fontWeight:700,marginTop:3}}><span>Cada cuadro = 1 m · toca un puesto para verlo</span><span>{vert?`↕ ${fmtM(W)} m · ↔ ${fmtM(H)} m`:`↔ ${fmtM(W)} m · ↕ ${fmtM(H)} m`}</span></div>
       </div>
+      {!edit&&info&&P[info]&&(()=>{ const k=info, d=dimOf(k), list=at[k]||[], cap=planCap(k,units), o=over(k), aw=d.w>=d.h?d.w:d.h, ah=d.w>=d.h?d.h:d.w;
+        return <div data-tileinfo={k} style={{marginTop:9,display:"flex",gap:10,alignItems:"stretch",background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:12,padding:9}}>
+          <div style={{width:132,flexShrink:0,aspectRatio:`${aw} / ${ah}`,maxHeight:110,alignSelf:"center",background:"#fff",border:"1px solid #e2e8f0",borderRadius:8,padding:4}}><PlanArt k={k} w={aw} h={ah} big/></div>
+          <div style={{flex:1,minWidth:0,fontSize:12,color:"#334155",lineHeight:1.45}}>
+            <div style={{display:"flex",alignItems:"center",gap:6}}><b style={{fontSize:13.5,color:"#0f172a"}}>{planIcon(k)} {planLabel(k)}</b>
+              <button type="button" aria-label="Cerrar" onClick={()=>setInfo(null)} style={{marginLeft:"auto",border:"none",background:"none",color:"#94a3b8",cursor:"pointer",fontSize:14}}>✕</button></div>
+            <div style={{color:"#64748b"}}>{fmtM(d.w)} × {fmtM(d.h)} m{cap<99?` · ${cap} ${k==="poleas"?"poleas":cap>1?"puestos":"puesto"}`:" · sin límite"}{EQUIP_LABEL[k]&&planLabel(k)!==eqName(k)?` · ${eqName(k)}`:""}</div>
+            <div style={{marginTop:4,fontWeight:700,color:o?"#dc2626":list.length?"#0369a1":"#94a3b8"}}>{list.length?`En el ${step+1}.º ejercicio: ${list.map(x=>`${x.client.name.split(" ")[0]} (${x.ex})`).join(", ")}${o?` · no caben todos`:""}`:`Libre en el ${step+1}.º ejercicio`}</div>
+          </div>
+        </div>; })()}
       {!edit&&<>
         {selP&&(()=>{ const i=ppl.indexOf(selP), n=selP.exs.length, o=(offs&&offs[i])||0; return <div data-planperson="1" style={{marginTop:8,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"7px 9px",fontSize:11.5,color:"#334155"}}>
           <b>{selP.client.name.split(" ")[0]}</b>: {Array.from({length:n},(_,s)=>{ const ex=selP.exs[(s+o)%n]; return <span key={s} style={{fontWeight:s===step?800:500,color:s===step?"#0284c7":"#475569"}}>{s?" → ":""}{planIcon(planStationOf(ex))} {ex}</span>; })}</div>; })()}
