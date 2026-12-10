@@ -1762,12 +1762,23 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const updatePayment = (id, fields) => w(async()=>{ const {error}=await sb.from("payments").update(fields).eq("id",id); notify(error?"No se pudo guardar el pago":"Pago actualizado ✓",error?"err":undefined); });
   const deletePayment = (id) => w(async()=>{ await sb.from("payments").delete().eq("id",id); notify("Pago eliminado"); });
 
+  // Renovar: sesiones de nuevo y el bono empieza HOY con su caducidad (4 semanas por defecto,
+  // más los días que cierres por vacaciones o festivos).
   const renewSessions = (client) => w(async()=>{
-    const owed=owedOf(client), tot=parseInt(client.total_sessions)||0;
-    await sb.from("clients").update({sessions_left:tot-owed}).eq("id",client.id);
-    if(isHybrid(client)&&openTotal(client)) await sb.from("clients").update({profile:{...profileOf(client),open_since:TODAY,open_adj:0}}).eq("id",client.id);
-    notify(owed?`Bono renovado ✓ · descontadas ${owed} sesión(es) que debía`:"Sesiones renovadas ✓");
+    const owed=owedOf(client), tot=parseInt(client.total_sessions)||0, weeks=parseInt(config.bonoWeeks)||BONO_WEEKS_DEF;
+    const prof={...profileOf(client),bono:{start:TODAY,weeks,...(owed?{debt:owed}:{})},...(isHybrid(client)&&openTotal(client)?{open_since:TODAY,open_adj:0}:{})};
+    let r=await sb.from("clients").update({sessions_left:tot-owed,profile:prof}).eq("id",client.id);
+    if(r.error) r=await sb.from("clients").update({sessions_left:tot-owed}).eq("id",client.id); // sin columna profile
+    const exp=bonoExpiry({...client,profile:prof},payments,blocked,weeks);
+    notify(`${owed?`Bono renovado ✓ · descontadas ${owed} sesión(es) que debía`:"Bono renovado ✓"}${exp?` · caduca tras el ${fmtDate(exp.until)}`:""}`);
   });
+  // Caducidad del bono actual: 4 o 5 semanas (se cuentan desde su inicio, más los cierres).
+  const setBonoWeeks = (client,start,weeks) => w(async()=>{
+    const prof={...profileOf(client),bono:{...(profileOf(client).bono||{}),start,weeks}};
+    const r=await sb.from("clients").update({profile:prof}).eq("id",client.id).select("id");
+    if(r.error||(Array.isArray(r.data)&&!r.data.length)) return notify("No se pudo cambiar la caducidad","err");
+    const exp=bonoExpiry({...client,profile:prof},payments,blocked,weeks);
+    notify(`Caducidad: ${weeks} semanas${exp?` · válido hasta el ${fmtDate(exp.until)}`:""} ✓`); });
   // Restablece el acceso a la app de un atleta (olvidó la contraseña, cambió de móvil…).
   const resetAccess = (c) => { if(!window.confirm(`¿Restablecer el acceso de ${c.name}? Volverá a entrar con su nombre y su código (su cuenta se activa de nuevo sola).`)) return;
     w(async()=>{ const {error}=await sb.rpc("admin_reset_access",{p_client:c.id}); notify(error?("No se pudo: "+error.message):"Acceso restablecido ✓ · ya puede activar su cuenta de nuevo",error?"err":undefined); }); };
@@ -2596,7 +2607,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         <ClientGestureNotes client={c}/>
                         {/* Historial: sesiones por día/fecha y pagos (toca una sesión para ver cargas y replicar) */}
                         <div style={{marginBottom:14}}>
-                          <ClientHistoryPanel onFixDup={fixDupHistory} onSetLeft={setBonoLeft} blocked={blocked} client={c} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} onOpenSession={(h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}/>
+                          <ClientHistoryPanel onFixDup={fixDupHistory} onSetLeft={setBonoLeft} onSetWeeks={setBonoWeeks} onRenew={renewSessions} blocked={blocked} client={c} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} onOpenSession={(h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}/>
                         </div>
                         {/* Avatar upload */}
                         <div style={{marginBottom:14}}>
@@ -3271,7 +3282,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -4471,17 +4482,19 @@ function SwipeDismiss({onDismiss,children,style,radius=0,label="🗑 Quitar"}) {
 // Número de cada sesión dentro de su bono: el bono empieza con cada pago registrado (si no hay
 // pagos, desde la primera). → {id → {n, of}} (of = sesiones del bono actual del cliente).
 function bonoNumbers(client,history,payments){
-  const pays=(payments||[]).filter(p=>p.client_id===client.id&&p.paid_at).map(p=>String(p.paid_at).slice(0,10)).sort();
+  const b=profileOf(client).bono;
+  const pays=[...new Set([...(payments||[]).filter(p=>p.client_id===client.id&&p.paid_at).map(p=>String(p.paid_at).slice(0,10)),...(b&&b.start?[b.start]:[])])].sort();
   const rows=(history||[]).filter(h=>h.client_id===client.id&&h.date).slice().sort((a,b)=>(a.date+(a.time||"")+(a.created_at||"")).localeCompare(b.date+(b.time||"")+(b.created_at||"")));
   const out={}, of=parseInt(client.total_sessions)||0; let start=null, n=0;
   rows.forEach(h=>{ const st=pays.filter(d=>d<=h.date).pop()||null; if(st!==start){ start=st; n=0; } n++; out[h.id||(h.date+"|"+h.time)]={n,of}; });
   return out; }
-function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact,onFixDup,blocked,onSetLeft}) {
+function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact,onFixDup,blocked,onSetLeft,onSetWeeks,onRenew}) {
   const exp=bonoExpiry(client,payments,blocked,SCHED&&SCHED.bonoWeeks);
   // Cuadre: sesiones del historial desde el pago del bono frente a las que el bono dice gastadas.
   const totB=parseInt(client.total_sessions)||0, leftB=parseInt(client.sessions_left)||0;
   const histB=exp?(history||[]).filter(h=>h.client_id===client.id&&h.date&&h.date>=exp.start).length:null;
-  const cuadra=histB==null||!totB||histB===totB-leftB;
+  const debtB=exp&&bonoOf(client)&&bonoOf(client).start===exp.start?(parseInt(bonoOf(client).debt)||0):0; // lo que debía al renovar
+  const cuadra=histB==null||!totB||histB+debtB===totB-leftB;
   const [tab,setTab]=React.useState("todo");
   const [limit,setLimit]=React.useState(compact?6:12);
   const DOW=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
@@ -4518,7 +4531,17 @@ function ClientHistoryPanel({client,history,payments,assignedSessions,assignedEx
       {exp&&<div data-bonoexp="1" style={{fontSize:11.5,fontWeight:700,marginBottom:8,padding:"6px 9px",borderRadius:9,lineHeight:1.4,
         color:exp.expired?"#b91c1c":exp.daysLeft<=7?"#a16207":"#334155",background:exp.expired?"#fef2f2":exp.daysLeft<=7?"#fefce8":"#f8fafc",border:`1px solid ${exp.expired?"#fecaca":exp.daysLeft<=7?"#fde68a":"#e6ebf3"}`}}>
         ⏳ Bono del {fmtDate(exp.start)} · {exp.expired?`caducó el ${fmtDate(addDays(exp.until,1))}`:exp.daysLeft===0?"hoy es su último día":`válido hasta el ${fmtDate(exp.until)} (${exp.daysLeft} día${exp.daysLeft!==1?"s":""})`}{exp.closed?` · +${exp.closed} por cierre del gimnasio`:""}
-        <div style={{fontWeight:600,marginTop:2}}>🎟️ {totB-leftB} de {totB} usadas · {leftB>0?`${leftB} sin usar${exp.expired?" (caducadas)":""}`:leftB<0?`debe ${-leftB}`:"agotado"} · en el historial de este bono: {histB}</div></div>}
+        {(onSetWeeks||onRenew)&&<div data-bonoweeks="1" style={{display:"flex",alignItems:"center",gap:5,marginTop:5,flexWrap:"wrap"}}>
+          <span style={{fontWeight:800}}>Caducidad:</span>
+          {[4,5].map(n=><button key={n} type="button" data-weeks={n} aria-pressed={exp.weeks===n} onClick={()=>onSetWeeks&&onSetWeeks(client,exp.start,n)}
+            style={{fontSize:11,fontWeight:800,padding:"3px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${exp.weeks===n?"#0284c7":"#cbd5e1"}`,background:exp.weeks===n?"#0284c7":"#fff",color:exp.weeks===n?"#fff":"#334155"}}>{n} semanas</button>)}
+          {onRenew&&<button type="button" data-renewtoday="1" onClick={()=>{ if(window.confirm(`¿Renovar hoy el bono de ${client.name.split(" ")[0]}? Vuelve a ${totB} sesiones${leftB<0?` (menos ${-leftB} que debe)`:""} y caduca a las ${parseInt(SCHED&&SCHED.bonoWeeks)||BONO_WEEKS_DEF} semanas, sin contar tus cierres.`)) onRenew(client); }}
+            style={{marginLeft:"auto",fontSize:11,fontWeight:800,padding:"3px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px solid #86efac",background:"#f0fdf4",color:"#15803d"}}>↺ Renovar hoy</button>}
+        </div>}
+        <div style={{fontWeight:600,marginTop:2}}>🎟️ {totB-leftB} de {totB} usadas{debtB?` (${debtB} que debía al renovar)`:""} · {leftB>0?`${leftB} sin usar${exp.expired?" (caducadas)":""}`:leftB<0?`debe ${-leftB}`:"agotado"} · en el historial de este bono: {histB}</div></div>}
+      {!exp&&onRenew&&<div data-bonoexp="0" style={{display:"flex",alignItems:"center",gap:8,fontSize:11.5,fontWeight:700,marginBottom:8,padding:"6px 9px",borderRadius:9,color:"#475569",background:"#f8fafc",border:"1px solid #e6ebf3"}}>
+        <span style={{flex:1}}>⏳ Su bono aún no tiene fecha de inicio (se pone al renovar o al registrar un pago).</span>
+        <button type="button" data-renewtoday="1" onClick={()=>{ if(window.confirm(`¿Renovar hoy el bono de ${client.name.split(" ")[0]}?`)) onRenew(client); }} style={{fontSize:11,fontWeight:800,padding:"3px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px solid #86efac",background:"#f0fdf4",color:"#15803d",whiteSpace:"nowrap"}}>↺ Renovar hoy</button></div>}
       {exp&&!cuadra&&<div data-cuadre="1" style={{fontSize:11.5,color:"#9a3412",background:"#fff7ed",border:"1px solid #fdba74",borderRadius:9,padding:"7px 9px",marginBottom:8,lineHeight:1.45}}>
         <b>⚠️ El bono no cuadra:</b> dice {totB-leftB} usada{totB-leftB!==1?"s":""} (le quedan {leftB}) pero en el historial desde el pago del {fmtDate(exp.start)} hay <b>{histB}</b>. Puede ser una asistencia sin marcar, una repetida o que el pago no esté en su fecha.
         {onSetLeft&&<button type="button" data-fixbono="1" className="btn ghost" style={{display:"block",marginTop:6,fontSize:11,padding:"5px 9px",color:"#c2410c",border:"1px solid #fdba74"}} onClick={()=>onSetLeft(client,totB-histB)}>Ajustar el bono al historial (quedarían {totB-histB})</button>}
@@ -5891,7 +5914,7 @@ function Fold({id,icon,title,sub,open:o0,children}){
     {o&&<div style={{padding:"11px 12px 12px"}}>{children}</div>}
   </div>);
 }
-function ClientQuickView({onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
   const sess=(assignedSessions||[]).find(s=>s.client_id===client.id&&s.date===date);
@@ -6047,7 +6070,7 @@ function ClientQuickView({onSetLeft,blocked,onFixDup,allClients,loadAll,notify,c
         <Fold id="historial" icon="📜" title="Historial y pagos">
         {/* Historial: sesiones por día/fecha y pagos */}
         <div style={{marginBottom:14}}>
-          <ClientHistoryPanel client={client} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} compact onOpenSession={onOpenHistory} onFixDup={onFixDup} onSetLeft={onSetLeft} blocked={blocked}/>
+          <ClientHistoryPanel client={client} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} compact onOpenSession={onOpenHistory} onFixDup={onFixDup} onSetLeft={onSetLeft} onSetWeeks={onSetWeeks} onRenew={onRenew} blocked={blocked}/>
         </div>
 
         </Fold>
@@ -9326,10 +9349,16 @@ const isClosedDay = (d,blocked) => (blocked||[]).some(b=>b.date===d&&b.time==="A
 // Un fin de semana entre dos días de vacaciones (viernes y lunes cerrados) también cuenta como cerrado.
 const closedDay = (d,blocked) => { if(isClosedDay(d,blocked)) return true; const w=new Date(d+"T12:00:00").getDay(); if(w!==0&&w!==6) return false;
   const fri=addDays(d,w===6?-1:-2), mon=addDays(d,w===6?2:1); return isClosedDay(fri,blocked)&&isClosedDay(mon,blocked); };
-function bonoExpiry(client,payments,blocked,weeks){
+// Bono actual guardado en la ficha al renovar: {start, weeks} (profile.bono). Manda sobre los pagos
+// si es igual o más reciente que el último pago.
+const bonoOf = (c) => { const b=profileOf(c).bono; return b&&b.start?b:null; };
+function bonoStartOf(client,payments){
   const pays=(payments||[]).filter(p=>p.client_id===client.id&&p.paid_at).map(p=>String(p.paid_at).slice(0,10)).sort();
-  const start=pays.filter(d=>d<=TODAY).pop()||pays[pays.length-1]||null; if(!start) return null;
-  const W=(parseInt(weeks)||BONO_WEEKS_DEF)*7; let end=addDays(start,W), closed=0;
+  const lastPay=pays.filter(d=>d<=TODAY).pop()||pays[pays.length-1]||null, b=bonoOf(client);
+  return b&&(!lastPay||b.start>=lastPay)?{start:b.start,weeks:b.weeks}:lastPay?{start:lastPay,weeks:b&&b.start===lastPay?b.weeks:null}:null; }
+function bonoExpiry(client,payments,blocked,weeks){
+  const st=bonoStartOf(client,payments); if(!st) return null; const start=st.start;
+  const W=(parseInt(st.weeks)||parseInt(weeks)||BONO_WEEKS_DEF)*7; let end=addDays(start,W), closed=0;
   for(let it=0; it<12; it++){ let n=0; for(let d=start; d<end; d=addDays(d,1)) if(closedDay(d,blocked)) n++; if(n===closed) break; closed=n; end=addDays(start,W+closed); }
   const until=addDays(end,-1);
   return {start,until,closed,weeks:W/7,daysLeft:daysUntil(until),expired:TODAY>until}; }
@@ -9350,7 +9379,7 @@ function RenewSheet({client,history,payments,exp,onClose}){
   const pays=payments;
   const b=bonoState(client,exp), tot=parseInt(client.total_sessions)||0, urgent=b.agotado||b.caducado, left=Math.max(0,parseInt(client.sessions_left)||0);
   const mine=(history||[]).filter(h=>h.client_id===client.id&&h.date);
-  const nums=bonoNumbers(client,mine,pays||[]), start=(pays||[]).map(p=>String(p.paid_at).slice(0,10)).sort().pop()||null;
+  const nums=bonoNumbers(client,mine,pays||[]), start=exp?exp.start:((pays||[]).map(p=>String(p.paid_at).slice(0,10)).sort().pop()||null);
   const list=mine.filter(h=>!start||h.date>=start).sort((a,b2)=>(b2.date+(b2.time||"")).localeCompare(a.date+(a.time||"")));
   const first=list.length?list[list.length-1].date:null, last=list.length?list[0].date:null;
   const msg=`Hola! Soy ${client.name}, quiero renovar mi bono 💪${list.length?` He hecho ${list.length} sesion${list.length>1?"es":""}${tot?` de ${tot}`:""}${first?` (del ${fmtDate(first)} al ${fmtDate(last)})`:""}.`:""}${b.debe?` Debo ${b.debe} sesión${b.debe>1?"es":""}.`:""}`;
