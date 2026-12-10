@@ -4801,15 +4801,18 @@ const ROOM_SIZE_DEF = {w:6.5,h:3.2};
 const ROOM_POS_DEF = {
   cardio:{x:0.05,y:0.02}, rackpines:{x:0.05,y:0.55}, banda:{x:1.1,y:0.0}, kettlebell:{x:1.15,y:0.2}, legmachine:{x:1.98,y:0.05}, mancuernas:{x:2.95,y:0.05},
   multipower:{x:4.0,y:0.05}, jalon:{x:5.9,y:0.05}, fondos:{x:4.6,y:1.5}, cajon:{x:5.25,y:1.49}, remo:{x:3.75,y:2.0},
-  barra:{x:0.2,y:2.65}, dominadas:{x:2.0,y:2.8}, poleas:{x:3.45,y:2.6}, bancoplano:{x:2.3,y:1.45}, bancoinclinable:{x:2.25,y:1.85}, pesocorporal:{x:3.6,y:2.0}};
+  barra:{x:0.2,y:2.65}, dominadas:{x:2.0,y:2.8}, poleas:{x:3.45,y:2.6}, bancoplano:{x:2.3,y:1.5}, bancoinclinable:{x:2.25,y:1.85}, pesocorporal:{x:3.6,y:2.0}};
 // Lo que no es un puesto: ventanas, estantería, entrada (puerta de cristal del fondo) y espejos (solo dibujo).
 const ROOM_DECOR_DEF = [
+  // Suelo de césped: a lo largo, desde el combo rack rojo hasta el fondo; a lo ancho, desde la
+  // ATLETICA R7 hasta la pared de los espejos (el resto es suelo de caucho).
+  {x:1.9,y:1.47,w:4.6,h:1.73,c:"rgba(74,222,128,.28)",floor:true},
   {x:0,y:0.5,w:0.07,h:2.2,c:"#7dd3fc",t:"Ventanas"},
   {x:6.25,y:1.2,w:0.25,h:0.75,c:"#d6b98c",t:"Estantería"},{x:6.43,y:0.6,w:0.07,h:0.9,c:"#7dd3fc"},{x:6.43,y:2.1,w:0.07,h:0.85,c:"#16a34a"},{x:5.95,y:2.68,w:0.48,h:0.45,c:"rgba(22,163,74,.14)",t:"🚪 Entrada"},
   {x:2.95,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.55,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.4,y:0,w:0.8,h:0.05,c:"#94a3b8"}];
 const PLAN_SHORT = {rackpines:"Combo rack",multipower:"ATLETICA R7",jalon:"Jalón",poleas:"Poleas",mancuernas:"Mancuernas",dominadas:"Dominadas",bancoplano:"Banco plano",bancoinclinable:"Banco reclinable",
   fondos:"Fondos",barra:"Barras",kettlebell:"Kettlebells",legpress:"Prensa",legmachine:"Máq. pierna",machine:"Máquinas",remo:"Remo",cardio:"Cardio",trineo:"Trineo",cuerdas:"Cuerdas",
-  cajon:"Cajón",balon:"Balón",comba:"Comba",banda:"Gomas",rueda:"Rueda",pesocorporal:"Zona libre (césped)",cardio:"Bici (se saca)",remo:"Remo (se saca)",barra:"Barras y discos",legmachine:"Multitrainer",mancuernas:"Mancuernas",poleas:"Doble polea"};
+  cajon:"Cajón",balon:"Balón",comba:"Comba",banda:"Gomas",rueda:"Rueda",pesocorporal:"Zona libre",cardio:"Bici (se saca)",remo:"Remo (se saca)",barra:"Barras y discos",legmachine:"Multitrainer",mancuernas:"Mancuernas",poleas:"Doble polea"};
 // Puestos que se ven siempre (aunque nadie los use en esta clase); el resto, si los usa alguien o están en tu plano.
 const PLAN_BASE = ["rackpines","multipower","jalon","poleas","mancuernas","bancoplano","bancoinclinable","dominadas","pesocorporal","legmachine","barra","banda","cajon","kettlebell","fondos"];
 // Se guardan y se sacan cuando hacen falta (la bici y el remo): solo salen si alguien los usa en la clase.
@@ -5008,8 +5011,8 @@ function RoomPlan({people,units,notify}){
       <div ref={ref} data-plancanvas="1" style={{position:"relative",width:"100%",aspectRatio:`${DW} / ${DH}`,boxSizing:"border-box",
         backgroundColor:"#f8fafc",backgroundImage:"linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px)",backgroundSize:`${100/DW}% ${100/DH}%`,
         border:"3px solid #475569",borderRadius:6,touchAction:edit?"none":"auto"}}>
-        {W===ROOM_SIZE_DEF.w&&H===ROOM_SIZE_DEF.h&&ROOM_DECOR_DEF.map((d,i)=>{ const v=toView(d.x,d.y,d.w,d.h); return <div key={"dc"+i} aria-hidden="true" title={d.t||""}
-          style={{position:"absolute",left:(v.X/DW*100)+"%",top:(v.Y/DH*100)+"%",width:(v.w/DW*100)+"%",height:(v.h/DH*100)+"%",background:d.c,opacity:.85,borderRadius:2,pointerEvents:"none",zIndex:0}}>
+        {W===ROOM_SIZE_DEF.w&&H===ROOM_SIZE_DEF.h&&ROOM_DECOR_DEF.map((d,i)=>{ const v=toView(d.x,d.y,d.w,d.h); return <div key={"dc"+i} aria-hidden="true" title={d.floor?"Suelo de césped":d.t||""} data-floor={d.floor?"cesped":undefined}
+          style={{position:"absolute",left:(v.X/DW*100)+"%",top:(v.Y/DH*100)+"%",width:(v.w/DW*100)+"%",height:(v.h/DH*100)+"%",background:d.floor?`repeating-linear-gradient(${vert?90:0}deg,${d.c} 0 12px,rgba(34,197,94,.18) 12px 24px)`:d.c,opacity:d.floor?1:.85,borderRadius:d.floor?0:2,pointerEvents:"none",zIndex:0}}>
           {d.t&&d.w>0.2&&d.h>0.2&&<span style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:8.5,fontWeight:800,color:"#5b4630",writingMode:(vert?d.w<d.h:d.h<d.w)||d.w>=0.4&&d.h>=0.4?"horizontal-tb":"vertical-rl",textAlign:"center",lineHeight:1.05}}>{d.t}</span>}</div>; })}
         {keys.map(k=>{ const p=P[k]; if(!p) return null; const d=dimOf(k), v=toView(p.x,p.y,d.w,d.h), list=at[k]||[], cap=planCap(k,units), o=edit?0:over(k), used=planUsed(k,list), busy=list.length>0;
           const waitIds=new Set(); if(o>0){ const exs=[...new Set(list.map(x=>x.ex))]; const keep=new Set(exs.slice(0,Math.max(0,exs.length-o))); list.forEach(x=>{ if(!keep.has(x.ex)) waitIds.add(x.client.id); }); }
