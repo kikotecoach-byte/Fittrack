@@ -2006,7 +2006,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1)){
       const ds=isoLocal(d);
       const dow=d.getDay();
-      if(dow>=1&&dow<=5) inserts.push({date:ds,time:"ALL",reason:"Vacaciones"});
+      if(dow>=1&&dow<=5) inserts.push({date:ds,time:"ALL",reason:reason==="Festivo"?"Festivo":"Vacaciones"});
     }
     if(inserts.length>0) await sb.from("blocked_slots").insert(inserts);
     setShowVacation(false);
@@ -2592,7 +2592,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         <ClientGestureNotes client={c}/>
                         {/* Historial: sesiones por día/fecha y pagos (toca una sesión para ver cargas y replicar) */}
                         <div style={{marginBottom:14}}>
-                          <ClientHistoryPanel onFixDup={fixDupHistory} client={c} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} onOpenSession={(h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}/>
+                          <ClientHistoryPanel onFixDup={fixDupHistory} blocked={blocked} client={c} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} onOpenSession={(h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}/>
                         </div>
                         {/* Avatar upload */}
                         <div style={{marginBottom:14}}>
@@ -3267,7 +3267,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={leadOf(quickView)?()=>openValoracion(quickView):null} client={quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -4472,7 +4472,8 @@ function bonoNumbers(client,history,payments){
   const out={}, of=parseInt(client.total_sessions)||0; let start=null, n=0;
   rows.forEach(h=>{ const st=pays.filter(d=>d<=h.date).pop()||null; if(st!==start){ start=st; n=0; } n++; out[h.id||(h.date+"|"+h.time)]={n,of}; });
   return out; }
-function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact,onFixDup}) {
+function ClientHistoryPanel({client,history,payments,assignedSessions,assignedExercises,sessionTemplates,onOpenSession,compact,onFixDup,blocked}) {
+  const exp=bonoExpiry(client,payments,blocked,SCHED&&SCHED.bonoWeeks);
   const [tab,setTab]=React.useState("todo");
   const [limit,setLimit]=React.useState(compact?6:12);
   const DOW=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
@@ -4506,6 +4507,9 @@ function ClientHistoryPanel({client,history,payments,assignedSessions,assignedEx
           {onFixDup&&<button type="button" data-fixdup={d} className="btn ghost" style={{fontSize:11,padding:"5px 9px",color:"#c2410c",border:"1px solid #fdba74",whiteSpace:"nowrap"}} onClick={()=>onFixDup(l.slice().sort((a,b)=>String(b.created_at||b.time||"").localeCompare(String(a.created_at||a.time||"")))[0])}>Quitar 1 repetida</button>}
         </div>)}
       </div>}
+      {exp&&<div data-bonoexp="1" style={{fontSize:11.5,fontWeight:700,marginBottom:8,padding:"6px 9px",borderRadius:9,lineHeight:1.4,
+        color:exp.expired?"#b91c1c":exp.daysLeft<=7?"#a16207":"#334155",background:exp.expired?"#fef2f2":exp.daysLeft<=7?"#fefce8":"#f8fafc",border:`1px solid ${exp.expired?"#fecaca":exp.daysLeft<=7?"#fde68a":"#e6ebf3"}`}}>
+        ⏳ Bono del {fmtDate(exp.start)} · {exp.expired?`caducó el ${fmtDate(addDays(exp.until,1))}`:`válido hasta el ${fmtDate(exp.until)} (${exp.daysLeft} día${exp.daysLeft!==1?"s":""})`}{exp.closed?` · +${exp.closed} por cierre del gimnasio`:""}</div>}
       <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8,marginBottom:6}}>
         <span className="lbl" style={{marginBottom:0}}>📜 HISTORIAL</span>
         <span style={{fontSize:10,color:"#94a3b8",fontWeight:700,textAlign:"right"}}>{ses2.length+opens.length} sesiones{opens.length?` (${opens.length} open)`:""} · {pays.length} pagos ({eur(totalPaid)}){lastPay?` · último pago ${fmtDate(lastPay.date)}`:""}</span>
@@ -4823,6 +4827,48 @@ function planSpread(people, units){
   for(let round=0; round<3; round++) for(let i=0;i<n;i++){ const len=people[i].exs.length; for(let o=0;o<len;o++){ const t=offs.slice(); t[i]=o; const c=cost(t); if(c<best||(c===best&&o<offs[i]&&o===0)){ best=c; offs[i]=o; } } }
   return {offs,cost:best,base:cost(people.map(()=>0))};
 }
+// Dibujo de cada aparato visto desde arriba (escala real del puesto). Se dibuja con el lado
+// largo en horizontal y se gira si el puesto está en vertical.
+const ART_C={metal:"#334155",metal2:"#64748b",pad:"#111827",red:"#dc2626",chrome:"#cbd5e1",plate1:"#1d4ed8",plate2:"#eab308",plate3:"#16a34a",plate4:"#b91c1c",wood:"#c8a36a",turf:"#4ade80",turf2:"#22c55e",rub:"#1f2937"};
+function PlanArt({k,w,h,big}){
+  const vert=h>w, L=vert?h:w, S=vert?w:h, C=ART_C, sw=Math.max(0.6,Math.min(L,S)*0.025);
+  const R=(x,y,ww,hh,f,extra)=>React.createElement("rect",{x,y,width:ww,height:hh,fill:f,...(extra||{})});
+  const Ci=(cx,cy,r,f,extra)=>React.createElement("circle",{cx,cy,r,fill:f,...(extra||{})});
+  const Ln=(x1,y1,x2,y2,st,wid)=>React.createElement("line",{x1,y1,x2,y2,stroke:st,strokeWidth:wid||sw,strokeLinecap:"round"});
+  const bar=(y,x1,x2)=>[Ln(x1,y,x2,y,C.chrome,S*0.035),R(x1+L*0.02,y-S*0.12,L*0.035,S*0.24,C.plate4,{rx:1}),R(x2-L*0.055,y-S*0.12,L*0.035,S*0.24,C.plate4,{rx:1})];
+  const post=(x,y,s,f)=>R(x,y,s,s,f||C.metal,{rx:s*0.15});
+  let el=[];
+  switch(k){
+    case "rackpines": { const s=S*0.12; el=[R(L*0.06,S*0.08,L*0.88,S*0.84,"none",{stroke:C.metal2,strokeWidth:sw,strokeDasharray:`${sw*3} ${sw*2}`}),
+      post(L*0.18,S*0.18,s,C.red),post(L*0.18,S*0.7,s,C.red),post(L*0.74,S*0.18,s,C.red),post(L*0.74,S*0.7,s,C.red),
+      R(L*0.3,S*0.38,L*0.4,S*0.24,C.pad,{rx:S*0.05}),...bar(S*0.5,L*0.04,L*0.96)]; break; }
+    case "multipower": { const s=S*0.1; el=[R(L*0.05,S*0.06,L*0.9,S*0.88,"none",{stroke:C.metal,strokeWidth:sw*1.6,rx:S*0.03}),
+      post(L*0.05,S*0.06,s),post(L*0.85,S*0.06,s),post(L*0.05,S*0.84,s),post(L*0.85,S*0.84,s),
+      Ln(L*0.3,S*0.12,L*0.3,S*0.88,C.metal2,sw*1.4),Ln(L*0.7,S*0.12,L*0.7,S*0.88,C.metal2,sw*1.4),...bar(S*0.5,L*0.08,L*0.92),Ci(L*0.92,S*0.5,S*0.07,C.metal2)]; break; }
+    case "jalon": el=[R(L*0.1,S*0.1,L*0.22,S*0.8,C.metal,{rx:S*0.04}),Ci(L*0.21,S*0.5,S*0.09,C.chrome),R(L*0.45,S*0.25,L*0.3,S*0.5,C.pad,{rx:S*0.08}),R(L*0.8,S*0.3,L*0.12,S*0.4,C.pad,{rx:S*0.06}),Ln(L*0.21,S*0.5,L*0.5,S*0.5,C.chrome,sw)]; break;
+    case "poleas": el=[R(L*0.02,S*0.15,L*0.96,S*0.55,C.metal,{rx:S*0.05}),...[0.3,0.55].map(x=>R(L*x,S*0.22,L*0.14,S*0.4,C.pad)),...[0.3,0.55].flatMap(x=>[0,1,2,3].map(i=>Ln(L*x,S*(0.27+i*0.1),L*(x+0.14),S*(0.27+i*0.1),C.metal2,sw*0.6))),
+      Ci(L*0.08,S*0.42,S*0.1,C.chrome),Ci(L*0.92,S*0.42,S*0.1,C.chrome),Ln(L*0.08,S*0.42,L*0.08,S*0.88,C.chrome,sw*0.7),Ln(L*0.92,S*0.42,L*0.92,S*0.88,C.chrome,sw*0.7)]; break;
+    case "mancuernas": { const n=Math.max(4,Math.round(L/S*2.2)); el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.08}),
+      ...Array.from({length:n},(_,i)=>{ const x=L*(0.08+0.84*i/(n-1)); return [0.32,0.68].map((y,j)=>React.createElement("g",{key:i+"-"+j},Ci(x,S*y,S*0.11,C.pad,{stroke:C.metal2,strokeWidth:sw*0.6}))); }).flat()]; break; }
+    case "dominadas": el=[R(L*0.05,S*0.1,L*0.06,S*0.8,C.metal),R(L*0.89,S*0.1,L*0.06,S*0.8,C.metal),Ln(L*0.08,S*0.75,L*0.92,S*0.75,C.chrome,S*0.12),Ln(L*0.08,S*0.25,L*0.92,S*0.25,C.metal2,S*0.06)]; break;
+    case "fondos": el=[Ln(L*0.1,S*0.3,L*0.9,S*0.3,C.chrome,S*0.12),Ln(L*0.1,S*0.7,L*0.9,S*0.7,C.chrome,S*0.12),R(L*0.05,S*0.1,L*0.1,S*0.8,C.metal,{rx:2})]; break;
+    case "bancoplano": el=[R(L*0.04,S*0.18,L*0.92,S*0.64,C.pad,{rx:S*0.18}),Ln(L*0.2,S*0.12,L*0.2,S*0.88,C.metal2,sw*1.4),Ln(L*0.8,S*0.12,L*0.8,S*0.88,C.metal2,sw*1.4)]; break;
+    case "bancoinclinable": el=[R(L*0.04,S*0.2,L*0.32,S*0.6,C.pad,{rx:S*0.14}),R(L*0.39,S*0.18,L*0.57,S*0.64,C.pad,{rx:S*0.14}),Ci(L*0.375,S*0.5,S*0.06,C.metal2),Ln(L*0.1,S*0.1,L*0.9,S*0.1,C.metal2,sw)]; break;
+    case "barra": el=[...[[0.14,0.42,C.plate4],[0.34,0.36,C.plate2],[0.52,0.3,C.plate3],[0.68,0.24,C.plate1]].map(([x,r,f],i)=>Ci(L*x,S*0.5,S*r,f,{stroke:"#0f172a",strokeWidth:sw*0.6,key:"p"+i})),Ci(L*0.14,S*0.5,S*0.07,C.chrome),...[0.8,0.87,0.94].map((x,i)=>Ci(L*x,S*0.5,S*0.08,C.chrome,{stroke:C.metal,strokeWidth:sw*0.6,key:"b"+i}))]; break;
+    case "kettlebell": el=[0.18,0.42,0.66,0.88].map((x,i)=>React.createElement("g",{key:i},Ci(L*x,S*0.58,S*(0.2+i*0.02),C.pad),React.createElement("path",{d:`M ${L*x-S*0.14} ${S*0.45} Q ${L*x} ${S*0.05} ${L*x+S*0.14} ${S*0.45}`,fill:"none",stroke:C.pad,strokeWidth:S*0.07}))); break;
+    case "legmachine": el=[R(L*0.05,S*0.15,L*0.35,S*0.7,C.pad,{rx:S*0.1}),R(L*0.05,S*0.15,L*0.1,S*0.7,C.metal),Ln(L*0.45,S*0.5,L*0.75,S*0.5,C.metal,sw*2),R(L*0.75,S*0.12,L*0.1,S*0.76,C.pad,{rx:S*0.05}),Ln(L*0.9,S*0.5,L*0.98,S*0.5,C.chrome,S*0.08)]; break;
+    case "cardio": el=[Ci(L*0.2,S*0.5,S*0.3,C.metal2),Ci(L*0.2,S*0.5,S*0.12,C.metal),Ln(L*0.3,S*0.5,L*0.85,S*0.5,C.metal,sw*2),R(L*0.72,S*0.3,L*0.18,S*0.4,C.pad,{rx:S*0.08}),Ln(L*0.38,S*0.2,L*0.38,S*0.8,C.metal,sw*1.5)]; break;
+    case "remo": el=[Ln(L*0.15,S*0.5,L*0.97,S*0.5,C.metal2,S*0.12),Ci(L*0.1,S*0.5,S*0.32,C.metal),R(L*0.55,S*0.3,L*0.12,S*0.4,C.pad,{rx:S*0.08}),Ln(L*0.22,S*0.25,L*0.22,S*0.75,C.metal,sw*1.5)]; break;
+    case "cajon": el=[R(L*0.06,S*0.06,L*0.88,S*0.88,C.pad,{rx:S*0.06}),R(L*0.18,S*0.18,L*0.64,S*0.64,"none",{stroke:C.plate3,strokeWidth:sw*1.4}),React.createElement("text",{x:L*0.5,y:S*0.6,textAnchor:"middle",fontSize:S*0.3,fontWeight:800,fill:"#fff"},"16")]; break;
+    case "banda": el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.06}),...[C.plate4,C.plate2,C.plate3,C.plate1,"#7c3aed","#f97316"].map((f,i)=>R(L*(0.08+i*0.145),S*0.2,L*0.06,S*0.6,f,{rx:2,key:i}))]; break;
+    case "pesocorporal": el=[R(0,0,L,S,C.turf,{rx:S*0.04}),...Array.from({length:8},(_,i)=>R(L*i/8,0,L/16,S,C.turf2,{opacity:.45,key:i})),R(L*0.06,S*0.2,L*0.25,S*0.6,"#334155",{rx:S*0.08,opacity:.55})]; break;
+    case "trineo": el=[R(L*0.1,S*0.2,L*0.5,S*0.6,C.metal,{rx:S*0.1}),Ln(L*0.6,S*0.5,L*0.95,S*0.5,"#f59e0b",sw*1.5)]; break;
+    case "legpress": case "machine": el=[R(L*0.05,S*0.1,L*0.3,S*0.8,C.pad,{rx:S*0.1}),Ln(L*0.35,S*0.5,L*0.7,S*0.5,C.metal,sw*2.5),R(L*0.7,S*0.1,L*0.25,S*0.8,C.metal,{rx:S*0.05})]; break;
+    default: el=[R(L*0.1,S*0.1,L*0.8,S*0.8,C.metal2,{rx:S*0.1})];
+  }
+  return React.createElement("svg",{"data-art":k,viewBox:`0 0 ${w} ${h}`,preserveAspectRatio:"xMidYMid meet",width:"100%",height:"100%",style:{display:"block"},"aria-hidden":big?undefined:"true",role:big?"img":undefined,"aria-label":big?planLabel(k):undefined},
+    React.createElement("g",{transform:vert?`translate(${w} 0) rotate(90)`:undefined},...el.map((x,i)=>x&&x.key==null?React.cloneElement(x,{key:"a"+i}):x)));
+}
 function RoomPlan({people,units,notify}){
   useExEquip();
   const ppl=(people||[]).filter(p=>p.exs&&p.exs.length);
@@ -4833,6 +4879,7 @@ function RoomPlan({people,units,notify}){
   const [draft,setDraft]=React.useState(null); // {size,pos} mientras se coloca
   const [pick,setPick]=React.useState(null);   // puesto elegido al colocar
   const [sel,setSel]=React.useState(null);     // persona tocada
+  const [info,setInfo]=React.useState(null);   // puesto tocado (ficha con su dibujo)
   const [vert,setVert]=React.useState(()=>typeof window!=="undefined"&&window.innerWidth<640); // en vertical (móvil)
   const ref=React.useRef(null), drag=React.useRef(null);
   const sp=React.useMemo(()=>planSpread(ppl,units),[JSON.stringify(ppl.map(p=>[p.client.id,p.exs])),JSON.stringify(units||{})]);
@@ -4843,10 +4890,13 @@ function RoomPlan({people,units,notify}){
   const has=(k)=>!GYM_EQUIP||GYM_EQUIP[k]===undefined||!!GYM_EQUIP[k]||k==="pesocorporal";
   const usedKeys=new Set(ppl.flatMap(p=>p.exs.map(planStationOf)));
   const saved=(L&&L.pos)||{};
-  const keys=PLAN_TILES.map(t=>t[0]).filter(k=>usedKeys.has(k)||(!PLAN_STORED.includes(k)&&(saved[k]||(PLAN_BASE.includes(k)&&has(k))||(GYM_EQUIP&&GYM_EQUIP[k]===true))));
+  // Lo guardado (o lo que se está colocando): puestos quitados del plano (hide) o añadidos a mano.
+  const src=draft?draft.pos:saved, hidden=(k)=>!!(src[k]&&src[k].hide);
+  const keys=PLAN_TILES.map(t=>t[0]).filter(k=>usedKeys.has(k)||(!hidden(k)&&(src[k]||(!PLAN_STORED.includes(k)&&((PLAN_BASE.includes(k)&&has(k))||(GYM_EQUIP&&GYM_EQUIP[k]===true))))));
   const auto=planAutoPos(keys,W,H);
-  const P=draft?draft.pos:Object.fromEntries(keys.map(k=>[k,saved[k]||auto[k]]));
-  const dimOf=(k)=>{ const t=PLAN_TILES.find(x=>x[0]===k)||[k,1,1], r=P[k]&&P[k].r; return r?{w:t[2],h:t[1]}:{w:t[1],h:t[2]}; };
+  const P=draft?{...Object.fromEntries(keys.filter(k=>!draft.pos[k]).map(k=>[k,auto[k]])),...draft.pos}:Object.fromEntries(keys.map(k=>[k,saved[k]&&saved[k].x!=null?saved[k]:auto[k]]));
+  // Medidas: las puestas a mano (w, h) mandan; si no, las de serie (giradas si toca).
+  const dimOf=(k)=>{ const p=P[k]||{}; if(p.w>0&&p.h>0) return {w:p.w,h:p.h}; const t=PLAN_TILES.find(x=>x[0]===k)||[k,1,1]; return p.r?{w:t[2],h:t[1]}:{w:t[1],h:t[2]}; };
   // Vista: en vertical se gira 90° (la pared de arriba pasa a la derecha).
   const DW=vert?H:W, DH=vert?W:H;
   const toView=(x,y,w,h)=>vert?{X:H-(y+h),Y:x,w:h,h:w}:{X:x,Y:y,w,h};
@@ -4856,7 +4906,7 @@ function RoomPlan({people,units,notify}){
   const av=(c,wait,ex)=><span key={c.id} title={`${c.name} · ${ex}`} onClick={(e)=>{ e.stopPropagation(); setSel(sel===c.id?null:c.id); }}
     style={{width:22,height:22,borderRadius:"50%",background:c.color||"#94a3b8",color:"#fff",fontSize:8.5,fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer",
       border:wait?"2px solid #dc2626":sel===c.id?"2px solid #0f172a":"2px solid #fff",boxShadow:wait?"0 0 0 2px rgba(220,38,38,.25)":"0 1px 3px rgba(15,23,42,.25)",opacity:wait?.75:1}}>{ini(c.name)}</span>;
-  const startEdit=()=>{ setDraft({size:{w:W,h:H},pos:JSON.parse(JSON.stringify(P))}); setEdit(true); setPick(null); };
+  const startEdit=()=>{ setDraft({size:{w:W,h:H},pos:JSON.parse(JSON.stringify({...saved,...P}))}); setEdit(true); setPick(null); };
   // Arrastrar (modo colocar): los píxeles se pasan a metros de la sala, teniendo en cuenta el giro de la vista.
   const down=(e,k)=>{ if(!edit) return; e.preventDefault(); setPick(k); const r=ref.current.getBoundingClientRect(), pxm=r.width/DW;
     drag.current={k,sx:e.clientX,sy:e.clientY,ox:P[k].x,oy:P[k].y,pxm};
@@ -4866,8 +4916,21 @@ function RoomPlan({people,units,notify}){
       setDraft(df=>({...df,pos:{...df.pos,[d.k]:{...df.pos[d.k],x:Math.round(nx*20)/20,y:Math.round(ny*20)/20}}})); };
     const up=()=>{ drag.current=null; window.removeEventListener("pointermove",mv); window.removeEventListener("pointerup",up); };
     window.addEventListener("pointermove",mv); window.addEventListener("pointerup",up); };
-  const rotate=(k)=>setDraft(df=>{ const t=PLAN_TILES.find(x=>x[0]===k), r=!(df.pos[k]&&df.pos[k].r), w=r?t[2]:t[1], h=r?t[1]:t[2], p=df.pos[k]||{x:0,y:0};
-    return {...df,pos:{...df.pos,[k]:{x:Math.min(p.x,Math.max(0,W-w)),y:Math.min(p.y,Math.max(0,H-h)),r}}}; });
+  const rotate=(k)=>setDraft(df=>{ const d=dimOf(k), p=df.pos[k]||P[k]||{x:0,y:0}, w=d.h, h=d.w;
+    return {...df,pos:{...df.pos,[k]:{...p,x:Math.min(p.x,Math.max(0,W-w)),y:Math.min(p.y,Math.max(0,H-h)),r:!p.r,w,h}}}; });
+  const r2=(v)=>Math.round(v*100)/100, numM=(v)=>{ const n=parseFloat(String(v).replace(",",".")); return isFinite(n)?n:null; };
+  // Medidas y posición exactas del puesto elegido (en metros) y empujones de 5 cm.
+  const setDim=(k,f,v)=>{ const n=numM(v); if(n==null||n<0.2) return; setDraft(df=>{ const d=dimOf(k), p=df.pos[k]||P[k]; const nd={...d,[f]:Math.min(f==="w"?W:H,r2(n))};
+    return {...df,pos:{...df.pos,[k]:{...p,w:nd.w,h:nd.h,x:Math.min(p.x,r2(W-nd.w)),y:Math.min(p.y,r2(H-nd.h))}}}; }); };
+  const setXY=(k,f,v)=>{ const n=numM(v); if(n==null) return; setDraft(df=>{ const d=dimOf(k), p=df.pos[k]||P[k]; const max=f==="x"?W-d.w:H-d.h; return {...df,pos:{...df.pos,[k]:{...p,[f]:r2(Math.max(0,Math.min(max,n)))}}}; }); };
+  const nudge=(k,dx,dy)=>setDraft(df=>{ const d=dimOf(k), p=df.pos[k]||P[k]; return {...df,pos:{...df.pos,[k]:{...p,x:r2(Math.max(0,Math.min(W-d.w,p.x+dx))),y:r2(Math.max(0,Math.min(H-d.h,p.y+dy)))}}}; });
+  const hideTile=(k)=>{ setDraft(df=>({...df,pos:{...df.pos,[k]:{...(df.pos[k]||P[k]||{}),hide:true}}})); setPick(null); };
+  // Añadir un puesto: en el primer hueco libre del plano tal y como está ahora.
+  const addTile=(k)=>{ if(!k) return; const t=PLAN_TILES.find(x=>x[0]===k)||[k,1,1], w=t[1], h=t[2], boxes=keys.filter(x=>x!==k&&P[x]).map(x=>({...P[x],...dimOf(x)}));
+    const free=(x,y)=>!boxes.some(b=>x<b.x+b.w+0.05&&b.x<x+w+0.05&&y<b.y+b.h+0.05&&b.y<y+h+0.05); let spot=null;
+    for(let y=0.1; y+h<=H+1e-6&&!spot; y=r2(y+0.1)) for(let x=0.1; x+w<=W+1e-6; x=r2(x+0.1)) if(free(x,y)){ spot={x,y}; break; }
+    spot=spot||{x:Math.max(0,r2(W-w)),y:Math.max(0,r2(H-h))};
+    setDraft(df=>({...df,pos:{...df.pos,[k]:{...spot,hide:false}}})); setPick(k); };
   const setSize=(f,v)=>{ const n=parseFloat(String(v).replace(",",".")); setDraft(df=>({...df,size:{...df.size,[f]:isFinite(n)&&n>0?n:df.size[f]}})); };
   const save=async()=>{ const layout={v:2,size:{w:W,h:H},pos:P};
     const r=await sb.from("app_settings").select("config").eq("id",1); const cfg=(r.data&&r.data[0]&&r.data[0].config)||{};
@@ -4888,13 +4951,26 @@ function RoomPlan({people,units,notify}){
             <button type="button" onClick={()=>{ setEdit(false); setDraft(null); setPick(null); }} style={pill}>Cancelar</button></>}
       </div>
       {edit?<div style={{fontSize:11.5,color:"#0369a1",background:"#eff6ff",border:"1px solid #bcd3ee",borderRadius:10,padding:"7px 9px",marginBottom:8,lineHeight:1.45}}>
-        ✋ Arrastra cada puesto a su sitio, como en tu sala, y pulsa <b>Guardar</b>. Toca uno para girarlo.
+        ✋ Arrastra cada puesto a su sitio y pulsa <b>Guardar</b>. Toca uno para afinar: medidas, posición exacta (desde la esquina de las ventanas y la pared del material), girar o quitar.
         <div style={{display:"flex",alignItems:"center",gap:6,marginTop:6,flexWrap:"wrap"}}>
           <span style={{fontWeight:800}}>Sala:</span>
           <input data-plan="w" inputMode="decimal" className="inp" defaultValue={fmtM(W)} onBlur={e=>setSize("w",e.target.value)} style={{width:62,padding:"5px 7px",fontSize:12}}/> ×
           <input data-plan="h" inputMode="decimal" className="inp" defaultValue={fmtM(H)} onBlur={e=>setSize("h",e.target.value)} style={{width:62,padding:"5px 7px",fontSize:12}}/> m
-          {pick&&<button type="button" data-plan="rot" onClick={()=>rotate(pick)} style={{...pill,fontWeight:800,marginLeft:"auto"}}>⟲ Girar {planLabel(pick)}</button>}
-        </div></div>
+        </div>
+        {pick&&P[pick]&&(()=>{ const d=dimOf(pick), p=P[pick], inp=(f,val,on)=><input key={pick+f+val} data-plan={"in-"+f} inputMode="decimal" className="inp" defaultValue={fmtM(val)} onBlur={e=>on(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter") e.target.blur(); }} style={{width:54,padding:"4px 6px",fontSize:12}}/>;
+          const arrow=(t,dx,dy,lbl)=><button type="button" aria-label={lbl} onClick={()=>nudge(pick,dx,dy)} style={{...pill,padding:"4px 8px",fontWeight:800}}>{t}</button>;
+          return <div data-plan="tile-edit" style={{marginTop:7,paddingTop:7,borderTop:"1px solid #bcd3ee",display:"flex",flexDirection:"column",gap:6}}>
+            <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><b>{planIcon(pick)} {planLabel(pick)}</b>
+              <span style={{marginLeft:"auto",display:"flex",gap:5}}><button type="button" data-plan="rot" onClick={()=>rotate(pick)} style={{...pill,fontWeight:800}}>⟲ Girar</button>
+                {!usedKeys.has(pick)&&<button type="button" data-plan="hide" onClick={()=>hideTile(pick)} style={{...pill,color:"#b91c1c"}}>🙈 Quitar</button>}</span></div>
+            <div style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>Medidas: {inp("w",d.w,v=>setDim(pick,"w",v))} × {inp("h",d.h,v=>setDim(pick,"h",v))} m
+              <span style={{marginLeft:8}}>Posición: {inp("x",p.x,v=>setXY(pick,"x",v))} , {inp("y",p.y,v=>setXY(pick,"y",v))} m</span></div>
+            <div style={{display:"flex",alignItems:"center",gap:5}}>Mover 5 cm: {arrow("←",-0.05,0,"Mover a la izquierda")}{arrow("→",0.05,0,"Mover a la derecha")}{arrow("↑",0,-0.05,"Mover hacia arriba")}{arrow("↓",0,0.05,"Mover hacia abajo")}</div>
+          </div>; })()}
+        {(()=>{ const avail=PLAN_TILES.map(t=>t[0]).filter(k=>!keys.includes(k)); return avail.length?<div style={{display:"flex",alignItems:"center",gap:6,marginTop:7}}>
+          <span style={{fontWeight:800}}>＋ Añadir:</span><select data-plan="add" value="" onChange={e=>addTile(e.target.value)} style={{flex:1,minWidth:0,fontSize:12,padding:"5px 7px",borderRadius:8,border:"1px solid #bcd3ee",fontFamily:"inherit"}}>
+            <option value="">elige un puesto…</option>{avail.map(k=><option key={k} value={k}>{planIcon(k)} {planLabel(k)}{hidden(k)?" (quitado)":""}</option>)}</select></div>:null; })()}
+        </div>
       :steps>1&&<div role="tablist" aria-label="Momento de la clase" style={{display:"flex",gap:4,overflowX:"auto",paddingBottom:4,marginBottom:6,scrollbarWidth:"none"}}>
         {Array.from({length:steps},(_,s)=><button key={s} type="button" role="tab" aria-selected={step===s} data-step={s} onClick={()=>setStep(s)}
           style={{flexShrink:0,minWidth:42,padding:"5px 8px",borderRadius:10,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:800,border:`1.5px solid ${step===s?"#0284c7":stepOver[s]?"#fecaca":"#e6ebf3"}`,background:step===s?"#0284c7":stepOver[s]?"#fef2f2":"#f8fafc",color:step===s?"#fff":stepOver[s]?"#dc2626":"#475569"}}>
@@ -4910,20 +4986,31 @@ function RoomPlan({people,units,notify}){
         {keys.map(k=>{ const p=P[k]; if(!p) return null; const d=dimOf(k), v=toView(p.x,p.y,d.w,d.h), list=at[k]||[], cap=planCap(k,units), o=edit?0:over(k), used=planUsed(k,list), busy=list.length>0;
           const waitIds=new Set(); if(o>0){ const exs=[...new Set(list.map(x=>x.ex))]; const keep=new Set(exs.slice(0,Math.max(0,exs.length-o))); list.forEach(x=>{ if(!keep.has(x.ex)) waitIds.add(x.client.id); }); }
           const tiny=v.w/DW<0.2||v.h/DH<0.12;
-          return <div key={k} data-tile={k} data-over={o||undefined} onPointerDown={(e)=>down(e,k)} title={`${planLabel(k)} · ${fmtM(d.w)} × ${fmtM(d.h)} m`}
+          return <div key={k} data-tile={k} data-over={o||undefined} onPointerDown={(e)=>down(e,k)} onClick={()=>{ if(!edit) setInfo(info===k?null:k); }} title={`${planLabel(k)} · ${fmtM(d.w)} × ${fmtM(d.h)} m`}
             style={{position:"absolute",left:(v.X/DW*100)+"%",top:(v.Y/DH*100)+"%",width:(v.w/DW*100)+"%",height:(v.h/DH*100)+"%",boxSizing:"border-box",borderRadius:6,padding:"2px 3px",display:"flex",flexDirection:"column",gap:1,overflow:"hidden",
-              cursor:edit?"grab":"default",userSelect:"none",zIndex:edit&&pick===k?3:busy?2:1,
-              background:o?"#fef2f2":busy?"#dbeafe":k==="pesocorporal"?"rgba(220,252,231,.7)":"#ffffff",border:`${o||(edit&&pick===k)?2:1.5}px ${edit?"dashed":"solid"} ${o?"#dc2626":edit&&pick===k?"#0284c7":busy?"#3b82f6":"#94a3b8"}`,boxShadow:busy?"0 2px 6px rgba(15,23,42,.12)":"none"}}>
-            <div style={{display:"flex",alignItems:"center",gap:2,minWidth:0}}>
+              cursor:edit?"grab":"pointer",userSelect:"none",zIndex:edit&&pick===k?3:busy?2:1,
+              background:o?"#fef2f2":busy?"#dbeafe":"#f8fafc",border:`${o||(edit&&pick===k)||info===k?2:1.5}px ${edit?"dashed":"solid"} ${o?"#dc2626":(edit&&pick===k)||info===k?"#0284c7":busy?"#3b82f6":"#94a3b8"}`,boxShadow:busy?"0 2px 6px rgba(15,23,42,.12)":"none"}}>
+            <div aria-hidden="true" style={{position:"absolute",inset:2,opacity:busy||edit?.9:.75,pointerEvents:"none"}}><PlanArt k={k} w={v.w} h={v.h}/></div>
+            <div style={{position:"relative",display:"flex",alignItems:"center",gap:2,minWidth:0,alignSelf:"flex-start",maxWidth:"100%",background:"rgba(255,255,255,.82)",borderRadius:4,padding:"0 2px"}}>
               <span style={{fontSize:12,lineHeight:1}}>{planIcon(k)}</span>
               {!tiny&&<span style={{flex:1,minWidth:0,fontSize:9.5,fontWeight:800,color:"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{planLabel(k)}</span>}
               {!edit&&cap<99&&<span style={{fontSize:9,fontWeight:800,color:o?"#dc2626":"#64748b",marginLeft:"auto"}}>{used}/{cap}</span>}
             </div>
-            {!edit&&<div style={{display:"flex",flexWrap:"wrap",gap:2,alignContent:"flex-start"}}>{list.map(x=>av(x.client,waitIds.has(x.client.id),x.ex))}</div>}
+            {!edit&&<div style={{position:"relative",display:"flex",flexWrap:"wrap",gap:2,alignContent:"flex-start"}}>{list.map(x=>av(x.client,waitIds.has(x.client.id),x.ex))}</div>}
           </div>; })}
       </div>
-      <div style={{display:"flex",justifyContent:"space-between",fontSize:9.5,color:"#94a3b8",fontWeight:700,marginTop:3}}><span>Cada cuadro = 1 m</span><span>{vert?`↕ ${fmtM(W)} m · ↔ ${fmtM(H)} m`:`↔ ${fmtM(W)} m · ↕ ${fmtM(H)} m`}</span></div>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:9.5,color:"#94a3b8",fontWeight:700,marginTop:3}}><span>Cada cuadro = 1 m · toca un puesto para verlo</span><span>{vert?`↕ ${fmtM(W)} m · ↔ ${fmtM(H)} m`:`↔ ${fmtM(W)} m · ↕ ${fmtM(H)} m`}</span></div>
       </div>
+      {!edit&&info&&P[info]&&(()=>{ const k=info, d=dimOf(k), list=at[k]||[], cap=planCap(k,units), o=over(k), aw=d.w>=d.h?d.w:d.h, ah=d.w>=d.h?d.h:d.w;
+        return <div data-tileinfo={k} style={{marginTop:9,display:"flex",gap:10,alignItems:"stretch",background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:12,padding:9}}>
+          <div style={{width:132,flexShrink:0,aspectRatio:`${aw} / ${ah}`,maxHeight:110,alignSelf:"center",background:"#fff",border:"1px solid #e2e8f0",borderRadius:8,padding:4}}><PlanArt k={k} w={aw} h={ah} big/></div>
+          <div style={{flex:1,minWidth:0,fontSize:12,color:"#334155",lineHeight:1.45}}>
+            <div style={{display:"flex",alignItems:"center",gap:6}}><b style={{fontSize:13.5,color:"#0f172a"}}>{planIcon(k)} {planLabel(k)}</b>
+              <button type="button" aria-label="Cerrar" onClick={()=>setInfo(null)} style={{marginLeft:"auto",border:"none",background:"none",color:"#94a3b8",cursor:"pointer",fontSize:14}}>✕</button></div>
+            <div style={{color:"#64748b"}}>{fmtM(d.w)} × {fmtM(d.h)} m{cap<99?` · ${cap} ${k==="poleas"?"poleas":cap>1?"puestos":"puesto"}`:" · sin límite"}{EQUIP_LABEL[k]&&planLabel(k)!==eqName(k)?` · ${eqName(k)}`:""}</div>
+            <div style={{marginTop:4,fontWeight:700,color:o?"#dc2626":list.length?"#0369a1":"#94a3b8"}}>{list.length?`En el ${step+1}.º ejercicio: ${list.map(x=>`${x.client.name.split(" ")[0]} (${x.ex})`).join(", ")}${o?` · no caben todos`:""}`:`Libre en el ${step+1}.º ejercicio`}</div>
+          </div>
+        </div>; })()}
       {!edit&&<>
         {selP&&(()=>{ const i=ppl.indexOf(selP), n=selP.exs.length, o=(offs&&offs[i])||0; return <div data-planperson="1" style={{marginTop:8,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"7px 9px",fontSize:11.5,color:"#334155"}}>
           <b>{selP.client.name.split(" ")[0]}</b>: {Array.from({length:n},(_,s)=>{ const ex=selP.exs[(s+o)%n]; return <span key={s} style={{fontWeight:s===step?800:500,color:s===step?"#0284c7":"#475569"}}>{s?" → ":""}{planIcon(planStationOf(ex))} {ex}</span>; })}</div>; })()}
@@ -5772,7 +5859,7 @@ function Fold({id,icon,title,sub,open:o0,children}){
     {o&&<div style={{padding:"11px 12px 12px"}}>{children}</div>}
   </div>);
 }
-function ClientQuickView({onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
   const sess=(assignedSessions||[]).find(s=>s.client_id===client.id&&s.date===date);
@@ -5928,7 +6015,7 @@ function ClientQuickView({onFixDup,allClients,loadAll,notify,client,date,session
         <Fold id="historial" icon="📜" title="Historial y pagos">
         {/* Historial: sesiones por día/fecha y pagos */}
         <div style={{marginBottom:14}}>
-          <ClientHistoryPanel client={client} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} compact onOpenSession={onOpenHistory} onFixDup={onFixDup}/>
+          <ClientHistoryPanel client={client} history={history} payments={payments} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} compact onOpenSession={onOpenHistory} onFixDup={onFixDup} blocked={blocked}/>
         </div>
 
         </Fold>
@@ -9200,11 +9287,25 @@ function VacationCoach({client,allClients,assignedSessions,assignedExercises,loa
 // ── RENOVAR EL BONO (atleta) ─────────────────────────────────────────────
 // Bono agotado (sin sesiones) o caducado (pasó la fecha de pago): aviso importante en Inicio
 // y una hoja con las sesiones de su bono (Nº 1/8, 2/8…) y el botón para renovar.
-const bonoState = (c) => { const left=parseInt(c&&c.sessions_left)||0, pd=c&&c.next_payment?daysUntil(c.next_payment):null;
-  return {agotado:left<=0, caducado:pd!=null&&isFinite(pd)&&pd<0, debe:Math.max(0,-left), pd}; };
-function RenewStrip({client,onOpen}){
-  const b=bonoState(client); if(!b.agotado&&!b.caducado) return null;
-  const why=[b.agotado?(b.debe?`debes ${b.debe} sesión${b.debe>1?"es":""}`:"sin sesiones"):null,b.caducado?`caducado el ${fmtDate(client.next_payment)}`:null].filter(Boolean).join(" · ");
+// Caducidad: el bono dura N semanas (4 por defecto, app_settings.bonoWeeks) desde su último pago.
+// Los días que el gimnasio cierra (tus vacaciones y festivos del calendario) no cuentan: se suman.
+const BONO_WEEKS_DEF = 4;
+const isClosedDay = (d,blocked) => (blocked||[]).some(b=>b.date===d&&b.time==="ALL"&&/vacaciones|festivo/i.test(b.reason||""));
+// Un fin de semana entre dos días de vacaciones (viernes y lunes cerrados) también cuenta como cerrado.
+const closedDay = (d,blocked) => { if(isClosedDay(d,blocked)) return true; const w=new Date(d+"T12:00:00").getDay(); if(w!==0&&w!==6) return false;
+  const fri=addDays(d,w===6?-1:-2), mon=addDays(d,w===6?2:1); return isClosedDay(fri,blocked)&&isClosedDay(mon,blocked); };
+function bonoExpiry(client,payments,blocked,weeks){
+  const pays=(payments||[]).filter(p=>p.client_id===client.id&&p.paid_at).map(p=>String(p.paid_at).slice(0,10)).sort();
+  const start=pays.filter(d=>d<=TODAY).pop()||pays[pays.length-1]||null; if(!start) return null;
+  const W=(parseInt(weeks)||BONO_WEEKS_DEF)*7; let end=addDays(start,W), closed=0;
+  for(let it=0; it<12; it++){ let n=0; for(let d=start; d<end; d=addDays(d,1)) if(closedDay(d,blocked)) n++; if(n===closed) break; closed=n; end=addDays(start,W+closed); }
+  const until=addDays(end,-1);
+  return {start,until,closed,weeks:W/7,daysLeft:daysUntil(until),expired:TODAY>until}; }
+const bonoState = (c,exp) => { const left=parseInt(c&&c.sessions_left)||0, pd=c&&c.next_payment?daysUntil(c.next_payment):null;
+  return {agotado:left<=0, caducado:exp?exp.expired:(pd!=null&&isFinite(pd)&&pd<0), debe:Math.max(0,-left), pd, exp:exp||null}; };
+function RenewStrip({client,exp,onOpen}){
+  const b=bonoState(client,exp); if(!b.agotado&&!b.caducado) return null;
+  const why=[b.agotado?(b.debe?`debes ${b.debe} sesión${b.debe>1?"es":""}`:"sin sesiones"):null,b.caducado?`caducado el ${fmtDate(exp?addDays(exp.until,1):client.next_payment)}`:null].filter(Boolean).join(" · ");
   return <button type="button" data-renew="1" onClick={onOpen} style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",
     background:"linear-gradient(135deg,rgba(248,113,113,.22),rgba(242,68,29,.14))",border:"1.5px solid rgba(248,113,113,.7)",color:DK.tx,boxShadow:"0 0 18px rgba(248,113,113,.25)"}}>
     <span style={{fontSize:22}}>⚠️</span>
@@ -9213,26 +9314,30 @@ function RenewStrip({client,onOpen}){
     <span style={{fontSize:16,color:"#fca5a5"}}>›</span>
   </button>;
 }
-function RenewSheet({client,history,onClose}){
-  const [pays,setPays]=React.useState(null);
-  React.useEffect(()=>{ let off=false; (async()=>{ try{ const r=await sb.from("payments").select("id,client_id,paid_at,amount").eq("client_id",client.id); if(!off) setPays(r&&!r.error?(r.data||[]):[]); }catch(e){ if(!off) setPays([]); } })(); return ()=>{ off=true; }; },[client.id]);
-  const b=bonoState(client), tot=parseInt(client.total_sessions)||0;
+function RenewSheet({client,history,payments,exp,onClose}){
+  const pays=payments;
+  const b=bonoState(client,exp), tot=parseInt(client.total_sessions)||0, urgent=b.agotado||b.caducado, left=Math.max(0,parseInt(client.sessions_left)||0);
   const mine=(history||[]).filter(h=>h.client_id===client.id&&h.date);
   const nums=bonoNumbers(client,mine,pays||[]), start=(pays||[]).map(p=>String(p.paid_at).slice(0,10)).sort().pop()||null;
   const list=mine.filter(h=>!start||h.date>=start).sort((a,b2)=>(b2.date+(b2.time||"")).localeCompare(a.date+(a.time||"")));
   const first=list.length?list[list.length-1].date:null, last=list.length?list[0].date:null;
   const msg=`Hola! Soy ${client.name}, quiero renovar mi bono 💪${list.length?` He hecho ${list.length} sesion${list.length>1?"es":""}${tot?` de ${tot}`:""}${first?` (del ${fmtDate(first)} al ${fmtDate(last)})`:""}.`:""}${b.debe?` Debo ${b.debe} sesión${b.debe>1?"es":""}.`:""}`;
   return <div className="ovl" onClick={onClose} style={{zIndex:420}}>
-    <div className="mdl fade" role="dialog" aria-label="Renovar tu bono" data-renewsheet="1" onClick={e=>e.stopPropagation()} style={{maxWidth:440,maxHeight:"90vh",overflowY:"auto",background:DK.bg,color:DK.tx,border:"1.5px solid rgba(248,113,113,.6)"}}>
+    <div className="mdl fade" role="dialog" aria-label={urgent?"Renovar tu bono":"Tu bono"} data-renewsheet="1" data-urgent={urgent?"1":undefined} onClick={e=>e.stopPropagation()} style={{maxWidth:440,maxHeight:"90vh",overflowY:"auto",background:DK.bg,color:DK.tx,border:urgent?"1.5px solid rgba(248,113,113,.6)":`1px solid ${DK.line}`}}>
       <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
-        <span style={{fontSize:30}}>⚠️</span>
-        <div style={{flex:1,minWidth:0}}><div style={{fontSize:18,fontWeight:900,color:"#fca5a5"}}>Importante: toca renovar</div>
+        <span style={{fontSize:30}}>{urgent?"⚠️":"🎟️"}</span>
+        <div style={{flex:1,minWidth:0}}><div style={{fontSize:18,fontWeight:900,color:urgent?"#fca5a5":DK.tx}}>{urgent?"Importante: toca renovar":"Tu bono"}</div>
           <div style={{fontSize:12.5,color:DK.sub,fontWeight:700,lineHeight:1.4}}>
-            {b.agotado?(b.debe?`Has gastado tu bono y debes ${b.debe} sesión${b.debe>1?"es":""} (se descuentan del próximo).`:"Has gastado todas las sesiones de tu bono."):null}
-            {b.agotado&&b.caducado?" ":null}{b.caducado?`Tu bono caducó el ${fmtDate(client.next_payment)}.`:null}</div></div>
+            {b.agotado?(b.debe?`Has gastado tu bono y debes ${b.debe} sesión${b.debe>1?"es":""} (se descuentan del próximo).`:"Has gastado todas las sesiones de tu bono."):`Te quedan ${left} de ${tot} sesiones.`}
+            {" "}{b.caducado?`Tu bono caducó el ${fmtDate(exp?addDays(exp.until,1):client.next_payment)}.`:null}</div></div>
         <button type="button" aria-label="Cerrar" onClick={onClose} style={{border:"none",background:"transparent",color:DK.mu,fontSize:20,cursor:"pointer"}}>✕</button>
       </div>
-      <a href={waLink(TRAINER_PHONE,msg)} target="_blank" rel="noreferrer" style={{textDecoration:"none"}}><span className="dk-pill" style={{display:"flex",justifyContent:"center",marginBottom:14}}>📱 Renovar con mi trainer ›</span></a>
+      {exp&&<div data-expiry="1" style={{background:DK.card2,borderRadius:12,padding:"9px 11px",marginBottom:12,fontSize:12.5,lineHeight:1.45,color:DK.sub}}>
+        ⏳ Tu bono dura <b style={{color:DK.tx}}>{exp.weeks} semanas</b> desde el {fmtDate(exp.start)}: {exp.expired?<b style={{color:"#fca5a5"}}>caducó el {fmtDate(addDays(exp.until,1))}</b>:<>es válido hasta el <b style={{color:exp.daysLeft<=7?DK.gold:DK.tx}}>{fmtDate(exp.until)}</b> ({exp.daysLeft===0?"hoy es el último día":exp.daysLeft===1?"queda 1 día":`quedan ${exp.daysLeft} días`})</>}.
+        {exp.closed>0&&<div style={{color:DK.mu,fontSize:11.5,marginTop:3}}>🏖 +{exp.closed} día{exp.closed>1?"s":""} porque el gimnasio cierra (vacaciones o festivos): no te cuentan.</div>}
+        {!exp.expired&&left>0&&<div style={{color:DK.mu,fontSize:11.5,marginTop:3}}>Las sesiones que no uses antes de esa fecha caducan con el bono.</div>}
+      </div>}
+      <a href={waLink(TRAINER_PHONE,msg)} target="_blank" rel="noreferrer" style={{textDecoration:"none"}}><span className={urgent?"dk-pill":"dk-ghost"} style={{display:"flex",justifyContent:"center",marginBottom:14}}>📱 {urgent?"Renovar con mi trainer ›":"Hablar con mi trainer del bono"}</span></a>
       <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>📜 Tus sesiones de este bono{tot?<span style={{color:DK.mu,fontWeight:700}}> · {list.length} de {tot}</span>:null}</div>
       {pays==null?<div style={{fontSize:12,color:DK.mu}}>Cargando…</div>
       :!list.length?<div style={{fontSize:12,color:DK.mu}}>Aún no hay sesiones registradas en este bono.</div>
@@ -9644,7 +9749,13 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const [bookFocus,setBookFocus]=React.useState(null); // clase que abrir en «Reservar» (cambiar / anular)
   const [showVac,setShowVac]=React.useState(false); // hoja del plan de vacaciones
   // Bono agotado o caducado: la hoja de renovar se abre sola una vez al día.
-  const [showRenew,setShowRenew]=React.useState(()=>{ try{ const b=bonoState(client); if(preview||!(b.agotado||b.caducado)) return false; const k=`kk-renew-${client.id}`; if(localStorage.getItem(k)===TODAY) return false; localStorage.setItem(k,TODAY); return true; }catch(e){ return false; } });
+  // Su bono: pagos (para saber cuándo empezó) y caducidad. Agotado o caducado: la hoja sale sola una vez al día.
+  const [showRenew,setShowRenew]=React.useState(false);
+  const [myPays,setMyPays]=React.useState(null);
+  React.useEffect(()=>{ let off=false; (async()=>{ try{ const r=await sb.from("payments").select("id,client_id,paid_at,amount").eq("client_id",client.id); if(!off) setMyPays(r&&!r.error?(r.data||[]):[]); }catch(e){ if(!off) setMyPays([]); } })(); return ()=>{ off=true; }; },[client.id,client.total_sessions,client.sessions_left]);
+  const bonoExp=myPays?bonoExpiry(client,myPays,blocked,config&&config.bonoWeeks):null;
+  React.useEffect(()=>{ if(preview||myPays==null) return; const b=bonoState(client,bonoExp); if(!(b.agotado||b.caducado)) return;
+    try{ const k=`kk-renew-${client.id}`; if(localStorage.getItem(k)===TODAY) return; localStorage.setItem(k,TODAY); }catch(e){} setShowRenew(true); },[myPays]);
   const nextCountdown=nextSess?daysUntil(nextSess.date):null;
   const thisMonthSessions=myHistory.filter(h=>h.date&&h.date.startsWith(TODAY.slice(0,7))).length;
 
@@ -9745,7 +9856,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
 
         {/* Inicio sin scroll: 1) tus reservas · 2) calendario para reservar · 3) tu bono, en una pantalla. */}
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
-        <RenewStrip client={client} onOpen={()=>setShowRenew(true)}/>
+        <RenewStrip client={client} exp={bonoExp} onOpen={()=>setShowRenew(true)}/>
         <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
         {!preview&&<PushSetup athlete compact dark notify={notify}/>}
         {client.sessions_left===1 && !bonoState(client).caducado && (
@@ -9808,7 +9919,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
           <div data-home="reservar" style={homeH?{flex:"1 1 auto",minHeight:0,display:"flex",flexDirection:"column"}:{height:"64vh",display:"flex",flexDirection:"column"}}><MultiSessionRequest embedded streak={streak} client={client} allClients={allClients} allSessions={allSessions} blocked={blocked} waitlist={waitlist} config={config} opens={myOpens} allOpens={openRoster||openSessions} hybrid={hyb} loadAll={loadAll} notify={notify} saving={saving} setSaving={setSaving}/></div>
 
           {/* 3 · Tu bono: resumen en una línea (toca para ver el detalle) */}
-          <button type="button" data-home="bono" onClick={()=>setBonoInfo(v=>!v)} aria-expanded={bonoInfo} style={{flex:"none",display:"flex",alignItems:"center",gap:8,width:"100%",padding:"7px 11px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",background:"#15151a",border:`1px solid ${owed||left<=1?"rgba(248,113,113,.45)":DK.line}`,color:DK.tx}}>
+          <button type="button" data-home="bono" onClick={()=>setShowRenew(true)} aria-label="Tu bono: ver tus sesiones y cuándo caduca" style={{flex:"none",display:"flex",alignItems:"center",gap:8,width:"100%",padding:"7px 11px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",background:"#15151a",border:`1px solid ${owed||left<=1?"rgba(248,113,113,.45)":DK.line}`,color:DK.tx}}>
             <span style={{fontSize:15}}>🎟️</span>
             <span style={{fontSize:12.5,fontWeight:800,whiteSpace:"nowrap"}}><span key={left} className="count-pop" style={{color:owed?DK.red:DK.ac2}}>{owed?`Debes ${owed}`:Math.max(0,left)}</span><span style={{color:DK.mu}}>{owed?"":`/${tot}`}</span></span>
             <span style={{flex:1,minWidth:24,position:"relative",height:5,borderRadius:4,background:"rgba(255,255,255,.08)",overflow:"hidden"}} aria-hidden="true">
@@ -9816,12 +9927,11 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
               <span style={{position:"absolute",inset:0,width:`${tot?resN/tot*100:0}%`,background:DK.gold}}/>
             </span>
             <span style={{fontSize:11,fontWeight:700,color:DK.mu,whiteSpace:"nowrap"}}><b style={{color:DK.gold}}>{resN}</b> res. · <b key={nFree} className="count-pop" style={{color:DK.tx}}>{nFree}</b> libres</span>
-            {client.next_payment&&isFinite(pd)&&<span style={{fontSize:10.5,fontWeight:800,color:pd<=3?DK.red:pd<=7?DK.gold:DK.mu,whiteSpace:"nowrap"}}>💳{pd<0?` -${Math.abs(pd)}d`:pd===0?" hoy":` ${pd}d`}</span>}
+            {bonoExp?<span data-caduca={bonoExp.daysLeft} title={`Válido hasta el ${fmtDate(bonoExp.until)}`} style={{fontSize:10.5,fontWeight:800,color:bonoExp.expired||bonoExp.daysLeft<=3?DK.red:bonoExp.daysLeft<=7?DK.gold:DK.mu,whiteSpace:"nowrap"}}>⏳{bonoExp.expired?" caducado":bonoExp.daysLeft===0?" hoy":` ${bonoExp.daysLeft}d`}</span>
+              :client.next_payment&&isFinite(pd)&&<span style={{fontSize:10.5,fontWeight:800,color:pd<=3?DK.red:pd<=7?DK.gold:DK.mu,whiteSpace:"nowrap"}}>💳{pd<0?` -${Math.abs(pd)}d`:pd===0?" hoy":` ${pd}d`}</span>}
+            <span style={{fontSize:13,color:DK.mu}}>›</span>
           </button>
-          {bonoInfo&&<div className="dk-note" data-bonoinfo="1" style={{flex:"none",margin:0,fontSize:12,color:DK.sub,lineHeight:1.5}}>
-            🎟️ Bono de <b>{tot}</b> sesiones: te quedan <b style={{color:DK.ac2}}>{Math.max(0,left)}</b>{owed?<> (debes <b style={{color:DK.red}}>{owed}</b>)</>:null} · reservadas <b style={{color:DK.gold}}>{resN}</b> · libres para reservar <b>{nFree}</b>
-            {client.next_payment&&isFinite(pd)?<> · 💳 próximo pago {client.payment_amount?<b>{client.payment_amount}€</b>:null} {pd<0?`vencido hace ${Math.abs(pd)} días`:pd===0?"hoy":pd===1?"mañana":`en ${pd} días`}</>:null}
-          </div>}
+
           </>); })()}
         </div>
       </>}
@@ -9851,7 +9961,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
 
       {tab==="comunidad"&&<ForumTab client={client} forum={forum} comments={forumComments} allClients={allClients} loadAll={loadAll} notify={notify}/>}
     </div>
-    {showRenew&&<RenewSheet client={client} history={myHistory} onClose={()=>setShowRenew(false)}/>}
+    {showRenew&&<RenewSheet client={client} history={myHistory} payments={myPays} exp={bonoExp} onClose={()=>setShowRenew(false)}/>}
     {showVac&&<VacationSheet client={client} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} onClose={()=>setShowVac(false)}
       onGoTrain={(d)=>{ setShowVac(false); setPpView(d===TODAY?"hoy":"next"); go("entreno"); }}/>}
     {showTut&&<AthleteTutorial client={client} config={config} hybrid={hyb} approve={needsApproval(config)} onClose={closeTut} onGo={go}/>}
