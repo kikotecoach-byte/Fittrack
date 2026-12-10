@@ -4781,27 +4781,35 @@ function roomStations(people, units){
 // caben, sale en rojo con quién espera. «Repartir» propone por qué ejercicio empieza cada uno
 // para que no se pisen. Los puestos se arrastran (✏️ Colocar) y se guardan para todo el gimnasio.
 // [clave, ancho, alto] en % del ancho del plano.
-// Medidas reales de cada puesto en metros [largo, ancho] (se giran en «✏️ Colocar»).
-// Medidas reales de cada puesto en metros [largo, ancho] (se giran en «✏️ Colocar»).
-const PLAN_TILES = [["rackpines",1.5,1.4],["multipower",1.4,1.3],["jalon",0.65,1.0],["poleas",1.1,0.5],["mancuernas",1.3,0.6],["dominadas",0.9,0.4],["bancoplano",1.2,0.6],["bancoinclinable",1.2,0.6],
-  ["fondos",0.5,0.4],["barra",1.6,0.6],["kettlebell",0.6,0.4],["legpress",1.6,1.2],["legmachine",1.1,1.0],["machine",1.2,1.0],["remo",2.0,0.6],["cardio",0.9,0.7],["trineo",3.0,0.6],
-  ["cuerdas",1.2,0.6],["cajon",0.5,0.5],["balon",0.6,0.6],["comba",0.8,0.8],["banda",0.7,0.3],["rueda",0.6,0.6],["pesocorporal",2.8,0.8]];
-// Sala de Kikote Gym: 6,5 m de largo × 3,2 m de ancho. x: desde la pared de las ventanas (soportes
-// rojos) hacia la del balcón · y: desde la pared del material (mancuernas, ATLETICA) hacia la de los espejos.
+// Medidas reales de cada puesto en metros [a lo largo de la sala, hacia dentro] (se giran en «✏️ Colocar»).
+// Las de tus aparatos salen de su ficha técnica (ver PLAN_MODEL); el resto, medidas típicas.
+const PLAN_TILES = [["rackpines",1.85,2.05],["multipower",1.88,1.42],["jalon",0.6,1.0],["poleas",1.05,0.6],["mancuernas",0.98,0.5],["dominadas",0.9,0.4],["bancoplano",1.22,0.31],["bancoinclinable",1.3,0.6],
+  ["fondos",0.5,0.4],["barra",1.6,0.5],["kettlebell",0.6,0.3],["legpress",1.6,1.2],["legmachine",0.9,1.25],["machine",1.2,1.0],["remo",2.0,0.6],["cardio",1.0,0.5],["trineo",3.0,0.6],
+  ["cuerdas",1.2,0.6],["cajon",0.5,0.5],["balon",0.6,0.6],["comba",0.8,0.8],["banda",0.7,0.15],["rueda",0.6,0.6],["pesocorporal",2.85,0.6]];
+// Tus aparatos (ficha técnica del fabricante).
+const PLAN_MODEL = {
+  rackpines:"Powerkan Combo Rack Powerlifting (rojo, IPF): 2,05 m de ancho × 1,85 m de fondo con el press de banca montado · banco 125 × 32 cm · 4 ganchos. El 2.º rack es la jaula ATLETICA R7.",
+  multipower:"ATLETICA R7 Saber con multipower: marco 122 cm (188 cm con la barra de la multipower) × 142 cm de fondo · 223 cm de alto · spotter arms y J-hooks.",
+  legmachine:"ATLETICA Multitrainer (femoral / cuádriceps): 90 cm de ancho × 125 cm de fondo (145 cm con el respaldo abatido) · 94 cm de alto · discos de 50 mm.",
+  bancoplano:"Banco plano RacksRooster IPF 2.0: 122 × 31 cm · 45 cm de alto.",
+  mancuernas:"Mancuernero de 3 alturas: 98 × 50 cm · 92 cm de alto · 8 pares de mancuernas redondas de 2,5 a 20 kg (de 2,5 en 2,5).",
+  poleas:"ATX doble polea de pared: 105 cm de ancho × 11 cm de fondo · 198 cm de alto · 2 columnas de 60 kg (24 × 2,5 kg). Delante, la zona de uso (~0,5 m).",
+};
+// Sala de Kikote Gym: 6,5 m de largo × 3,2 m de ancho. x: desde la pared de las ventanas (combo rack
+// rojo) hacia la del balcón · y: desde la pared del material (mancuernas, ATLETICA) hacia la de los espejos.
 const ROOM_SIZE_DEF = {w:6.5,h:3.2};
 const ROOM_POS_DEF = {
-  cardio:{x:0.1,y:0.1}, remo:{x:3.8,y:1.95}, banda:{x:1.05,y:0.05}, kettlebell:{x:1.05,y:0.4}, legmachine:{x:1.7,y:0.1}, mancuernas:{x:2.85,y:0.05},
-  multipower:{x:4.2,y:0.05}, jalon:{x:5.62,y:0.05}, fondos:{x:4.3,y:1.4}, cajon:{x:5.75,y:1.15},
-  rackpines:{x:0.15,y:0.9,r:true}, bancoplano:{x:1.62,y:1.1,r:true},
-  barra:{x:0.6,y:2.6}, dominadas:{x:2.3,y:2.8}, poleas:{x:3.35,y:2.7}, bancoinclinable:{x:2.35,y:1.6}, pesocorporal:{x:3.65,y:1.85}};
+  cardio:{x:0.05,y:0.02}, rackpines:{x:0.05,y:0.55}, banda:{x:1.1,y:0.0}, kettlebell:{x:1.15,y:0.2}, legmachine:{x:1.98,y:0.05}, mancuernas:{x:2.95,y:0.05},
+  multipower:{x:4.0,y:0.05}, jalon:{x:5.9,y:0.05}, fondos:{x:4.6,y:1.5}, cajon:{x:5.25,y:1.49}, remo:{x:3.75,y:2.0},
+  barra:{x:0.2,y:2.65}, dominadas:{x:2.0,y:2.8}, poleas:{x:3.45,y:2.6}, bancoplano:{x:2.3,y:1.45}, bancoinclinable:{x:2.25,y:1.85}, pesocorporal:{x:3.6,y:2.0}};
 // Lo que no es un puesto: ventanas, estantería, entrada (puerta de cristal del fondo) y espejos (solo dibujo).
 const ROOM_DECOR_DEF = [
   {x:0,y:0.5,w:0.07,h:2.2,c:"#7dd3fc",t:"Ventanas"},
-  {x:6.25,y:0.1,w:0.25,h:1.8,c:"#d6b98c",t:"Estantería"},{x:6.43,y:0.6,w:0.07,h:0.9,c:"#7dd3fc"},{x:6.43,y:2.1,w:0.07,h:0.85,c:"#16a34a"},{x:5.95,y:2.68,w:0.48,h:0.45,c:"rgba(22,163,74,.14)",t:"🚪 Entrada"},
-  {x:2.85,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.55,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.4,y:0,w:0.8,h:0.05,c:"#94a3b8"}];
-const PLAN_SHORT = {rackpines:"Racks",multipower:"ATLETICA",jalon:"Jalón",poleas:"Poleas",mancuernas:"Mancuernas",dominadas:"Dominadas",bancoplano:"Banco plano",bancoinclinable:"Banco reclinable",
+  {x:6.25,y:1.2,w:0.25,h:0.75,c:"#d6b98c",t:"Estantería"},{x:6.43,y:0.6,w:0.07,h:0.9,c:"#7dd3fc"},{x:6.43,y:2.1,w:0.07,h:0.85,c:"#16a34a"},{x:5.95,y:2.68,w:0.48,h:0.45,c:"rgba(22,163,74,.14)",t:"🚪 Entrada"},
+  {x:2.95,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.55,y:3.13,w:0.45,h:0.07,c:"#94a3b8"},{x:4.4,y:0,w:0.8,h:0.05,c:"#94a3b8"}];
+const PLAN_SHORT = {rackpines:"Combo rack",multipower:"ATLETICA R7",jalon:"Jalón",poleas:"Poleas",mancuernas:"Mancuernas",dominadas:"Dominadas",bancoplano:"Banco plano",bancoinclinable:"Banco reclinable",
   fondos:"Fondos",barra:"Barras",kettlebell:"Kettlebells",legpress:"Prensa",legmachine:"Máq. pierna",machine:"Máquinas",remo:"Remo",cardio:"Cardio",trineo:"Trineo",cuerdas:"Cuerdas",
-  cajon:"Cajón",balon:"Balón",comba:"Comba",banda:"Gomas",rueda:"Rueda",pesocorporal:"Zona libre (césped)",cardio:"Bici (se saca)",remo:"Remo (se saca)",barra:"Barras y discos",legmachine:"Cuádriceps / femoral",mancuernas:"Mancuernas"};
+  cajon:"Cajón",balon:"Balón",comba:"Comba",banda:"Gomas",rueda:"Rueda",pesocorporal:"Zona libre (césped)",cardio:"Bici (se saca)",remo:"Remo (se saca)",barra:"Barras y discos",legmachine:"Multitrainer",mancuernas:"Mancuernas",poleas:"Doble polea"};
 // Puestos que se ven siempre (aunque nadie los use en esta clase); el resto, si los usa alguien o están en tu plano.
 const PLAN_BASE = ["rackpines","multipower","jalon","poleas","mancuernas","bancoplano","bancoinclinable","dominadas","pesocorporal","legmachine","barra","banda","cajon","kettlebell","fondos"];
 // Se guardan y se sacan cuando hacen falta (la bici y el remo): solo salen si alguien los usa en la clase.
@@ -4844,27 +4852,34 @@ function planSpread(people, units){
 // largo en horizontal y se gira si el puesto está en vertical.
 const ART_C={metal:"#334155",metal2:"#64748b",pad:"#111827",red:"#dc2626",chrome:"#cbd5e1",plate1:"#1d4ed8",plate2:"#eab308",plate3:"#16a34a",plate4:"#b91c1c",wood:"#c8a36a",turf:"#4ade80",turf2:"#22c55e",rub:"#1f2937"};
 function PlanArt({k,w,h,big}){
-  const vert=h>w, L=vert?h:w, S=vert?w:h, C=ART_C, sw=Math.max(0.6,Math.min(L,S)*0.025);
+  const vert=h>w, L=vert?h:w, S=vert?w:h, C=ART_C, sw=Math.min(L,S)*0.025; // grosor de línea en las mismas unidades (m)
   const R=(x,y,ww,hh,f,extra)=>React.createElement("rect",{x,y,width:ww,height:hh,fill:f,...(extra||{})});
   const Ci=(cx,cy,r,f,extra)=>React.createElement("circle",{cx,cy,r,fill:f,...(extra||{})});
   const Ln=(x1,y1,x2,y2,st,wid)=>React.createElement("line",{x1,y1,x2,y2,stroke:st,strokeWidth:wid||sw,strokeLinecap:"round"});
-  const bar=(y,x1,x2)=>[Ln(x1,y,x2,y,C.chrome,S*0.035),R(x1+L*0.02,y-S*0.12,L*0.035,S*0.24,C.plate4,{rx:1}),R(x2-L*0.055,y-S*0.12,L*0.035,S*0.24,C.plate4,{rx:1})];
+  const bar=(y,x1,x2)=>{ const t=Math.min(L,S); return [Ln(x1,y,x2,y,C.chrome,t*0.035),R(x1+L*0.02,y-t*0.12,t*0.05,t*0.24,C.plate4,{rx:t*0.01}),R(x2-L*0.02-t*0.05,y-t*0.12,t*0.05,t*0.24,C.plate4,{rx:t*0.01})]; };
   const post=(x,y,s,f)=>R(x,y,s,s,f||C.metal,{rx:s*0.15});
+  // (las medidas de cada dibujo van en proporción al lado largo L y al corto S del puesto)
   let el=[];
   switch(k){
-    case "rackpines": { const s=S*0.12; el=[R(L*0.06,S*0.08,L*0.88,S*0.84,"none",{stroke:C.metal2,strokeWidth:sw,strokeDasharray:`${sw*3} ${sw*2}`}),
-      post(L*0.18,S*0.18,s,C.red),post(L*0.18,S*0.7,s,C.red),post(L*0.74,S*0.18,s,C.red),post(L*0.74,S*0.7,s,C.red),
-      R(L*0.3,S*0.38,L*0.4,S*0.24,C.pad,{rx:S*0.05}),...bar(S*0.5,L*0.04,L*0.96)]; break; }
-    case "multipower": { const s=S*0.1; el=[R(L*0.05,S*0.06,L*0.9,S*0.88,"none",{stroke:C.metal,strokeWidth:sw*1.6,rx:S*0.03}),
-      post(L*0.05,S*0.06,s),post(L*0.85,S*0.06,s),post(L*0.05,S*0.84,s),post(L*0.85,S*0.84,s),
-      Ln(L*0.3,S*0.12,L*0.3,S*0.88,C.metal2,sw*1.4),Ln(L*0.7,S*0.12,L*0.7,S*0.88,C.metal2,sw*1.4),...bar(S*0.5,L*0.08,L*0.92),Ci(L*0.92,S*0.5,S*0.07,C.metal2)]; break; }
+    case "rackpines": { // Combo rack Powerlifting: la barra va a lo ancho (L) y el banco hacia dentro (S)
+      const s=Math.min(L,S)*0.06, bw=L*0.16; el=[Ln(L*0.12,S*0.04,L*0.12,S*0.96,C.red,s*0.8),Ln(L*0.88,S*0.04,L*0.88,S*0.96,C.red,s*0.8),
+      post(L*0.12-s/2,S*0.12,s,C.red),post(L*0.88-s/2,S*0.12,s,C.red),post(L*0.12-s/2,S*0.42,s,C.red),post(L*0.88-s/2,S*0.42,s,C.red),
+      Ln(L*0.12,S*0.18,L*0.88,S*0.18,C.red,s*0.5),R(L*0.5-bw/2,S*0.3,bw,S*0.66,C.pad,{rx:bw*0.3}),...bar(S*0.24,L*0.02,L*0.98)]; break; }
+    case "multipower": { // ATLETICA R7: marco de 122 cm centrado, la barra de la multipower ocupa los 188 cm
+      const s=Math.min(L,S)*0.07, a=L*0.175, b=L*0.825; el=[R(a,S*0.04,b-a,S*0.92,"none",{stroke:C.metal,strokeWidth:sw*1.4,rx:s*0.3}),
+      post(a,S*0.06,s),post(b-s,S*0.06,s),post(a,S*0.62,s),post(b-s,S*0.62,s),Ln(a+s/2,S*0.66,a+s/2,S*0.96,C.metal,sw*2),Ln(b-s/2,S*0.66,b-s/2,S*0.96,C.metal,sw*2),
+      Ln(L*0.3,S*0.08,L*0.3,S*0.7,C.metal2,sw*1.2),Ln(L*0.7,S*0.08,L*0.7,S*0.7,C.metal2,sw*1.2),...bar(S*0.4,L*0.01,L*0.99),
+      R(a-s*0.6,S*0.28,s*0.6,s*0.8,C.chrome),R(b,S*0.28,s*0.6,s*0.8,C.chrome),Ci(L*0.5,S*0.1,S*0.05,C.metal2)]; break; }
     case "jalon": el=[R(L*0.1,S*0.1,L*0.22,S*0.8,C.metal,{rx:S*0.04}),Ci(L*0.21,S*0.5,S*0.09,C.chrome),R(L*0.45,S*0.25,L*0.3,S*0.5,C.pad,{rx:S*0.08}),R(L*0.8,S*0.3,L*0.12,S*0.4,C.pad,{rx:S*0.06}),Ln(L*0.21,S*0.5,L*0.5,S*0.5,C.chrome,sw)]; break;
-    case "poleas": el=[R(L*0.02,S*0.15,L*0.96,S*0.55,C.metal,{rx:S*0.05}),...[0.3,0.55].map(x=>R(L*x,S*0.22,L*0.14,S*0.4,C.pad)),...[0.3,0.55].flatMap(x=>[0,1,2,3].map(i=>Ln(L*x,S*(0.27+i*0.1),L*(x+0.14),S*(0.27+i*0.1),C.metal2,sw*0.6))),
-      Ci(L*0.08,S*0.42,S*0.1,C.chrome),Ci(L*0.92,S*0.42,S*0.1,C.chrome),Ln(L*0.08,S*0.42,L*0.08,S*0.88,C.chrome,sw*0.7),Ln(L*0.92,S*0.42,L*0.92,S*0.88,C.chrome,sw*0.7)]; break;
-    case "mancuernas": { const n=Math.max(4,Math.round(L/S*2.2)); el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.08}),
-      ...Array.from({length:n},(_,i)=>{ const x=L*(0.08+0.84*i/(n-1)); return [0.32,0.68].map((y,j)=>React.createElement("g",{key:i+"-"+j},Ci(x,S*y,S*0.11,C.pad,{stroke:C.metal2,strokeWidth:sw*0.6}))); }).flat()]; break; }
+    case "poleas": { // ATX de pared (105 × 11 cm) pegada a la pared (abajo) y su zona de uso delante
+      const t=S*0.2; el=[R(L*0.02,S*0.04,L*0.96,S-t-S*0.06,"none",{stroke:C.metal2,strokeWidth:sw,strokeDasharray:`${sw*3} ${sw*2}`,rx:S*0.05}),
+      R(0,S-t,L,t,C.metal,{rx:t*0.2}),R(L*0.2,S-t*0.85,L*0.22,t*0.7,C.pad),R(L*0.58,S-t*0.85,L*0.22,t*0.7,C.pad),Ci(L*0.06,S-t/2,t*0.42,C.chrome),Ci(L*0.94,S-t/2,t*0.42,C.chrome),
+      Ln(L*0.06,S-t,L*0.3,S*0.35,C.chrome,sw*0.6),Ln(L*0.94,S-t,L*0.7,S*0.35,C.chrome,sw*0.6)]; break; }
+    case "mancuernas": { // mancuernero de 3 alturas con 8 pares (3 + 3 + 2)
+      el=[R(L*0.02,S*0.04,L*0.96,S*0.92,C.metal,{rx:S*0.06}),...[[0.2,3],[0.5,3],[0.8,2]].flatMap(([y,n],r)=>Array.from({length:n},(_,i)=>{ const x=L*(0.12+(0.76*(i+0.5)/n)); const g=S*0.1;
+        return React.createElement("g",{key:r+"-"+i},Ci(x-g*0.9,S*y,S*0.095,C.pad,{stroke:C.metal2,strokeWidth:sw*0.5}),Ci(x+g*0.9,S*y,S*0.095,C.pad,{stroke:C.metal2,strokeWidth:sw*0.5})); }))]; break; }
     case "dominadas": el=[R(L*0.05,S*0.1,L*0.06,S*0.8,C.metal),R(L*0.89,S*0.1,L*0.06,S*0.8,C.metal),Ln(L*0.08,S*0.75,L*0.92,S*0.75,C.chrome,S*0.12),Ln(L*0.08,S*0.25,L*0.92,S*0.25,C.metal2,S*0.06)]; break;
-    case "fondos": el=[Ln(L*0.1,S*0.3,L*0.9,S*0.3,C.chrome,S*0.12),Ln(L*0.1,S*0.7,L*0.9,S*0.7,C.chrome,S*0.12),R(L*0.05,S*0.1,L*0.1,S*0.8,C.metal,{rx:2})]; break;
+    case "fondos": el=[Ln(L*0.1,S*0.3,L*0.9,S*0.3,C.chrome,S*0.12),Ln(L*0.1,S*0.7,L*0.9,S*0.7,C.chrome,S*0.12),R(L*0.05,S*0.1,L*0.1,S*0.8,C.metal,{rx:S*0.03})]; break;
     case "bancoplano": el=[R(L*0.04,S*0.18,L*0.92,S*0.64,C.pad,{rx:S*0.18}),Ln(L*0.2,S*0.12,L*0.2,S*0.88,C.metal2,sw*1.4),Ln(L*0.8,S*0.12,L*0.8,S*0.88,C.metal2,sw*1.4)]; break;
     case "bancoinclinable": el=[R(L*0.04,S*0.2,L*0.32,S*0.6,C.pad,{rx:S*0.14}),R(L*0.39,S*0.18,L*0.57,S*0.64,C.pad,{rx:S*0.14}),Ci(L*0.375,S*0.5,S*0.06,C.metal2),Ln(L*0.1,S*0.1,L*0.9,S*0.1,C.metal2,sw)]; break;
     case "barra": el=[...[[0.14,0.42,C.plate4],[0.34,0.36,C.plate2],[0.52,0.3,C.plate3],[0.68,0.24,C.plate1]].map(([x,r,f],i)=>Ci(L*x,S*0.5,S*r,f,{stroke:"#0f172a",strokeWidth:sw*0.6,key:"p"+i})),Ci(L*0.14,S*0.5,S*0.07,C.chrome),...[0.8,0.87,0.94].map((x,i)=>Ci(L*x,S*0.5,S*0.08,C.chrome,{stroke:C.metal,strokeWidth:sw*0.6,key:"b"+i}))]; break;
@@ -4873,7 +4888,7 @@ function PlanArt({k,w,h,big}){
     case "cardio": el=[Ci(L*0.2,S*0.5,S*0.3,C.metal2),Ci(L*0.2,S*0.5,S*0.12,C.metal),Ln(L*0.3,S*0.5,L*0.85,S*0.5,C.metal,sw*2),R(L*0.72,S*0.3,L*0.18,S*0.4,C.pad,{rx:S*0.08}),Ln(L*0.38,S*0.2,L*0.38,S*0.8,C.metal,sw*1.5)]; break;
     case "remo": el=[Ln(L*0.15,S*0.5,L*0.97,S*0.5,C.metal2,S*0.12),Ci(L*0.1,S*0.5,S*0.32,C.metal),R(L*0.55,S*0.3,L*0.12,S*0.4,C.pad,{rx:S*0.08}),Ln(L*0.22,S*0.25,L*0.22,S*0.75,C.metal,sw*1.5)]; break;
     case "cajon": el=[R(L*0.06,S*0.06,L*0.88,S*0.88,C.pad,{rx:S*0.06}),R(L*0.18,S*0.18,L*0.64,S*0.64,"none",{stroke:C.plate3,strokeWidth:sw*1.4}),React.createElement("text",{x:L*0.5,y:S*0.6,textAnchor:"middle",fontSize:S*0.3,fontWeight:800,fill:"#fff"},"16")]; break;
-    case "banda": el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.06}),...[C.plate4,C.plate2,C.plate3,C.plate1,"#7c3aed","#f97316"].map((f,i)=>R(L*(0.08+i*0.145),S*0.2,L*0.06,S*0.6,f,{rx:2,key:i}))]; break;
+    case "banda": el=[R(L*0.02,S*0.1,L*0.96,S*0.8,C.metal,{rx:S*0.06}),...[C.plate4,C.plate2,C.plate3,C.plate1,"#7c3aed","#f97316"].map((f,i)=>R(L*(0.08+i*0.145),S*0.2,L*0.06,S*0.6,f,{rx:S*0.03,key:i}))]; break;
     case "pesocorporal": el=[R(0,0,L,S,C.turf,{rx:S*0.04}),...Array.from({length:8},(_,i)=>R(L*i/8,0,L/16,S,C.turf2,{opacity:.45,key:i})),R(L*0.06,S*0.2,L*0.25,S*0.6,"#334155",{rx:S*0.08,opacity:.55})]; break;
     case "trineo": el=[R(L*0.1,S*0.2,L*0.5,S*0.6,C.metal,{rx:S*0.1}),Ln(L*0.6,S*0.5,L*0.95,S*0.5,"#f59e0b",sw*1.5)]; break;
     case "legpress": case "machine": el=[R(L*0.05,S*0.1,L*0.3,S*0.8,C.pad,{rx:S*0.1}),Ln(L*0.35,S*0.5,L*0.7,S*0.5,C.metal,sw*2.5),R(L*0.7,S*0.1,L*0.25,S*0.8,C.metal,{rx:S*0.05})]; break;
@@ -5020,6 +5035,7 @@ function RoomPlan({people,units,notify}){
           <div style={{flex:1,minWidth:0,fontSize:12,color:"#334155",lineHeight:1.45}}>
             <div style={{display:"flex",alignItems:"center",gap:6}}><b style={{fontSize:13.5,color:"#0f172a"}}>{planIcon(k)} {planLabel(k)}</b>
               <button type="button" aria-label="Cerrar" onClick={()=>setInfo(null)} style={{marginLeft:"auto",border:"none",background:"none",color:"#94a3b8",cursor:"pointer",fontSize:14}}>✕</button></div>
+            {PLAN_MODEL[k]&&<div data-model={k} style={{fontSize:11.5,color:"#334155",margin:"2px 0"}}>{PLAN_MODEL[k]}</div>}
             <div style={{color:"#64748b"}}>{fmtM(d.w)} × {fmtM(d.h)} m{cap<99?` · ${cap} ${k==="poleas"?"poleas":cap>1?"puestos":"puesto"}`:" · sin límite"}{EQUIP_LABEL[k]&&planLabel(k)!==eqName(k)?` · ${eqName(k)}`:""}</div>
             <div style={{marginTop:4,fontWeight:700,color:o?"#dc2626":list.length?"#0369a1":"#94a3b8"}}>{list.length?`En el ${step+1}.º ejercicio: ${list.map(x=>`${x.client.name.split(" ")[0]} (${x.ex})`).join(", ")}${o?` · no caben todos`:""}`:`Libre en el ${step+1}.º ejercicio`}</div>
           </div>
