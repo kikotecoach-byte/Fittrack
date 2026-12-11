@@ -1877,7 +1877,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       else { delete p.plan_type; }
       // Bono contado desde el historial: inicio real + lo que ya traía gastado (para que salgan las usadas que pone el coach).
       if(data.bono_start){ const from=data.bono_from||data.bono_start, used=Math.max(1,parseInt(data.total_sessions)||1)-(parseInt(data.sessions_left)||0);
-        p.bono={start:data.bono_start,from,carried:used-histKeys(client,history,from).length}; } else delete p.bono;
+        p.bono={start:data.bono_start,from,carried:used-histKeys(client,history,from).length};
+        const wk=parseInt(data.bono_weeks,10); if(wk>0) p.bono.weeks=wk; } else delete p.bono;
       if(data.free) p.free=true; else delete p.free;
       const r=await sb.from("clients").update({profile:p}).eq("id",client.id); if(r.error&&data.hybrid) notify("Para guardar el híbrido ejecuta docs/ficha-cliente.sql","err"); }
     // El nivel va aparte: si falta la columna (docs/nivel.sql) el bono se guarda igual.
@@ -3279,7 +3280,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {showNS&&<SessionModal clients={clients} ns={ns} setNs={setNs} onSave={addSession} onClose={()=>setShowNS(false)}/>}
       {showNC&&<ClientModal nc={nc} setNc={setNc} onSave={addClient} onClose={()=>setShowNC(false)}/>}
       {showPay&&(()=>{ const pc=allClients.find(x=>x.id===showPay.id)||showPay; return <PayModal client={pc} payments={payments} saving={saving} onSave={(amt,d)=>markPayment(pc,amt,d)} onUpdate={updatePayment} onDelete={deletePayment} onClose={()=>setShowPay(null)}/>; })()}
-      {showEdit&&<EditBonoModal client={showEdit} history={history} saving={saving} onSave={(d)=>saveBono(showEdit,d)} onClose={()=>setShowEdit(null)}/>}
+      {showEdit&&<EditBonoModal client={showEdit} history={history} payments={payments} blocked={blocked} saving={saving} onSave={(d)=>saveBono(showEdit,d)} onClose={()=>setShowEdit(null)}/>}
       {classView&&<ClassViewModal openSessions={openSessions} loadAll={loadAll} notify={notify} units={config.equipUnits} date={classView.date} time={classView.time} sessions={sessions} history={history} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} clientWeights={clientWeights} annualBlocks={annualBlocks} onSetType={(client,dayType)=>materializeRoutine(client,classView.date,dayType)} onQuick={(client)=>quickRecord(client,classView.date)} onQuickAll={()=>quickRecordClass(classView.date,classView.time)} onExecClass={()=>{setClassExec({date:classView.date,time:classView.time});setClassView(null);}} onEditSession={(client)=>{setSessionEdit({client,date:classView.date});setClassView(null);}} onExec={(client)=>{openExec(client,classView.date);setClassView(null);}}
         onAdd={()=>{ setQuickAdd({date:classView.date,time:classView.time}); setClassView(null); }} onOpenAdd={hybClients.length?()=>{ setOpenAdd({date:classView.date,time:classView.time}); setClassView(null); }:null}
         onValoracion={()=>{ setShowValoracion({date:classView.date,time:classView.time}); setClassView(null); }} onSlotMenu={()=>{ setSlotMenu({date:classView.date,time:classView.time}); setClassView(null); }}
@@ -8732,10 +8733,10 @@ function WeekdayPicker({value, onChange}) {
 }
 
 // ── EDITAR BONO / CADUCIDAD ────────────────────────────────────────────────
-function EditBonoModal({client,history,saving,onSave,onClose}) {
+function EditBonoModal({client,history,payments,blocked,saving,onSave,onClose}) {
   const b0=bonoOf(client);
   const [f,setF] = React.useState({
-    bono_start:b0?b0.start:"", bono_from:b0?bonoFrom(b0):"", free:isFree(client),
+    bono_start:b0?b0.start:"", bono_from:b0?bonoFrom(b0):"", bono_weeks:b0&&b0.weeks?String(b0.weeks):"", free:isFree(client),
     sessions_left:client.sessions_left,
     total_sessions:client.total_sessions,
     payment_amount:client.payment_amount,
@@ -8760,7 +8761,7 @@ function EditBonoModal({client,history,saving,onSave,onClose}) {
   const bFrom=f.bono_start?(f.bono_from||f.bono_start):"";
   const nHist=bFrom?histKeys(client,history,bFrom).length:0, carried=bFrom?(tot-cur)-nHist:0;
   // Bono nuevo: empieza en la primera sesión que debía (si ya entrenó antes de pagar) o tras la última.
-  const renew=(n)=>{ const nb=newBono(client,history); setF(x=>({...x,sessions_left:n-Math.max(0,-(parseInt(x.sessions_left)||0)),total_sessions:n,bono_start:nb.start,bono_from:nb.from,...(x.hybrid?{open_since:TODAY,open_adj:0}:{})})); };
+  const renew=(n)=>{ const nb=newBono(client,history); setF(x=>({...x,sessions_left:n-Math.max(0,-(parseInt(x.sessions_left)||0)),total_sessions:n,bono_start:nb.start,bono_from:nb.from,bono_weeks:"",...(x.hybrid?{open_since:TODAY,open_adj:0}:{})})); };
   return(
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:380}}>
@@ -8797,6 +8798,20 @@ function EditBonoModal({client,history,saving,onSave,onClose}) {
               {f.bono_start?<>En el historial desde el {fmtDate(f.bono_start)}: <b>{nHist}</b> sesión{nHist!==1?"es":""}{carried?<> · <b>{carried>0?`+${carried}`:carried}</b> {carried>0?"de antes (p. ej. antes de la app)":"de ajuste"}</>:null}. Las usadas se cuentan solas desde el historial: una asistencia repetida no descuenta dos veces.</>
                 :"Sin fecha de inicio el bono se lleva a mano (suma y resta). Pon la fecha para que se cuente solo desde el historial."}
             </div>
+            {f.bono_start&&!f.free&&(()=>{ const defW=parseInt(SCHED&&SCHED.bonoWeeks)||BONO_WEEKS_DEF, wk=parseInt(f.bono_weeks,10)||defW;
+              const ex=bonoExpiry({...client,profile:{...profileOf(client),free:false,bono:{start:f.bono_start,weeks:wk}}},payments,blocked,defW);
+              const setW=(n)=>set("bono_weeks",n===defW?"":String(Math.max(1,n)));
+              return <div data-bonoweeks="1" style={{marginTop:9}}>
+                <span className="lbl">DURACIÓN DEL BONO</span>
+                <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                  <button type="button" className="btn ghost" style={{fontSize:13,padding:"5px 11px"}} disabled={wk<=1} onClick={()=>setW(wk-1)}>−</button>
+                  <b style={{fontSize:13,minWidth:84,textAlign:"center"}}>{wk} semana{wk!==1?"s":""}</b>
+                  <button type="button" className="btn ghost" style={{fontSize:13,padding:"5px 11px"}} onClick={()=>setW(wk+1)}>+</button>
+                  {wk!==defW&&<button type="button" className="btn ghost" style={{fontSize:11,padding:"5px 9px"}} onClick={()=>setW(defW)}>Volver a {defW}</button>}
+                </div>
+                {ex&&<div style={{fontSize:11.5,fontWeight:700,marginTop:5,color:ex.expired?"#b91c1c":ex.daysLeft<=7?"#a16207":"#334155"}}>
+                  {ex.expired?`Caducó el ${fmtDate(addDays(ex.until,1))}`:`Válido hasta el ${fmtDate(ex.until)} (${ex.daysLeft} día${ex.daysLeft!==1?"s":""})`}{ex.closed?` · +${ex.closed} por cierre del gimnasio`:""}{wk!==defW?` · ampliado (normal: ${defW})`:""}</div>}
+              </div>; })()}
             <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,fontWeight:800,color:"#334155",cursor:"pointer",marginTop:8}}>
               <input type="checkbox" checked={!!f.free} onChange={e=>set("free",e.target.checked)}/> 🎁 Entrena gratis (no descuenta ni salen avisos de bono)
             </label>
@@ -9356,7 +9371,8 @@ function VacationCoach({client,allClients,assignedSessions,assignedExercises,loa
 // ── RENOVAR EL BONO (atleta) ─────────────────────────────────────────────
 // Bono agotado (sin sesiones) o caducado (pasó la fecha de pago): aviso importante en Inicio
 // y una hoja con las sesiones de su bono (Nº 1/8, 2/8…) y el botón para renovar.
-// Caducidad: el bono dura N semanas (4 por defecto, app_settings.bonoWeeks) desde su último pago.
+// Caducidad: el bono dura N semanas (4 por defecto, app_settings.bonoWeeks; o las de profile.bono.weeks si se
+// amplía para ese cliente) desde su inicio (profile.bono.start) o, si no lo tiene, desde su último pago.
 // Los días que el gimnasio cierra (tus vacaciones y festivos del calendario) no cuentan: se suman.
 const BONO_WEEKS_DEF = 4;
 const isClosedDay = (d,blocked) => (blocked||[]).some(b=>b.date===d&&b.time==="ALL"&&/vacaciones|festivo/i.test(b.reason||""));
@@ -9368,7 +9384,7 @@ function bonoExpiry(client,payments,blocked,weeks){
   if(isFree(client)) return null;
   const b=bonoOf(client); // inicio real del bono si está puesto; si no, el último pago
   const start=(b&&b.start)||pays.filter(d=>d<=TODAY).pop()||pays[pays.length-1]||null; if(!start) return null;
-  const W=(parseInt(weeks)||BONO_WEEKS_DEF)*7; let end=addDays(start,W), closed=0;
+  const W=(parseInt(b&&b.weeks)||parseInt(weeks)||BONO_WEEKS_DEF)*7; let end=addDays(start,W), closed=0; // b.weeks: duración ampliada de este bono
   for(let it=0; it<12; it++){ let n=0; for(let d=start; d<end; d=addDays(d,1)) if(closedDay(d,blocked)) n++; if(n===closed) break; closed=n; end=addDays(start,W+closed); }
   const until=addDays(end,-1);
   return {start,until,closed,weeks:W/7,daysLeft:daysUntil(until),expired:TODAY>until}; }
