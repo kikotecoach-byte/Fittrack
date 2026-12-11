@@ -636,7 +636,7 @@ const sameBand = (a,b) => bandNorm(bandKeys(a))===bandNorm(bandKeys(b));
 // Un ejercicio es isométrico si lleva el protocolo, su nombre lo indica o se
 // prescribe por tiempo (p. ej. "45s"). Fuera de los WOD.
 const ISO_RE = /isom[eé]tric|wall sit|colgado pasivo|dead hang|\bhold\b|plancha|hollow|copenhagen|squeeze/i;
-const isIsoRow = (e) => { if(!e) return false; const p=e.protocol||"", n=e.exercise_name||e.name||"", r=String(e.reps||"");
+const isIsoRow = (e) => { if(!e) return false; const p=e.protocol||"", n=exBase(e.exercise_name||e.name||""), r=String(e.reps||"");
   if(["amrap","emom","for_time","chipper","tabata","intervalos"].includes(p)) return false;
   if(p!=="isometrico"&&/burpee|mountain|comba|sprint|carrera|bici|assault|remo erg|skierg|jumping|salto|battle|cuerdas/i.test(n)) return false;
   return p==="isometrico" || ISO_RE.test(n) || /^\s*\d+(\s*-\s*\d+)?\s*(s|seg|")(\s*\/\s*lado)?\s*$/i.test(r); };
@@ -651,7 +651,7 @@ const LOAD_TYPES = [["pc","Peso corporal"],["pckg","PC + lastre"],["kg","Carga (
 // Texto de la carga de un registro isométrico.
 const isoLoadTxt = (e) => { const t=e.load_type||(e.load_band?"goma":(e.actual_weight!=null?"kg":"pc")); const kg=e.actual_weight!=null?Number(e.actual_weight):null;
   if(t==="goma") return bandLabel(e.load_band)||"Goma"; if(t==="pckg") return kg?`PC + ${kg} kg`:"PC"; if(t==="kg") return kg!=null?`${kg} kg`:"—"; return "PC"; };
-const isBodyweight = (name) => /domin|fondo|flexion|flexión|plancha|burpee|mountain climber|escalador|comba|salto a la|box jump|salto al caj|hollow|l-?sit|muscle ?up|remo invertido|sprint|pistol|zancada salt|abdominal|crunch|rueda abdominal|puente|elevaci[oó]n de pierna|superman|bird ?dog|monta[ñn]ista|jumping jack|sentadilla a una pierna/i.test(String(name||""));
+const isBodyweight = (name) => /domin|fondo|flexion|flexión|plancha|burpee|mountain climber|escalador|comba|salto a la|box jump|salto al caj|hollow|l-?sit|muscle ?up|remo invertido|sprint|pistol|zancada salt|abdominal|crunch|rueda abdominal|puente|elevaci[oó]n de pierna|superman|bird ?dog|monta[ñn]ista|jumping jack|sentadilla a una pierna/i.test(String(exBase(name)||""));
 // Semana del año (1..53) para situar una fecha dentro del macrociclo.
 const macroWeek = (date=TODAY) => {
   const d=new Date(date+"T12:00:00"); const soy=new Date(d.getFullYear(),0,1);
@@ -1450,7 +1450,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     window.addEventListener("kk-cfg",re); return ()=>window.removeEventListener("kk-cfg",re);
   },[]);
   const saveConfig = (cfg, silent) => w(async()=>{
-    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY,...(ROOM_LAYOUT?{roomLayout:ROOM_LAYOUT}:{})}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
+    cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY,exMeta:EX_META,...(ROOM_LAYOUT?{roomLayout:ROOM_LAYOUT}:{})}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
     setConfig(cfg); setGymEquip(cfg);
     const {error}=await sb.from("app_settings").upsert({id:1,config:cfg});
     if(error) return notify("Guarda la tabla app_settings (ver docs)","err");
@@ -4748,14 +4748,14 @@ const eqName = (k) => String(EQUIP_LABEL[k]||k).split(" ").slice(1).join(" ")||k
 // · Dobles poleas (independientes del jalón): un ejercicio usa una polea o las dos.
 // · Barra de dominadas de pared (+ la de la ATLETICA = 2 puestos de dominadas).
 // Ejercicios con barra que se hacen DENTRO de un rack (sacan la barra de los soportes).
-const rackOf = (name) => { const n=String(name||""), eq=equipmentOf(n);
+const rackOf = (name) => { const n=String(exBase(name)||""), eq=equipmentOf(name);
   if(!["barra","safetybar"].includes(eq)) return null;
   if(/mancuern|goblet|kettlebell|trap bar|b[úu]lgara|al aire|multipower|smith/i.test(n)) return null;
   return /sentadilla|squat|press banca|press militar de pie|peso muerto|buenos d[ií]as|good morning|push press|push jerk|zancada con barra|encogimientos \(trapecio\)|encogimientos con barra/i.test(n)?"rackpines":null; };
 // Poleas que ocupa a la vez (las dobles poleas son 2). Lo que marque el coach manda
 // (⚙️ app_settings.exPulley); si no, se deduce del nombre: cruces, aperturas, pájaros,
 // press de pecho y curl en polea alta usan las dos; lo unilateral y el resto, una.
-const pulleySlotsAuto = (name) => { const n=String(name||"");
+const pulleySlotsAuto = (name) => { const n=String(exBase(name)||"");
   if(/unilateral|una mano|a una mano|un brazo|a un brazo/i.test(n)) return 1;
   return /cruce|crossover|aperturas? (en|con|de) poleas?|p[áa]jaros? (en|con) poleas?|doble polea|dos poleas|poleas? dobles?|ambas poleas|press (de pecho |de pie )?(en|con) poleas?|curl (de |de b[íi]ceps |b[íi]ceps )?(en )?polea alta|y[- ]?raise (en|con) poleas?/i.test(n)?2:1; };
 const pulleySlots = (name) => { const k=String(name||"").toLowerCase().trim(), v=EX_PULLEY[k]; return v===1||v===2?v:pulleySlotsAuto(name); };
@@ -5533,7 +5533,7 @@ function useDragSort(keys, onDrop, opts){
 const PLATE_SET=[25,20,15,10,5,2.5,1.25];
 const PLATE_COL={25:["#d8392f","#fff"],20:["#2f63d8","#fff"],15:["#e8c020","#1a1a1a"],10:["#2ca84f","#fff"],5:["#eef0f4","#1a1a1a"],2.5:["#1f2230","#fff"],1.25:["#9aa0b0","#1a1a1a"]};
 // Peso de la barra según el material del ejercicio (null = no lleva discos).
-const barKgOf=(name)=>{ if(/mancuern|kettlebell|goblet|polea|m[áa]quina|jal[óo]n/i.test(String(name||""))) return null;
+const barKgOf=(name)=>{ name=exBase(name); if(/mancuern|kettlebell|goblet|polea|m[áa]quina|jal[óo]n/i.test(String(name||""))) return null;
   const eq=equipmentOf(name); return eq==="barraz"?10:eq==="safetybar"?25:eq==="multipower"?15:(eq==="barra"||eq==="rackpines")?20:null; };
 const platesFor=(kg,bar)=>{ let side=Math.round(((Number(kg)||0)-bar)/2*100)/100; const out=[]; if(side<=0) return {out,rest:0};
   for(const p of PLATE_SET){ while(side>=p-1e-9){ out.push(p); side=Math.round((side-p)*100)/100; } } return {out,rest:side}; };
@@ -5551,7 +5551,7 @@ function PlatesRow({name,kg,small}){
 }
 // ── PREPARAR LA CLASE: qué material sacar y de cuántos kilos, según las cargas asignadas
 // (peso del plan, series de subida y pesos cambiados en cada serie).
-const prepKind=(name)=>{ const n=String(name||""), eq=equipmentOf(n);
+const prepKind=(name)=>{ const n=String(exBase(name)||""), eq=equipmentOf(name);
   if(/mancuern/i.test(n)||eq==="mancuernas") return "db";
   if(/kettlebell|pesa rusa|\bkb\b/i.test(n)||eq==="kettlebell") return "kb";
   if(barKgOf(n)!=null) return "bar";
@@ -7640,9 +7640,10 @@ const EX_PHOTO = {
 // Foto de un ejercicio: exacta por nombre; si es un ejercicio propio, la del
 // ejercicio de la biblioteca más largo que aparezca en su nombre (como variante).
 const EX_PHOTO_KEYS = Object.keys(EX_PHOTO).sort((a,b)=>b.length-a.length);
-const exPhotoCache = {};
+let exPhotoCache = {};
 function exPhotoOf(name){
-  const k=notesKey(name); if(!k) return null;
+  const mt=exMetaOf(name); if(mt&&mt.photo) return {url:mt.photo};
+  const k=notesKey(exBase(name)); if(!k) return null;
   if(k in exPhotoCache) return exPhotoCache[k];
   let v=EX_PHOTO[k], approx=false;
   // Solo variantes claras: «<ejercicio> con …/en …/a …/(…)/tempo/pausa/lastrado/unilateral».
@@ -7658,7 +7659,7 @@ function ExPhoto({name,size,height,anim,frame,radius,onClick,style,whole}){
   React.useEffect(()=>{ if(!anim||frame!=null) return; const t=setInterval(()=>setF(x=>1-x),1300); return ()=>clearInterval(t); },[anim,frame]);
   if(!p||bad) return null;
   const fr=frame!=null?frame:f, w=size||64, h=height||Math.round(w*0.75);
-  const img=<img src={exPhotoUrl(p.id,fr,src)} alt={`${name}: ${fr?"posición final":"posición inicial"}`} loading="lazy" decoding="async" draggable={false}
+  const img=<img src={p.url||exPhotoUrl(p.id,fr,src)} alt={p.url?name:`${name}: ${fr?"posición final":"posición inicial"}`} loading="lazy" decoding="async" draggable={false}
     onError={()=>{ if(src<EX_PHOTO_SRC.length-1) setSrc(src+1); else setBad(true); }}
     style={{width:"100%",height:"100%",objectFit:whole?"contain":"cover",display:"block",background:"#fff"}}/>;
   // «whole»: foto entera (proporción original 3:2), sin recortar.
@@ -7728,9 +7729,114 @@ function ExEquipEditor({name,coach,notify,startOpen,onDone,bare}){
       </div>}
     </div>);
 }
-// Programa → 🧰 Material: el material de cada ejercicio (tuyos primero), editable.
-function EquipManager({notify}){
-  useExEquip();
+// ── FICHA EDITABLE DE CADA EJERCICIO (biblioteca o propio) ─────────────────
+// Guarda cambios (músculos, patrón, complejidad, series/reps/descanso, técnica, foto principal)
+// para todo el gimnasio. Los propios además en su fila de «exercises».
+async function saveExMeta(name, patch){
+  const k=exKey(name), own=CUSTOM_EX[k];
+  if(own&&own.id){
+    const up={}; if(patch.muscles) up.muscle_group=patch.muscles.join(", "); if(patch.cat) up.category=patch.cat; if(patch.desc!=null) up.description=patch.desc;
+    if(patch.cx) up.difficulty=["","Principiante","Intermedio","Avanzado"][patch.cx]; if(patch.sets) up.default_sets=patch.sets; if(patch.reps) up.default_reps=patch.reps; if(patch.rest) up.rest_seconds=patch.rest;
+    if(Object.keys(up).length){ const r=await sb.from("exercises").update(up).eq("id",own.id); if(r.error){ const {default_sets,default_reps,rest_seconds,...rest}=up; if(Object.keys(rest).length) await sb.from("exercises").update(rest).eq("id",own.id); } }
+    ["muscles","cat","cx","sets","reps","rest","desc"].forEach(f=>{ if(patch[f]!=null) own[f]=patch[f]; });
+  }
+  const r=await sb.from("app_settings").select("config").eq("id",1); const cfg=(r.data&&r.data[0]&&r.data[0].config)||{};
+  const m={...(cfg.exMeta||{})}, cur={...(m[k]||{}),name:String(name).trim(),...patch};
+  Object.keys(cur).forEach(x=>{ if(cur[x]==null||cur[x]===""||(Array.isArray(cur[x])&&!cur[x].length)) delete cur[x]; });
+  m[k]=cur;
+  const w=await sb.from("app_settings").upsert({id:1,config:{...cfg,exMeta:m}}); if(w.error) return {error:w.error.message};
+  EX_META=m; exPhotoCache={}; if(SCHED) SCHED={...SCHED,exMeta:m}; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); return {ok:true};
+}
+// Cambia el nombre de un ejercicio en todo: entrenos asignados, plantillas, cargas guardadas,
+// historial de pesos, tests de RM, notas, fotos/vídeos y su material. Los de la biblioteca
+// recuerdan su nombre original («base») para seguir sacando de él la foto del banco y lo demás.
+async function renameExercise(oldName,newName){
+  const o=String(oldName||"").trim(), n=String(newName||"").trim(), ok=exKey(o), nk=exKey(n);
+  if(!n) return {error:"Escribe el nombre nuevo"}; if(o===n) return {error:"Es el mismo nombre"};
+  if(ok!==nk&&exerciseCatalog().some(x=>exKey(x.name)===nk)) return {error:`Ya hay un ejercicio que se llama «${n}»`};
+  const own=CUSTOM_EX[ok];
+  if(own&&own.id){ const r=await sb.from("exercises").update({name:n}).eq("id",own.id); if(r.error) return {error:r.error.message}; }
+  const count={};
+  for(const t of ["assigned_exercises","template_exercises","plan_exercises","client_weights","weight_history","rm_tests","exercise_notes"]){
+    const r=await sb.from(t).update({exercise_name:n}).eq("exercise_name",o).select("id"); count[t]=r.error?null:(r.data||[]).length; }
+  await sb.from("exercise_media").update({exercise_key:notesKey(n)}).eq("exercise_key",notesKey(o)); try{ exmLoad(); }catch(e){}
+  if(own&&own.id){ delete CUSTOM_EX[ok]; CUSTOM_EX[nk]={...own,name:n}; }
+  const r=await sb.from("app_settings").select("config").eq("id",1); const cfg=(r.data&&r.data[0]&&r.data[0].config)||{};
+  const mv=(obj)=>{ const m={...(obj||{})}; if(ok in m&&ok!==nk){ m[nk]=m[ok]; delete m[ok]; } return m; };
+  const meta=mv(cfg.exMeta), prev=meta[nk]||{}; let base=own&&own.id?null:(prev.base||o); if(base&&exKey(base)===nk) base=null;
+  meta[nk]={...prev,name:n}; if(base) meta[nk].base=base; else delete meta[nk].base;
+  const conf={...cfg,exMeta:meta,exEquip:mv(cfg.exEquip),exPulley:mv(cfg.exPulley)};
+  const w=await sb.from("app_settings").upsert({id:1,config:conf}); if(w.error) return {error:w.error.message};
+  EX_META=conf.exMeta; EX_EQUIP=conf.exEquip; EX_PULLEY=conf.exPulley; exPhotoCache={}; if(SCHED) SCHED={...SCHED,exMeta:EX_META,exEquip:EX_EQUIP,exPulley:EX_PULLEY};
+  EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} });
+  return {ok:true,count};
+}
+function ExerciseEditor({name,notify,onClose,onRenamed,loadAll}){
+  useExEquip(); const media=useExMedia();
+  const [cur,setCur]=React.useState(name); // si se renombra, la ficha sigue abierta con el nombre nuevo
+  const mt=exMetaOf(cur)||{}, own=CUSTOM_EX[exKey(cur)], cat0=exerciseCatalog().find(x=>x.name===cur)||{};
+  const [nm,setNm]=React.useState(cur), [mus,setMus]=React.useState(()=>musclesOf(cur).slice()), [cat,setCat]=React.useState(()=>patternOf(cur)||""), [cx,setCx]=React.useState(()=>complexityOf(cur));
+  const [sets,setSets]=React.useState(String(cat0.sets||3)), [reps,setReps]=React.useState(String(cat0.reps||"10-12")), [rest,setRest]=React.useState(String(cat0.rest||60));
+  const [desc,setDesc]=React.useState(mt.desc||(own&&own.desc)||""), [busy,setBusy]=React.useState(false);
+  const imgs=exMediaOf(cur).filter(m=>m.kind==="image");
+  const chip=(on,txt,onClick,key)=><button key={key||txt} type="button" aria-pressed={on} onClick={onClick} style={{fontSize:12,fontWeight:700,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#334155"}}>{txt}</button>;
+  const H=({t})=><div style={{fontSize:12,fontWeight:800,color:"#64748b",letterSpacing:.4,margin:"14px 0 6px"}}>{t}</div>;
+  const doRename=async()=>{ const n=nm.trim(); if(!n||n===cur) return;
+    if(!window.confirm(`¿Cambiar «${cur}» por «${n}»? Se cambia también en sus entrenos, plantillas, cargas guardadas, notas y fotos.`)) return;
+    setBusy(true); const r=await renameExercise(cur,n); setBusy(false);
+    if(r.error) return notify&&notify(r.error,"err");
+    const tot=Object.values(r.count||{}).reduce((a,b)=>a+(b||0),0); setCur(n); onRenamed&&onRenamed(n); loadAll&&loadAll();
+    notify&&notify(`Nombre cambiado ✓${tot?` · actualizado en ${tot} registro${tot>1?"s":""}`:""}`); };
+  const save=async()=>{ setBusy(true);
+    const r=await saveExMeta(cur,{muscles:mus,cat:cat||null,cx:cx||null,sets:parseInt(sets)||null,reps:reps.trim()||null,rest:parseInt(rest)||null,desc:desc.trim()||null}); setBusy(false);
+    if(r.error) return notify&&notify("No se pudo guardar: "+r.error,"err"); notify&&notify(`${cur} guardado ✓`); };
+  const setMain=async(url)=>{ setBusy(true); const r=await saveExMeta(cur,{photo:url||null}); setBusy(false); if(r.error) return notify&&notify("No se pudo guardar la foto","err"); notify&&notify(url?"Foto principal cambiada ✓":"Vuelve la foto del banco ✓"); };
+  return ReactDOM.createPortal(<div className="ovl" style={{zIndex:1800}} onClick={onClose}>
+    <div className="mdl fade" role="dialog" aria-label={`Editar ${cur}`} data-exeditor={cur} onClick={e=>e.stopPropagation()} style={{maxWidth:560,maxHeight:"92vh",overflowY:"auto"}}>
+      <div style={{display:"flex",alignItems:"center",gap:10}}>
+        {exPhotoOf(cur)?<ExPhoto name={cur} size={84}/>:<span style={{width:84,height:63,borderRadius:10,background:"#f1f4fa",border:"1px dashed #dbe2ec",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}}>📷</span>}
+        <div style={{flex:1,minWidth:0}}><div style={{fontSize:17,fontWeight:800,color:"#0f172a"}}>{cur}</div>
+          <div style={{fontSize:11,color:"#64748b"}}>{own?"⭐ Ejercicio propio":mt.base?`Biblioteca · antes «${mt.base}»`:"Biblioteca"} · los cambios valen para todo el gimnasio</div></div>
+        <button type="button" onClick={onClose} aria-label="Cerrar" className="btn ghost" style={{padding:"7px 10px"}}>✕</button>
+      </div>
+      <H t="✏️ NOMBRE"/>
+      <div style={{display:"flex",gap:6}}><input className="inp" data-exed="name" value={nm} onChange={e=>setNm(e.target.value)} style={{flex:1,padding:"8px 10px"}}/>
+        <button type="button" data-exed="rename" className="btn sky" disabled={busy||!nm.trim()||nm.trim()===cur} onClick={doRename} style={{padding:"8px 12px",fontSize:12}}>Cambiar</button></div>
+      <H t="📷 FOTO PRINCIPAL"/>
+      <div style={{fontSize:11.5,color:"#475569",marginBottom:6}}>{mt.photo?"Usa tu foto.":exPhotoOf(cur)?"Usa la del banco de fotos.":"Sin foto todavía."} Sube fotos o vídeos abajo y elige cuál se ve en la app.</div>
+      {(imgs.length>0||mt.photo)&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:6}}>
+        {imgs.map(m=><button key={m.id} type="button" data-mainphoto={m.id} onClick={()=>setMain(m.url)} title="Usar como foto principal" style={{position:"relative",width:84,height:63,padding:0,borderRadius:10,overflow:"hidden",cursor:"pointer",border:`2px solid ${mt.photo===m.url?"#0284c7":"#e6ebf3"}`,background:"#fff"}}>
+          <img src={m.url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>{mt.photo===m.url&&<span style={{position:"absolute",left:3,top:3,fontSize:10,background:"#0284c7",color:"#fff",borderRadius:6,padding:"1px 5px"}}>⭐</span>}</button>)}
+        {mt.photo&&<button type="button" data-exed="bankphoto" className="btn ghost" style={{fontSize:11,padding:"5px 9px"}} onClick={()=>setMain(null)}>↺ Volver a la del banco</button>}
+      </div>}
+      <ExerciseMedia name={cur} coach notify={notify}/>
+      <H t="🧬 NATURALEZA"/>
+      <div style={{fontSize:11.5,color:"#475569",marginBottom:5}}>Patrón de movimiento</div>
+      <select data-exed="cat" value={cat} onChange={e=>setCat(e.target.value)} style={{width:"100%",fontSize:13,padding:"8px 10px",borderRadius:10,border:"1px solid #dbe2ec",fontFamily:"inherit",marginBottom:8}}>
+        <option value="">—</option>{Object.keys(CAT_MUSCLES).map(c=><option key={c} value={c}>{c}</option>)}</select>
+      <div style={{fontSize:11.5,color:"#475569",marginBottom:5}}>Músculos (el primero, ★, es el principal)</div>
+      <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:8}}>{MUSCLES.map(m=>{ const i=mus.indexOf(m); return chip(i>=0,i===0?`★ ${m}`:m,()=>setMus(l=>i>=0?l.filter(x=>x!==m):[...l,m]),"m-"+m); })}</div>
+      <div style={{fontSize:11.5,color:"#475569",marginBottom:5}}>Complejidad técnica</div>
+      <div style={{display:"flex",gap:5}}>{[1,2,3].map(n=>chip(cx===n,CX_NAME[n].charAt(0).toUpperCase()+CX_NAME[n].slice(1),()=>setCx(n),"cx"+n))}</div>
+      <ExEquipEditor key={cur} name={cur} coach notify={notify}/>
+      <H t="🔁 POR DEFECTO AL AÑADIRLO"/>
+      <div style={{display:"flex",gap:6}}>
+        <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>Series<input className="inp" data-exed="sets" inputMode="numeric" value={sets} onChange={e=>setSets(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
+        <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>Reps / tiempo<input className="inp" data-exed="reps" value={reps} onChange={e=>setReps(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
+        <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>Descanso (s)<input className="inp" data-exed="rest" inputMode="numeric" value={rest} onChange={e=>setRest(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
+      </div>
+      <H t="📝 TÉCNICA Y CONSEJOS"/>
+      <textarea className="inp" data-exed="desc" rows={3} value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Cómo se hace, puntos clave, errores típicos… (lo ven tus clientes al ver la foto)" style={{padding:"8px 10px",fontSize:12.5,resize:"vertical"}}/>
+      <div style={{display:"flex",gap:8,marginTop:14}}>
+        <button type="button" data-exed="save" className="btn grn" disabled={busy} onClick={save} style={{flex:1,padding:11,justifyContent:"center",fontWeight:800}}>{busy?"Guardando…":"Guardar"}</button>
+        <button type="button" className="btn ghost" onClick={onClose} style={{padding:"11px 14px"}}>Cerrar</button>
+      </div>
+      <div style={{fontSize:10.5,color:"#94a3b8",marginTop:6}}>El material, las fotos y el nombre se guardan al momento; el resto al pulsar Guardar.</div>
+    </div></div>,document.body);
+}
+// Programa → 🏋️ Ejercicios: cada ejercicio (tuyos primero) con su ficha editable.
+function EquipManager({notify,loadAll}){
+  useExEquip(); const [editing,setEditing]=React.useState(null);
   const [q,setQ]=React.useState(""), [f,setF]=React.useState("own"), [eqF,setEqF]=React.useState(""), [open,setOpen]=React.useState(null), [n,setN]=React.useState(60);
   const norm=(t)=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const all=exerciseCatalog().filter(x=>x.custom||!/^(AMRAP|EMOM|Tabata|Circuito)/i.test(x.name));
@@ -7742,8 +7848,8 @@ function EquipManager({notify}){
   const chip=(on,txt,onClick,key)=><button key={key||txt} type="button" aria-pressed={on} onClick={onClick} style={{flexShrink:0,fontSize:12,fontWeight:700,padding:"6px 11px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#475569"}}>{txt}</button>;
   return(<div data-equipmgr="1">
     <div className="card" style={{padding:"12px 14px",marginBottom:12,background:"#f8fbff",border:"1px solid #bcd3ee"}}>
-      <div style={{fontSize:15,fontWeight:800,color:"#0f172a"}}>🧰 Material de cada ejercicio</div>
-      <div style={{fontSize:12,color:"#475569",marginTop:3,lineHeight:1.45}}>Pulsa ✏️ y marca todo lo que necesita (varios a la vez) o «Sin material». Se usa para la ocupación de la sala, «Solo mi material» y las rutinas automáticas.</div>
+      <div style={{fontSize:15,fontWeight:800,color:"#0f172a"}}>🏋️ Ejercicios</div>
+      <div style={{fontSize:12,color:"#475569",marginTop:3,lineHeight:1.45}}>Pulsa ✏️ en cualquiera (de la biblioteca o tuyo) para cambiar su nombre, foto, músculos, patrón, material, series por defecto y la técnica. Vale para todo el gimnasio.</div>
     </div>
     <input className="inp" placeholder="🔎 Buscar ejercicio…" value={q} onChange={e=>setQ(e.target.value)} style={{marginBottom:8}} aria-label="Buscar ejercicio por material"/>
     <div style={{display:"flex",gap:5,overflowX:"auto",paddingBottom:6,alignItems:"center"}}>
@@ -7765,17 +7871,19 @@ function EquipManager({notify}){
               <div style={{fontSize:13.5,fontWeight:700,color:"#0f172a"}}>{x.name}{x.custom&&<span style={{fontSize:9,fontWeight:800,color:"#7c3aed",marginLeft:6}}>PROPIO</span>}{mine&&<span style={{fontSize:9,fontWeight:800,color:"#0284c7",marginLeft:6}}>✏️ ELEGIDO</span>}</div>
               {!on&&<div style={{fontSize:11.5,color:"#475569",marginTop:2}}>{l.length===1&&l[0]==="pesocorporal"?"🚫 Sin material":l.map(k=>EQUIP_LABEL[k]||k).join(" + ")}</div>}
             </div>
-            {!on&&<button type="button" className="btn ghost" aria-label={`Editar material de ${x.name}`} style={{fontSize:12,padding:"6px 10px",flexShrink:0}} onClick={()=>setOpen(x.name)}>✏️</button>}
+            {!on&&<button type="button" className="btn ghost" data-editex={x.name} aria-label={`Editar ${x.name}`} style={{fontSize:12,padding:"6px 10px",flexShrink:0}} onClick={()=>setEditing(x.name)}>✏️</button>}
           </div>
           {on&&<div style={{marginTop:8}}><ExEquipEditor key={x.name} name={x.name} coach notify={notify} startOpen bare onDone={()=>setOpen(null)}/></div>}
         </div>); })}
       {list.length>n&&<button type="button" className="btn ghost" style={{padding:10,justifyContent:"center"}} onClick={()=>setN(n+60)}>Mostrar más ({list.length-n})</button>}
       {!list.length&&<div className="card" style={{textAlign:"center",padding:24,color:"#94a3b8",fontSize:13}}>No hay ejercicios con esos filtros.</div>}
     </div>
+    {editing&&<ExerciseEditor name={editing} notify={notify} loadAll={loadAll} onRenamed={setEditing} onClose={()=>setEditing(null)}/>}
   </div>);
 }
 function ExPhotoViewer({name,ex,coach,notify,onClose}){
-  const p=exPhotoOf(name);
+  useExEquip(); const p=exPhotoOf(name); const [editing,setEditing]=React.useState(false);
+  const tech=(exMetaOf(name)||{}).desc||(CUSTOM_EX[exKey(name)]||{}).desc||"";
   const [fr,setFr]=React.useState(null); // null = alterna
   React.useEffect(()=>{ const k=(e)=>{ if(e.key==="Escape"){ e.stopPropagation(); onClose(); } else if(e.key==="ArrowLeft") setFr(0); else if(e.key==="ArrowRight") setFr(1); }; window.addEventListener("keydown",k,true); return ()=>window.removeEventListener("keydown",k,true); },[]);
   const items=exProtocolItems(ex?{...ex,exercise_name:name}:null);
@@ -7797,9 +7905,9 @@ function ExPhotoViewer({name,ex,coach,notify,onClose}){
             <div style={{display:"grid",gridTemplateColumns:"1fr",gap:8}} className="exv-pics">
               <ExPhoto name={name} size="100%" whole height="62vh" anim frame={fr} radius={14} style={{border:"1px solid #e6ebf3",margin:"0 auto"}}/>
             </div>
-            <div style={{display:"flex",gap:4,background:"#f1f4fa",borderRadius:11,padding:3,marginTop:8}} role="group" aria-label="Posición">
+            {!p.url&&<div style={{display:"flex",gap:4,background:"#f1f4fa",borderRadius:11,padding:3,marginTop:8}} role="group" aria-label="Posición">
               {seg(0,"① Inicio")}{seg(null,"▶ Movimiento")}{seg(1,"② Final")}
-            </div>
+            </div>}
             {p.approx&&<div style={{fontSize:11,color:"#92400e",background:"#fffbeb",border:"1px solid #fde68a",borderRadius:9,padding:"6px 9px",marginTop:8}}>ℹ️ Foto de una variante muy parecida (mismo gesto; puede cambiar el material o la barra).</div>}
           </>:<div style={{background:"#f8fafc",border:"1px dashed #dbe2ec",borderRadius:12,padding:"18px 12px",textAlign:"center",fontSize:13,color:"#64748b"}}>📷 Este ejercicio aún no tiene foto en el banco.{coach?" Sube la tuya abajo.":""}</div>}
           {items.length>0&&<div style={{marginTop:12}}>
@@ -7812,8 +7920,11 @@ function ExPhotoViewer({name,ex,coach,notify,onClose}){
             <SetChips ex={ex} big/>
             {notes&&<div style={{marginTop:6,fontSize:14,color:"#334155",background:"#fffbeb",border:"1px solid #fde68a",borderRadius:11,padding:"8px 10px",lineHeight:1.45}}>📝 {notes}</div>}
           </div>}
+          {tech&&<div data-tech="1" style={{marginTop:12,fontSize:14,color:"#334155",background:"#f0f9ff",border:"1px solid #bae6fd",borderRadius:11,padding:"9px 11px",lineHeight:1.5,whiteSpace:"pre-wrap"}}><b>🎯 Técnica:</b> {tech}</div>}
+          {coach&&<button type="button" data-exv-edit="1" className="btn sky" onClick={()=>setEditing(true)} style={{width:"100%",marginTop:12,padding:10,justifyContent:"center",fontWeight:800}}>✏️ Editar este ejercicio (nombre, foto, músculos, material…)</button>}
           <ExEquipEditor name={name} coach={coach} notify={notify}/>
           <div style={{marginTop:14}}><ExerciseMedia name={name} coach={coach} notify={notify}/></div>
+          {editing&&<ExerciseEditor name={name} notify={notify} onClose={()=>setEditing(false)}/>}
           {p&&<div style={{fontSize:10,color:"#94a3b8",marginTop:8}}>Fotos: Free Exercise DB (dominio público).</div>}
         </div>
       </div>
@@ -12426,13 +12537,13 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
       </div>
 
       <div style={{display:"flex",gap:4,overflowX:"auto",marginBottom:12,paddingBottom:4}}>
-        {[["macrocycle","🗓 Macrociclo"],["assign","📅 Asignar"],["weights","⚖️ Pesos"],["progress_view","📈 Progresión"],["media","📷 Fotos"],["equip","🧰 Material"]].map(([id,label])=>(
+        {[["macrocycle","🗓 Macrociclo"],["assign","📅 Asignar"],["weights","⚖️ Pesos"],["progress_view","📈 Progresión"],["media","📷 Fotos"],["equip","🏋️ Ejercicios"]].map(([id,label])=>(
           <button key={id} className={"tab"+(tab===id?" on":"")} onClick={()=>setTab(id)} style={{flexShrink:0,fontSize:11}}>{label}</button>
         ))}
       </div>
 
       {tab==="media"&&<ExerciseMediaLibrary notify={notify}/>}
-      {tab==="equip"&&<EquipManager notify={notify}/>}
+      {tab==="equip"&&<EquipManager notify={notify} loadAll={loadAll}/>}
 
       {/* ── MACROCICLO TAB ── */}
       {tab==="macrocycle"&&(
@@ -13001,16 +13112,18 @@ const CAT_MUSCLES={"Isométricos / Readaptación":["Core"],"Sentadilla / Cuádri
 const MUSCLE_CAT={"Pecho":"Empuje horizontal (pecho)","Espalda":"Tracción horizontal (espalda)","Hombro":"Empuje vertical (hombro)","Bíceps":"Brazos","Tríceps":"Brazos","Antebrazo":"Gemelo / Antebrazo","Cuádriceps":"Sentadilla / Cuádriceps",
   "Isquios":"Bisagra / Posterior","Glúteo":"Bisagra / Posterior","Aductores":"Sentadilla / Cuádriceps","Gemelo":"Gemelo / Antebrazo","Core":"Core / Estabilidad","Lumbar":"Bisagra / Posterior","Cuerpo completo":"Olímpicos / Potencia","Cardio":"Cardio / Metcon","Movilidad":"Movilidad / Calentamiento"};
 const libCategoryOf = (name) => { const n=String(name||""); for(const [cat,list] of Object.entries(EXERCISE_LIBRARY)) if(list.some(x=>x[0]===n)) return cat; return ""; };
-const musclesOf = (name) => { const c=CUSTOM_EX[String(name||"").toLowerCase()]; if(c&&c.muscles&&c.muscles.length) return c.muscles; for(const [re,m] of MUSCLE_RULES) if(re.test(name||"")) return m; const cat=libCategoryOf(name); return CAT_MUSCLES[cat]||[]; };
+const musclesOf = (name) => { const mt=exMetaOf(name); if(mt&&mt.muscles&&mt.muscles.length) return mt.muscles; const c=CUSTOM_EX[String(name||"").toLowerCase()]; if(c&&c.muscles&&c.muscles.length) return c.muscles; name=exBase(name); for(const [re,m] of MUSCLE_RULES) if(re.test(name||"")) return m; const cat=libCategoryOf(name); return CAT_MUSCLES[cat]||[]; };
 // Patrón (para sugerir sustitutos): categoría de la biblioteca, o la del músculo principal.
-const patternOf = (name) => { const c=CUSTOM_EX[String(name||"").toLowerCase()]; if(c&&c.cat&&CAT_MUSCLES[c.cat]) return c.cat; const lc=libCategoryOf(name); if(lc&&lc!=="Rack / Multipower / Pines") return lc; const m=musclesOf(name)[0]; return MUSCLE_CAT[m]||lc||""; };
+const patternOf = (name) => { const mt=exMetaOf(name); if(mt&&mt.cat&&CAT_MUSCLES[mt.cat]) return mt.cat; const c=CUSTOM_EX[String(name||"").toLowerCase()]; if(c&&c.cat&&CAT_MUSCLES[c.cat]) return c.cat; const lc=libCategoryOf(exBase(name)); if(lc&&lc!=="Rack / Multipower / Pines") return lc; const m=musclesOf(name)[0]; return MUSCLE_CAT[m]||lc||""; };
 // Catálogo completo: biblioteca + movimientos de WOD + ejercicios propios. [nombre, series, reps, descanso]
 const exerciseCatalog = () => {
   const out=new Map();
   Object.values(EXERCISE_LIBRARY).flat().forEach(x=>{ if(!out.has(x[0])&&!/^(AMRAP|EMOM|Tabata|Circuito metab|WOD |Sprints)/i.test(x[0])) out.set(x[0],{name:x[0],sets:x[1],reps:x[2],rest:x[3],custom:false,main:!!x[4]}); });
   Object.values(MET_MOVES).flat().concat(MET_LIFT).forEach(n=>{ if(!out.has(n)) out.set(n,{name:n,sets:3,reps:"10-12",rest:60,custom:false,main:MET_LIFT.includes(n)}); });
   Object.values(CUSTOM_EX).forEach(c=>{ const prev=out.get(c.name); out.set(c.name,{name:c.name,sets:c.sets||(prev&&prev.sets)||3,reps:c.reps||(prev&&prev.reps)||"10-12",rest:c.rest||(prev&&prev.rest)||60,custom:true,id:c.id}); });
-  return [...out.values()];
+  // Renombrados (sale el nombre nuevo) y series / reps / descanso cambiados en su ficha.
+  return [...out.values()].map(x=>{ const nm=x.custom?x.name:exRenamed(x.name), mt=exMetaOf(nm)||{};
+    return {...x,name:nm,sets:mt.sets||x.sets,reps:mt.reps||x.reps,rest:mt.rest||x.rest,...(nm!==x.name?{base:x.name}:{})}; });
 };
 // Sustitutos de un ejercicio: mismo patrón y músculo principal, con material disponible primero.
 const LOADED_EQ=["barra","barraz","safetybar","multipower","rackpines","mancuernas","legpress","legmachine","machine","poleas","jalon","kettlebell","trineo"];
@@ -13558,10 +13671,19 @@ let CUSTOM_EX = {};
 let EX_EQUIP = {}; const EX_EQUIP_L = new Set();
 // Poleas que usa cada ejercicio a la vez, marcado a mano por el coach (nombre en minúsculas → 1 | 2).
 let EX_PULLEY = {};
+// Ficha editada de cada ejercicio (⚙️ app_settings.exMeta, nombre en minúsculas →
+// {name, base, muscles, cat, cx, sets, reps, rest, desc, photo}). «base» = nombre original de la
+// biblioteca cuando se ha renombrado: lo que la app deduce del nombre (material, foto, músculos…)
+// se sigue sacando del original.
+let EX_META = {};
+const exKey = (n) => String(n||"").toLowerCase().trim();
+const exMetaOf = (n) => EX_META[exKey(n)]||null;
+const exBase = (n) => { const m=EX_META[exKey(n)]; return m&&m.base?m.base:n; };
+const exRenamed = (n) => { const k=exKey(n); for(const [nk,m] of Object.entries(EX_META)) if(m&&m.base&&exKey(m.base)===k) return m.name||nk; return n; };
 const eqKeyList = (v) => (Array.isArray(v)?v:String(v||"").split(",")).map(x=>String(x).trim()).filter(k=>k&&(EQUIP_LABEL[k]||k==="otros"));
 const equipList = (name) => { const k=String(name||"").toLowerCase().trim(); if(Object.prototype.hasOwnProperty.call(EX_EQUIP,k)){ const l=eqKeyList(EX_EQUIP[k]); return l.length?l:["pesocorporal"]; }
   const c=CUSTOM_EX[k]; if(c&&c.equip){ const l=eqKeyList(c.equip); if(l.length) return l; } return null; };
-const equipAuto = (name) => { for(const [re,k] of EQUIP){ if(re.test(name)) return k; } return "otros"; };
+const equipAuto = (name) => { name=String(exBase(name)||""); for(const [re,k] of EQUIP){ if(re.test(name)) return k; } return "otros"; };
 const equipmentOf = (name) => { const l=equipList(name); return l?l[0]:equipAuto(name); };
 const equipmentLabel = (name) => equipTxt(name) || EQUIP_LABEL.otros;
 // Prioridad de material: barra/rack/multipower PRIMERO (es el cuello de botella),
@@ -13572,12 +13694,12 @@ const equipRank = (name) => { const i=EQUIP_ORDER.indexOf(equipmentOf(name)); re
 // Disponibilidad de material del gimnasio (null = todo). Filtra el generador.
 let GYM_EQUIP = null;
 const setGymEquip = (cfg) => { GYM_EQUIP = (cfg && cfg.equip && typeof cfg.equip==="object") ? cfg.equip : null; ROOM_SHARE = !(cfg && cfg.smithShare===false); SCHED = cfg || null;
-  const nx=(cfg && cfg.exEquip && typeof cfg.exEquip==="object") ? cfg.exEquip : {}, np=(cfg && cfg.exPulley && typeof cfg.exPulley==="object") ? cfg.exPulley : {};
+  const nx=(cfg && cfg.exEquip && typeof cfg.exEquip==="object") ? cfg.exEquip : {}, np=(cfg && cfg.exPulley && typeof cfg.exPulley==="object") ? cfg.exPulley : {}, nm=(cfg && cfg.exMeta && typeof cfg.exMeta==="object") ? cfg.exMeta : {};
   ROOM_LAYOUT=(cfg && cfg.roomLayout && typeof cfg.roomLayout==="object") ? cfg.roomLayout : null;
-  if(JSON.stringify(nx)!==JSON.stringify(EX_EQUIP)||JSON.stringify(np)!==JSON.stringify(EX_PULLEY)){ EX_EQUIP=nx; EX_PULLEY=np; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); } };
+  if(JSON.stringify(nx)!==JSON.stringify(EX_EQUIP)||JSON.stringify(np)!==JSON.stringify(EX_PULLEY)||JSON.stringify(nm)!==JSON.stringify(EX_META)){ EX_EQUIP=nx; EX_PULLEY=np; EX_META=nm; exPhotoCache={}; EX_EQUIP_L.forEach(f=>{ try{ f(); }catch(e){} }); } };
 // Banco que necesita (además de su material principal): reclinable para inclinados,
 // sentados con respaldo o apoyo de pecho; plano para press banca, hip thrust, press francés…
-const benchOf = (name) => { const n=String(name||"");
+const benchOf = (name) => { const n=String(exBase(name)||"");
   if(/m[áa]quina|polea(?!.*inclinad)|peck deck|predicador|banco romano|hiperextensi/i.test(n)) return null;
   if(/inclinad|declinad|reclinab|press militar sentado|apoyo pecho|face-down|y-t-w/i.test(n)) return "bancoinclinable";
   if(/press banca|press mancuernas (plano|neutro)|press desde pines|aperturas con mancuernas|hip thrust|press franc[ée]s|pullover con mancuerna|remo mancuerna unilateral \(banco\)|fondos de tr[íi]ceps \(banco\)|elevaci[óo]n de piernas en banco|talones en banco|curl concentrado|\(banco\)|en banco/i.test(n)) return "bancoplano";
@@ -13923,6 +14045,7 @@ function prescribeRows(routine,{client,blk,date,clientWeights,assignedSessions,a
 // Inserta ejercicios; si falta la columna del RIR (docs/rir-rm.sql) los guarda sin él.
 async function insertExRows(rows0, ctx){
   if(!rows0.length) return;
+  rows0=rows0.map(r=>{ const n=exRenamed(r.exercise_name); return n!==r.exercise_name?{...r,exercise_name:n}:r; });
   const a0=(ASG.list||[]).find(a=>a.id===rows0[0].session_id)||{};
   const rows=withBandMemory(rows0,(ctx&&ctx.client_id)||a0.client_id,(ctx&&ctx.date)||a0.date);
   let r=await sb.from("assigned_exercises").insert(rows);
@@ -14008,7 +14131,8 @@ const CX_LABEL = {1:"●○○",2:"●●○",3:"●●●"};
 const CX_NAME = {1:"sencillo",2:"medio",3:"técnico"};
 // Complejidad técnica de un ejercicio (1-3).
 const complexityOf = (name) => {
-  const n=String(name||""), c=CUSTOM_EX[n.toLowerCase()];
+  const mt=exMetaOf(name); if(mt&&mt.cx) return mt.cx;
+  const c=CUSTOM_EX[String(name||"").toLowerCase()], n=String(exBase(name)||"");
   if(c&&c.cx) return c.cx; // fijada por el entrenador al crear el ejercicio
   if(/medio muslo|imtp/i.test(n)) return 2;
   if(/isom[eé]tric|wall sit|colgado pasivo|dead hang/i.test(n)) return 1;
