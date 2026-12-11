@@ -9401,6 +9401,26 @@ function ExpiryStrip({client,exp,onOpen}){
     <span style={{fontSize:16,color:col}}>›</span>
   </button>;
 }
+// Aviso de la próxima clase: hasta cuándo se puede cambiar o anular (config.moveHours, 6 h por
+// defecto; lo comprueba también el servidor). Sale cuando ese límite cae en las próximas 24 h,
+// y en rojo cuando ya ha pasado (faltan menos de esas horas para la clase).
+function ClassLimitStrip({client,sessions,config}){
+  const H=(config&&config.moveHours!=null)?Number(config.moveHours):6, now=Date.now();
+  const nx=(sessions||[]).filter(s=>s.client_id===client.id&&!s.requested&&s.status!=="completed"&&s.date&&s.time)
+    .map(s=>({s,t:new Date(`${s.date}T${String(s.time).slice(0,5)}:00`).getTime()})).filter(x=>x.t>now).sort((a,b)=>a.t-b.t)[0];
+  if(!nx) return null;
+  const limit=nx.t-H*3600000, late=now>=limit; if(!late&&limit-now>24*3600000) return null;
+  const dayTxt=(d)=>d===TODAY?"hoy":d===addDays(TODAY,1)?"mañana":`el ${fmtDate(d)}`;
+  const ld=new Date(limit), lDay=isoLocal(ld), lHM=ld.toTimeString().slice(0,5);
+  const col=late?"#fca5a5":DK.gold;
+  return <div data-classlimit={late?"late":"soon"} role="status" style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,boxSizing:"border-box",
+    background:late?"linear-gradient(135deg,rgba(248,113,113,.18),rgba(242,68,29,.1))":"linear-gradient(135deg,rgba(251,191,36,.16),rgba(251,191,36,.06))",border:`1.5px solid ${late?"rgba(248,113,113,.6)":"rgba(251,191,36,.55)"}`,color:DK.tx}}>
+    <span style={{fontSize:22}}>⏰</span>
+    <span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:13.5,fontWeight:900,color:col}}>Tu clase de {dayTxt(nx.s.date)} a las {String(nx.s.time).slice(0,5)}</span>
+      <span style={{display:"block",fontSize:11,color:DK.mu,fontWeight:700}}>{late?`Faltan menos de ${H} h: ya no se puede cambiar ni anular. Si no puedes venir, escribe a tu trainer.`
+        :`Si necesitas cambiarla o anularla, hazlo antes de ${dayTxt(lDay)} a las ${lHM} (hasta ${H} h antes).`}</span></span>
+  </div>;
+}
 function RenewSheet({client,history,payments,exp,onClose}){
   const pays=payments;
   const b=bonoState(client,exp), tot=parseInt(client.total_sessions)||0, urgent=b.agotado||b.caducado, left=Math.max(0,parseInt(client.sessions_left)||0);
@@ -9945,6 +9965,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
         <RenewStrip client={client} exp={bonoExp} onOpen={()=>setShowRenew(true)}/>
         <ExpiryStrip client={client} exp={bonoExp} onOpen={()=>setShowRenew(true)}/>
+        <ClassLimitStrip client={client} sessions={allSessions} config={config}/>
         <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
         {!preview&&<PushSetup athlete compact dark notify={notify}/>}
         {client.sessions_left===1 && !bonoState(client).caducado && (
@@ -11141,7 +11162,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
               <button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
               <button type="button" data-cancel="1" disabled={saving} onClick={()=>cancelMine(m)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Anular</button>
             </div>
-            :<div data-move-late="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>Faltan menos de {MOVE_H} h: ya no se puede cambiar ni anular desde la app. Escribe a tu trainer.</div>)}
+            :<div data-move-late="1" style={{fontSize:12,fontWeight:800,color:"#fca5a5",marginTop:8,padding:"8px 10px",borderRadius:12,background:"rgba(248,113,113,.14)",border:"1.5px solid rgba(248,113,113,.55)",lineHeight:1.35}}>⏰ Faltan menos de {MOVE_H} h para tu clase: ya no se puede cambiar ni anular desde la app. Si no puedes venir, escribe a tu trainer.</div>)}
         </div>; })()}
       {/* Confirmar: botón tipo píldora */}
       <div style={{position:"relative",marginTop:(who||picked.length)?0:10,flexShrink:0,pointerEvents:"auto"}}>
