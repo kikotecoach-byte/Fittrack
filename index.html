@@ -9385,6 +9385,22 @@ function RenewStrip({client,exp,onOpen}){
     <span style={{fontSize:16,color:"#fca5a5"}}>›</span>
   </button>;
 }
+// Aviso al atleta los últimos días del bono (7 o menos) si aún le quedan sesiones:
+// la fecha exacta y que las que no use caducan con el bono. Al tocarlo ve su bono.
+const EXPIRY_WARN_DAYS = 7;
+function ExpiryStrip({client,exp,onOpen}){
+  if(!exp||exp.expired||exp.daysLeft>EXPIRY_WARN_DAYS||isFree(client)) return null;
+  const left=parseInt(client.sessions_left)||0; if(left<=0) return null;
+  const urgent=exp.daysLeft<=3, col=urgent?"#fca5a5":DK.gold;
+  const cuando=exp.daysLeft===0?"termina hoy":exp.daysLeft===1?`caduca mañana (${fmtDate(exp.until)})`:`caduca el ${fmtDate(exp.until)} · en ${exp.daysLeft} días`;
+  return <button type="button" data-expiry="1" onClick={onOpen} style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",
+    background:urgent?"linear-gradient(135deg,rgba(248,113,113,.18),rgba(242,68,29,.1))":"linear-gradient(135deg,rgba(251,191,36,.16),rgba(251,191,36,.06))",border:`1.5px solid ${urgent?"rgba(248,113,113,.6)":"rgba(251,191,36,.55)"}`,color:DK.tx}}>
+    <span style={{fontSize:22}}>⏳</span>
+    <span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:13.5,fontWeight:900,color:col}}>Tu bono {cuando}</span>
+      <span style={{display:"block",fontSize:11,color:DK.mu,fontWeight:700}}>{left===1?"Te queda 1 sesión: úsala antes o caduca con el bono":`Te quedan ${left} sesiones: úsalas antes o caducan con el bono`}</span></span>
+    <span style={{fontSize:16,color:col}}>›</span>
+  </button>;
+}
 function RenewSheet({client,history,payments,exp,onClose}){
   const pays=payments;
   const b=bonoState(client,exp), tot=parseInt(client.total_sessions)||0, urgent=b.agotado||b.caducado, left=Math.max(0,parseInt(client.sessions_left)||0);
@@ -9928,6 +9944,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
         {/* Inicio sin scroll: 1) tus reservas · 2) calendario para reservar · 3) tu bono, en una pantalla. */}
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
         <RenewStrip client={client} exp={bonoExp} onOpen={()=>setShowRenew(true)}/>
+        <ExpiryStrip client={client} exp={bonoExp} onOpen={()=>setShowRenew(true)}/>
         <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
         {!preview&&<PushSetup athlete compact dark notify={notify}/>}
         {client.sessions_left===1 && !bonoState(client).caducado && (
