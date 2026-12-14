@@ -9946,7 +9946,7 @@ function AthleteTutorial({client,config,hybrid,approve,onClose,onGo}){
     {ic:"👋",t:`¡Hola, ${first}!`,d:`Bienvenido/a a ${GYM_NAME}. En 1 minuto te enseñamos cómo funciona el gimnasio y tu app.`,pts:["Desliza o pulsa «Siguiente»","Puedes volver a verlo con el botón ? del Inicio"]},
     {ic:"🏋️",t:"Así son las clases",d:`Clases de 1 hora en grupos pequeños: como máximo ${cap} personas por hora.`,pts:["Cada persona hace su propio entreno, preparado por tu coach para ti","Tu coach te corrige y ajusta las cargas en la sala"]},
     {ic:"🎟️",t:"Tu bono",d:tot?`Tu bono tiene ${tot} sesiones. Cada clase que reservas se descuenta del bono.`:"Cada clase que reservas se descuenta de tu bono.",pts:["En Inicio ves cuántas te quedan, cuántas tienes reservadas y las libres",hybrid?"Modalidad híbrida: además reservas días «open» para entrenar por tu cuenta":"Cuando te quede poco, renuévalo con tu coach"],nav:"inicio"},
-    {ic:"＋",t:"Reservar una clase",d:"Pulsa el botón naranja ＋ de abajo, toca las horas que quieras de la semana y confirma.",pts:[approve?"Tu coach recibe la solicitud y te la aprueba: mientras, aparece como «pendiente» y tu plaza queda guardada":"La clase queda reservada al momento","Si una hora está llena, apúntate a la lista de espera y te avisamos si se libera"],nav:"reservar"},
+    {ic:"＋",t:"Reservar una clase",d:"Pulsa el botón naranja ＋ de abajo, toca las horas que quieras de la semana y confirma.",pts:[approve?"Tu coach recibe la solicitud y te la aprueba: mientras, aparece como «pendiente» y tu plaza queda guardada":"La clase queda reservada al momento","Si una hora está llena, apúntate a la lista de espera y te avisamos si se libera",`¿Te surge algo? Arrastra tu clase a otra hora o día (hasta ${(config&&config.moveHours!=null)?Number(config.moveHours):6} h antes)`],nav:"reservar"},
     {ic:"⚡",t:"Tu entreno del día",d:"En Entreno ves lo que te toca hoy: ejercicios, series, repeticiones, peso y descanso.",pts:["Marca cada serie al terminarla y salta el crono de descanso","RIR = repeticiones que te quedan «en reserva» al acabar la serie","En «Próximas» ves lo que harás en tus siguientes clases"],nav:"entreno"},
     {ic:"📈",t:"Tu progreso",d:"En Progreso ves cómo mejoras: fuerza, récords, kilos levantados y tu nivel por músculo.",pts:["También tus medidas y fotos de antes y después","Toca un ejercicio para ver toda su evolución"],nav:"progreso"},
     {ic:"🥗",t:"Dieta y comunidad",d:"Si tu coach te pone un plan, en Inicio marcas tus comidas y los vasos de agua.",pts:["En Comunidad compartes tus logros con el resto del equipo","¿Dudas? Pulsa «Tu coach» en el Inicio y le escribes por WhatsApp"],nav:"comunidad"},
@@ -11483,7 +11483,81 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const pickedOpen=(d)=>picked.find(k=>k.startsWith(d+"|OPEN"));
   const oLeft=hybrid?openLeft(client,opens):null;
 
+  // ── Cambiar tu clase de hora o de día ──
+  // ¿Se puede llevar tu clase m a (d,t)? null = sí; si no, el motivo. Son las condiciones de
+  // reserva de siempre (y el servidor las vuelve a comprobar al cambiarla).
+  const moveWhy=(m,d,t)=>{ const o=mine(d,t);
+    if(o) return o.id===m.id?"same":"Ya tienes clase a esa hora";
+    if(myOpenAt(d,t)) return "A esa hora tienes tu open";
+    if(isPast(d,t)) return "Esa hora ya ha pasado";
+    if(slotClosed(d,t)) return "Esa hora está cerrada";
+    if(freeAt(d,t)<=0) return "Esa clase está completa";
+    return null; };
+  const doMove=async(m,d,t,showWho=true)=>{
+    setSaving(true); const r=await sb.rpc("move_my_booking",{p_id:m.id,p_date:d,p_time:t}); setSaving(false);
+    if(r.error){ const msg=String(r.error.message||"");
+      notify(/move_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo cambiar la clase","err"); return false; }
+    setMoving(null); setDrop(null); setPicked(p=>p.filter(x=>x!==d+"|"+t)); setWho(showWho?{d,t}:null); await loadAll();
+    notify(needsApproval(config)?`Clase cambiada al ${fmtDate(d)} a las ${t} · pendiente de que tu trainer la confirme`:`Clase cambiada al ${fmtDate(d)} a las ${t} ✓`); return true; };
+  // Arrastrar: se coge tu clase con el dedo (o el ratón) y se suelta en la nueva hora; para otra
+  // semana, se lleva a ‹ ›. Solo las clases que aún se pueden cambiar (MOVE_H h antes). Al soltar
+  // se confirma, como al tocar «Cambiar a otra hora».
+  const [drag,setDrag]=React.useState(null); // clase que se arrastra
+  const [over,setOver]=React.useState(null); // celda bajo el dedo: "fecha|hora" o "wk:±1" (cambiar de semana)
+  const [drop,setDrop]=React.useState(null); // {m,d,t}: soltada, falta confirmar
+  const gridRef=React.useRef(null), ghostRef=React.useRef(null), dragRef=React.useRef(null), noClick=React.useRef(0), live=React.useRef({});
+  live.current={moveWhy,notify};
+  React.useEffect(()=>()=>{ const st=dragRef.current; if(st&&st.stop) st.stop(); },[]);
+  const dragStart=(e,m)=>{
+    if(saving||dragRef.current||(e.pointerType==="mouse"&&e.button!==0)) return;
+    // Sin «captura» del dedo: así se sabe qué hay debajo aunque cambie la semana.
+    try{ const el=e.currentTarget; if(el.hasPointerCapture&&el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); }catch(_){}
+    const st={m,id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,on:false,key:null,nav:0,navT:null,raf:0};
+    const navTop=()=>{ const n=document.querySelector(".portal-nav"); return n?n.getBoundingClientRect().top:window.innerHeight; };
+    const inR=(r,pad)=>st.x>=r.left-pad&&st.x<=r.right+pad&&st.y>=r.top-pad&&st.y<=r.bottom+pad;
+    const hit=()=>{ const g=gridRef.current, P=g&&g.closest(".book-panel"); let k=null;
+      if(P) for(const n of P.querySelectorAll("[data-wknav]")){ if(!n.disabled&&inR(n.getBoundingClientRect(),8)){ k="wk:"+n.getAttribute("data-wknav"); break; } }
+      if(!k&&g){ const gr=g.getBoundingClientRect();
+        if(st.y>=Math.max(gr.top,0)&&st.y<=Math.min(gr.bottom,navTop())) for(const c of g.querySelectorAll("[data-cell]")){ if(inR(c.getBoundingClientRect(),3)){ k=c.getAttribute("data-cell"); break; } } }
+      if(k!==st.key){ st.key=k; setOver(k); }
+      const dir=k&&k.startsWith("wk:")?Number(k.slice(3)):0;
+      if(dir!==st.nav){ st.nav=dir; clearTimeout(st.navT);
+        if(dir){ const flip=()=>{ setWk(w=>{ const nw=addDays(w,7*dir); return nw<mondayOfDate(TODAY)?w:nw; }); st.navT=setTimeout(flip,900); }; st.navT=setTimeout(flip,550); } } };
+    const place=()=>{ const g=ghostRef.current; if(g) g.style.transform=`translate3d(${st.x}px,${st.y}px,0)`; };
+    // Si el dedo llega al borde de arriba o de abajo, la rejilla (o la página) se desplaza sola.
+    const tick=()=>{ if(!st.on) return; place();
+      const g=gridRef.current; let dy=0;
+      if(g){ const gr=g.getBoundingClientRect(), top=Math.max(gr.top,0), bot=Math.min(gr.bottom,navTop()), Z=46;
+        if(st.y<top+Z) dy=-Math.min(22,Math.ceil((top+Z-st.y)/4)); else if(st.y>bot-Z) dy=Math.min(22,Math.ceil((st.y-bot+Z)/4)); }
+      if(dy){ const s0=g.scrollTop; g.scrollTop=s0+dy;
+        if(g.scrollTop===s0){ const y0=window.scrollY; window.scrollBy(0,dy); if(window.scrollY!==y0) hit(); } else hit(); }
+      st.raf=requestAnimationFrame(tick); };
+    const stop=()=>{ window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",end); window.removeEventListener("pointercancel",end); window.removeEventListener("keydown",esc);
+      cancelAnimationFrame(st.raf); clearTimeout(st.navT); st.on=false; if(dragRef.current===st) dragRef.current=null; };
+    const move=(ev)=>{ if(ev.pointerId!==st.id) return; st.x=ev.clientX; st.y=ev.clientY;
+      if(!st.on){ if(Math.hypot(st.x-st.x0,st.y-st.y0)<8) return; st.on=true; setDrag(m); setWho(null); setMoving(null); setDrop(null); st.raf=requestAnimationFrame(tick);
+        try{ navigator.vibrate&&navigator.vibrate(12); }catch(_){} }
+      if(ev.cancelable) ev.preventDefault(); place(); hit(); };
+    const end=(ev)=>{ if(ev.pointerId!==st.id) return; const was=st.on;
+      if(was&&ev.type==="pointerup"){ st.x=ev.clientX; st.y=ev.clientY; hit(); }
+      const k=ev.type==="pointerup"?st.key:null; stop(); if(!was) return;
+      noClick.current=Date.now(); setDrag(null); setOver(null);
+      if(!k||k.startsWith("wk:")) return; const [d,t]=k.split("|"), why=live.current.moveWhy(m,d,t);
+      if(why==="same") return; if(why) return live.current.notify(why,"err");
+      setDrop({m,d,t}); };
+    const esc=(ev)=>{ if(ev.key==="Escape"&&st.on){ stop(); noClick.current=Date.now(); setDrag(null); setOver(null); } };
+    st.stop=stop; dragRef.current=st;
+    window.addEventListener("pointermove",move,{passive:false}); window.addEventListener("pointerup",end); window.addEventListener("pointercancel",end); window.addEventListener("keydown",esc);
+  };
+  const confirmDrop=async()=>{ const x=drop; if(!x||saving) return;
+    if(!canMove(x.m)){ setDrop(null); return notify(`Faltan menos de ${MOVE_H} h: ya no se puede cambiar desde la app. Escribe a tu trainer.`,"err"); }
+    const why=moveWhy(x.m,x.d,x.t); if(why==="same") return setDrop(null); if(why){ setDrop(null); return notify(why,"err"); }
+    if(!(await doMove(x.m,x.d,x.t,false))) setDrop(null); }; // sin abrir «quién va»: la rejilla queda a la vista
+  const dayLbl=(d)=>capFirst(new Date(d+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric"}));
+
   const tapClass=async(d,t)=>{
+    if(Date.now()-noClick.current<600) return; // acaba de soltar una clase arrastrada
+    if(drop) setDrop(null);
     const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t);
     if(moving){ // elegir la nueva clase
       if(m) return m.id===moving.id?setMoving(null):notify("Ya tienes esa clase","err");
@@ -11491,11 +11565,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
       if(slotClosed(d,t)||isPast(d,t)) return;
       if(freeAt(d,t)<=0) return notify(`La clase de las ${t} está completa`,"err");
       if(!window.confirm(`¿Cambiar tu clase del ${fmtDate(moving.date)} a las ${moving.time} por la del ${fmtDate(d)} a las ${t}?`)) return;
-      setSaving(true); const r=await sb.rpc("move_my_booking",{p_id:moving.id,p_date:d,p_time:t}); setSaving(false);
-      if(r.error){ const msg=String(r.error.message||"");
-        return notify(/move_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo cambiar la clase","err"); }
-      setMoving(null); setWho({d,t}); await loadAll();
-      return notify(needsApproval(config)?`Clase cambiada al ${fmtDate(d)} a las ${t} · pendiente de que tu trainer la confirme`:`Clase cambiada al ${fmtDate(d)} a las ${t} ✓`); }
+      return doMove(moving,d,t); }
     setWho({d,t});
     if(m||mo) return; // tu clase o tu open: solo se ve quién va (y se cambia desde ahí)
     if(picked.includes(k)) return setPicked(p=>p.filter(x=>x!==k));
@@ -11555,6 +11625,8 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const weekOpens=days.some(d=>rows.some(t=>openTakenAt(d,t,opensAll)>0)); // hay open en el calendario de esta semana
   const cellBase={borderRadius:12,display:"flex",flexDirection:"column",alignItems:"stretch",justifyContent:"center",gap:1,fontFamily:"inherit",fontWeight:800,minWidth:0,padding:"4px 3px",overflow:"hidden",transition:"background .15s, transform .1s, box-shadow .2s"};
   const fire="linear-gradient(135deg,#ff7a45,#f2441d)";
+  const dockUp=!!(who||picked.length||moving||drop);
+  const navDrag=(ok)=>drag&&ok?{border:"1.5px solid #ff7a45",background:over===`wk:${ok}`?"rgba(242,68,29,.45)":"rgba(242,68,29,.2)",boxShadow:"0 0 14px rgba(242,68,29,.5)"}:{};
   return(
     <div className={"ember-panel book-panel"+(embedded?" book-emb":"")} style={{position:"relative",overflow:"hidden",margin:embedded?0:"-4px -6px 0",borderRadius:26,background:"radial-gradient(120% 60% at 50% -5%,rgba(242,68,29,.38),rgba(10,10,12,0) 60%),#0b0b0e",color:"#fff",
       display:"flex",flexDirection:"column",minHeight:460,padding:"12px 12px 12px",boxShadow:"0 20px 40px rgba(15,23,42,.25)"}}>
@@ -11571,11 +11643,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
       </div>}
       {/* Semana */}
       <div style={{position:"relative",display:"flex",alignItems:"center",gap:8,margin:embedded?"0 0 5px":"8px 0 6px",flexShrink:0}}>
-        <button type="button" aria-label="Semana anterior" disabled={wk<=cur} onClick={()=>setWk(addDays(wk,-7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:wk<=cur?"rgba(255,255,255,.25)":"#fff",fontSize:18,cursor:wk<=cur?"default":"pointer",fontFamily:"inherit"}}>‹</button>
+        <button type="button" aria-label="Semana anterior" data-wknav="-1" disabled={wk<=cur} onClick={()=>setWk(addDays(wk,-7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:wk<=cur?"rgba(255,255,255,.25)":"#fff",fontSize:18,cursor:wk<=cur?"default":"pointer",fontFamily:"inherit",...navDrag(wk>cur?-1:0)}}>‹</button>
         <div style={{flex:1,textAlign:"center",fontSize:15,fontWeight:800}}>{lbl}</div>
-        <button type="button" aria-label="Semana siguiente" onClick={()=>setWk(addDays(wk,7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:"#fff",fontSize:18,cursor:"pointer",fontFamily:"inherit"}}>›</button>
+        <button type="button" aria-label="Semana siguiente" data-wknav="1" onClick={()=>setWk(addDays(wk,7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:"#fff",fontSize:18,cursor:"pointer",fontFamily:"inherit",...navDrag(1)}}>›</button>
       </div>
-      <div className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(30px,40px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
+      <div ref={gridRef} className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",userSelect:"none",WebkitUserSelect:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(30px,40px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
         <div/>
         {/* Cabecera de días con «pista» de los días con clase (como una racha) */}
         {days.map((d,i)=>{ const x=new Date(d+"T12:00:00"), t=d===TODAY, on=hasMine(d), prev=i>0&&hasMine(days[i-1]), next=i<days.length-1&&hasMine(days[i+1]); return(
@@ -11591,16 +11663,21 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           <div className="mono bk-time" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:800,color:"rgba(255,255,255,.55)"}}>{t}</div>
           {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t);
             const st=m?"mine":mo?"mopen":sel?"sel":closed||past?"off":free<=0?"full":"free";
-            const mvSrc=moving&&m&&m.id===moving.id, mvTarget=moving&&st==="free";
+            // Moviendo tu clase (al tocar «Cambiar a otra hora», arrastrándola o al confirmar dónde la sueltas).
+            const dg=drag||(drop&&drop.m), why=dg?moveWhy(dg,d,t):null, canDrag=st==="mine"&&!saving&&canMove(m);
+            const mvSrc=(moving&&m&&m.id===moving.id)||why==="same", mvTarget=(moving&&st==="free")||(!!drag&&!why);
             const sty0={mine:{background:m&&m.status==="completed"?"linear-gradient(135deg,#22c55e,#15803d)":fire,color:"#fff",border:"none",boxShadow:"0 0 16px rgba(242,68,29,.45)"},
               mopen:{background:mo&&mo.status==="done"?"linear-gradient(135deg,#22c55e,#15803d)":"linear-gradient(135deg,#fbbf24,#f59e0b)",color:"#1c1917",border:"none",boxShadow:"0 0 14px rgba(251,191,36,.4)"},
               sel:{background:"#fff",color:"#f2441d",border:"none",transform:"scale(.95)",boxShadow:"0 0 0 3px rgba(255,122,69,.55)"},
               off:{background:"transparent",color:"transparent",border:"1px dashed rgba(255,255,255,.06)"},
               full:{background:"rgba(255,255,255,.04)",color:"rgba(255,255,255,.35)",border:"1px solid rgba(255,255,255,.06)"},
               free:{background:"rgba(255,255,255,.07)",color:"#fff",border:"1px solid rgba(255,255,255,.1)"}}[st];
-            const sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:moving&&st!=="off"?{...sty0,opacity:.45}:sty0;
-            return <button key={k} type="button" data-mvtarget={mvTarget?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
-              style={{...cellBase,...sty,cursor:st==="off"?"default":"pointer"}}>
+            let sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:(moving||drag)&&st!=="off"?{...sty0,opacity:.45}:sty0;
+            if(drag&&over===k&&why!=="same") sty=why?{...sty,opacity:1,boxShadow:"0 0 0 2px #f87171"}:{...sty,background:"rgba(242,68,29,.42)",border:"2px solid #fff",transform:"scale(1.05)",boxShadow:"0 0 18px rgba(242,68,29,.65)"};
+            const dropTo=!drag&&drop&&drop.d===d&&drop.t===t; if(dropTo) sty={...sty,background:"rgba(242,68,29,.32)",border:"2px dashed #fff",opacity:1};
+            return <button key={k} type="button" data-cell={k} data-mvtarget={mvTarget?"1":undefined} data-drag={canDrag?"1":undefined} data-dropto={dropTo?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)}
+              onPointerDown={canDrag?(e)=>dragStart(e,m):undefined} onContextMenu={canDrag?(e)=>e.preventDefault():undefined} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
+              style={{...cellBase,...sty,cursor:st==="off"?"default":canDrag?(drag?"grabbing":"grab"):"pointer",...(canDrag?{touchAction:"none",WebkitTouchCallout:"none"}:{}),...(drag&&st==="off"?{pointerEvents:"none"}:{})}}>
               {st!=="off"&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760}/>}
             </button>; })}
         </React.Fragment>))}
@@ -11620,14 +11697,27 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             </button>; })}
         </>}
       </div>
-      <div className="book-dock" style={{position:(who||picked.length||moving)?"fixed":"relative",left:0,right:0,bottom:(who||picked.length||moving)?"calc(86px + env(safe-area-inset-bottom))":"auto",zIndex:90,padding:(who||picked.length||moving)?"0 14px":0,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column",gap:8,pointerEvents:"none"}}>
+      <div className="book-dock" style={{position:dockUp?"fixed":"relative",left:0,right:0,bottom:dockUp?"calc(86px + env(safe-area-inset-bottom))":"auto",zIndex:90,padding:dockUp?"0 14px":0,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column",gap:8,pointerEvents:"none"}}>
       {moving&&<div data-moving="1" role="status" style={{position:"relative",pointerEvents:"auto",display:"flex",alignItems:"center",gap:8,background:"rgba(22,22,28,.96)",border:"1px solid rgba(255,122,69,.6)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",borderRadius:16,padding:"10px 11px"}}>
         <span style={{fontSize:18}}>🕐</span>
         <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff",lineHeight:1.35}}>Cambiando tu clase del {fmtDate(moving.date)} a las {moving.time}
           <div style={{fontWeight:600,color:"rgba(255,255,255,.6)",fontSize:11.5}}>Toca la nueva clase (puedes pasar de semana)</div></div>
         <button type="button" onClick={()=>setMoving(null)} disabled={saving} style={{borderRadius:20,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fff",fontSize:12,fontWeight:800,padding:"6px 11px",cursor:"pointer",fontFamily:"inherit"}}>Cancelar</button>
       </div>}
-      {who&&!moving&&(()=>{ const ppl=seatsAt(who.d,who.t), m=mine(who.d,who.t), mo=myOpenAt(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
+      {drop&&!drag&&!moving&&<div data-dropconfirm="1" role="dialog" aria-label="Cambiar tu clase" style={{position:"relative",pointerEvents:"auto",background:"rgba(22,22,28,.97)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",border:"1px solid rgba(255,122,69,.6)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",borderRadius:16,padding:"10px 11px"}}>
+        <div style={{fontSize:12.5,fontWeight:800,color:"#fff"}}>🕐 ¿Cambiar tu clase?</div>
+        <div data-dropwhat="1" style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:"2px 8px",marginTop:5,fontSize:14,fontWeight:800}}>
+          <span style={{color:"rgba(255,255,255,.5)",textDecoration:"line-through"}}>{dayLbl(drop.m.date)} · {drop.m.time}</span>
+          <span style={{color:"#ff7a45"}}>→</span>
+          <span style={{color:"#fff"}}>{dayLbl(drop.d)} · {drop.t}</span>
+        </div>
+        {needsApproval(config)&&<div style={{fontSize:11,color:"#fdba74",marginTop:4}}>Quedará pendiente hasta que tu trainer la confirme.</div>}
+        <div style={{display:"flex",gap:6,marginTop:9}}>
+          <button type="button" data-dropno="1" disabled={saving} onClick={()=>setDrop(null)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fff",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>Cancelar</button>
+          <button type="button" data-dropok="1" disabled={saving} onClick={confirmDrop} style={{flex:1.6,padding:"9px 10px",borderRadius:12,border:"none",background:fire,color:"#fff",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit",boxShadow:"0 0 16px rgba(242,68,29,.45)"}}>{saving?"Cambiando…":"✓ Cambiar"}</button>
+        </div>
+      </div>}
+      {who&&!moving&&!drop&&!drag&&(()=>{ const ppl=seatsAt(who.d,who.t), m=mine(who.d,who.t), mo=myOpenAt(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
         return <div data-who="1" role="status" style={{position:"relative",pointerEvents:"auto",background:"rgba(22,22,28,.96)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",border:"1px solid rgba(255,255,255,.14)",borderRadius:16,padding:"9px 11px"}}>
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff"}}>👥 {capFirst(x.toLocaleDateString("es-ES",{weekday:"short",day:"numeric"}))} · {who.t}
@@ -11647,10 +11737,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             <button type="button" data-openrm="1" disabled={saving} onClick={()=>{ const d=who.d; setWho(null); removeOpen(d); }} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Quitar</button>
           </div>}
           {m&&m.status!=="completed"&&(canMove(m)
-            ?<div style={{display:"flex",gap:6,marginTop:8}}>
+            ?<><div style={{display:"flex",gap:6,marginTop:8}}>
               <button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
               <button type="button" data-cancel="1" disabled={saving} onClick={()=>cancelMine(m)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Anular</button>
             </div>
+            <div data-draghint="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>💡 También puedes arrastrar tu clase directamente a otra hora o día.</div></>
             :<div data-move-late="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>Faltan menos de {MOVE_H} h: ya no se puede cambiar ni anular desde la app. Escribe a tu trainer.</div>)}
         </div>; })()}
       {/* Confirmar: botón tipo píldora */}
@@ -11661,12 +11752,21 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             <button type="button" disabled={saving} onClick={submit} style={{flex:1,height:50,borderRadius:26,border:"1.5px solid rgba(255,255,255,.85)",background:"#000",color:"#fff",fontSize:16,fontWeight:800,cursor:"pointer",fontFamily:"inherit",boxShadow:"0 0 24px rgba(242,68,29,.35)"}}>
               {saving?"Reservando…":`Reservar ${[pc.length?`${pc.length} clase${pc.length>1?"s":""}`:"",po.length?`${po.length} open`:""].filter(Boolean).join(" + ")}  ›`}</button>
           </div>
-          :embedded?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
+          :embedded||drop?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
             <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{(hybrid||weekOpens)&&<span style={{color:"#fcd34d"}}>🔓 open</span>}
-            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Toca tu clase para cambiarla o anularla · o cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
+            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Arrastra tu clase a otra hora o día para cambiarla · tócala para anularla · o toca cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
           </div>}
       </div>
       </div>
+      {drag&&ReactDOM.createPortal((()=>{ const wkd=over&&over.startsWith("wk:")?Number(over.slice(3)):0, [od,ot]=over&&!wkd?over.split("|"):[null,null];
+        const why=od?moveWhy(drag,od,ot):null, ok=!!od&&!why, bad=!!why&&why!=="same", st=dragRef.current||{};
+        return <div ref={ghostRef} data-ghost="1" aria-hidden="true" style={{position:"fixed",left:0,top:0,zIndex:1300,pointerEvents:"none",transform:`translate3d(${st.x||0}px,${st.y||0}px,0)`}}>
+          <div style={{transform:"translate(-50%,calc(-100% - 22px))",display:"flex",flexDirection:"column",alignItems:"center",gap:4,fontFamily:"inherit"}}>
+            <span style={{padding:"7px 12px",borderRadius:14,background:fire,color:"#fff",fontSize:13,fontWeight:900,whiteSpace:"nowrap",boxShadow:"0 10px 24px rgba(0,0,0,.45), 0 0 18px rgba(242,68,29,.6)"}}>🕐 {dayLbl(drag.date)} · {drag.time}</span>
+            <span data-ghostmsg={ok?"ok":bad?"no":"-"} style={{padding:"4px 9px",borderRadius:10,background:"rgba(22,22,28,.95)",border:`1px solid ${ok?"rgba(134,239,172,.55)":bad?"rgba(248,113,113,.6)":"rgba(255,255,255,.2)"}`,color:ok?"#86efac":bad?"#fca5a5":"rgba(255,255,255,.78)",fontSize:11.5,fontWeight:800,whiteSpace:"nowrap"}}>
+              {wkd?(wkd>0?"Semana siguiente ›":"‹ Semana anterior"):ok?`→ ${dayLbl(od)} · ${ot}`:bad?`✕ ${why}`:"Suelta en la nueva hora · ‹ › otra semana"}</span>
+          </div>
+        </div>; })(),document.body)}
       {openPick&&<OpenHourSheet d={openPick} hours={openHours(config,openPick)} cur={(myOpen(openPick)||{}).time||((pickedOpen(openPick)||"").split("|")[2])||null} hasMine={!!myOpen(openPick)}
         classAt={(t)=>classN(openPick,t)} openAt={(t)=>openTakenAt(openPick,t,opensAll,client.id)} cap={oCap} roomCap={(t)=>isOpenHour(openPick,t)?capOf(t):null}
         off={(t)=>isPast(openPick,t)||blocked.some(b=>b.date===openPick&&(b.time===t||b.time==="ALL"))||openFull(openPick,t)||hourFull(openPick,t)}
