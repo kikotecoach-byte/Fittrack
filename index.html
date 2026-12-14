@@ -3525,7 +3525,7 @@ function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSa
   const setBody=(m)=>setF(x=>({...x,tests:{...x.tests,body_map:m}}));
   const nBody=bodyEntries(bodyMapOf(f)).length, nPrev=prevMap?bodyEntries(bodyMapOf(prevMap)).length:0;
   const sx=gv("sex")==="mujer"?"f":gv("sex")==="hombre"?"m":(sexHint||"m");
-  const build=()=>{ const tests={...(f.tests||{})}; if(!bodyEntries(bodyMapOf({tests})).length) delete tests.body_map;
+  const build=()=>{ const tests={...(f.tests||{})}, bm=bodyClean(bodyMapOf({tests})); if(Object.keys(bm).length) tests.body_map=bm; else delete tests.body_map;
     return {...f, tests, age:f.age?parseInt(f.age):null, weight:f.weight?parseFloat(f.weight):null,
       profile:Object.fromEntries(Object.entries(f.profile||{}).filter(([,v])=>v!=null&&String(v).trim()!==""))}; };
   const yaCliente=f.status==="cliente";
@@ -3583,7 +3583,7 @@ function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSa
             {nBody>0&&<span style={{fontSize:11,fontWeight:800,color:"#64748b",whiteSpace:"nowrap"}}>{nBody} zona{nBody!==1?"s":""}</span>}
           </div>
           {nPrev>0&&nBody===0&&<button type="button" data-bodycopy className="btn ghost" style={{width:"100%",padding:9,marginBottom:8,fontSize:12,fontWeight:700,color:"#7c3aed",border:"1px dashed #e0d2f5",justifyContent:"center"}}
-            onClick={()=>setBody({...bodyMapOf(prevMap)})}>↺ Copiar el de su valoración {prevMap.date?`del ${fmtDate(prevMap.date)}`:"anterior"} ({nPrev} zona{nPrev!==1?"s":""})</button>}
+            onClick={()=>setBody(JSON.parse(JSON.stringify(bodyMapOf(prevMap))))}>↺ Copiar el de su valoración {prevMap.date?`del ${fmtDate(prevMap.date)}`:"anterior"} ({nPrev} zona{nPrev!==1?"s":""})</button>}
           <JointMap map={bodyMapOf(f)} onChange={setBody} sex={sx}/>
         </div>
         <div style={{fontSize:11,fontWeight:700,color:"#0284c7",margin:"14px 0 8px"}}>PARTE PRÁCTICA · PESAJE Y TESTS</div>
@@ -8893,7 +8893,7 @@ function ProfileSummary({client,compact,body,onBody}){
     {bents.length>0&&<div data-bodysum={bents.length} role={onBody?"button":undefined} tabIndex={onBody?0:undefined} onClick={onBody||undefined}
       onKeyDown={onBody?(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onBody(); } }:undefined}
       title={onBody?"Ver el mapa corporal de su valoración":undefined} style={{marginTop:3,color:"#9a3412",cursor:onBody?"pointer":"default"}}>
-      <b>🦴 Mapa corporal:</b> {bents.map((e,i)=><React.Fragment key={e.id}>{i?", ":""}<span style={{whiteSpace:"nowrap"}}><span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:bodyType(e.t)[2],marginRight:4,verticalAlign:"middle"}}/>{e.short}</span></React.Fragment>)}
+      <b>🦴 Mapa corporal:</b> {bodyByHeat(bents).map((e,i)=><React.Fragment key={e.id}>{i?", ":""}<span style={{whiteSpace:"nowrap"}}><span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:heatColor(e.heat),marginRight:4,verticalAlign:"middle"}}/>{e.short} <b>{heatTxt(e.heat)}</b></span></React.Fragment>)}
       {onBody&&<>{" "}<span style={{color:"#0284c7",fontWeight:700,whiteSpace:"nowrap"}}>· ver ›</span></>}
     </div>}
     {p.goal_detail&&<div style={{marginTop:3}}><b>🎯 Objetivo:</b> {p.goal_detail}</div>}
@@ -10827,9 +10827,11 @@ function BodyViewer({lv,sel,onPick,sex,height}){
 }
 
 // ── MAPA DE ARTICULACIONES (valoración) ─────────────────────────────────────
-// En la valoración se marcan sobre el mismo muñeco (de frente y de espaldas) las
-// articulaciones con molestias o patologías: tipo + nota de cada una. Se guarda en
-// la propia valoración: leads.tests.body_map = {articulación:{t:tipo, n:nota}}.
+// En la valoración se marcan sobre el mismo muñeco (de frente y de espaldas) las molestias
+// y patologías de cada articulación. En una misma puede haber varias, cada una con su tipo,
+// su intensidad (0–10) y una nota. El muñeco es un mapa de calor: cada articulación brilla
+// según su intensidad y, si tiene varias, más (se combinan sin pasar de 10).
+// Se guarda en la propia valoración: leads.tests.body_map = {articulación:[{t,i,n}, …]}.
 // [id, nombre, corto]
 const BODY_JOINTS = [
   ["cervical","Cervical","Cervical"],["dorsal","Dorsal","Dorsal"],["lumbar","Lumbar","Lumbar"],["sacro","Sacroilíaca","Sacroilíaca"],
@@ -10842,13 +10844,13 @@ const BODY_JOINTS = [
   ["tobillo_d","Tobillo derecho","Tobillo dcho."],["tobillo_i","Tobillo izquierdo","Tobillo izq."],
   ["pie_d","Pie derecho","Pie dcho."],["pie_i","Pie izquierdo","Pie izq."],
 ];
-// [clave, nombre, color, color del número]
+// [clave, nombre, color, intensidad al elegirlo, nombre corto]
 const BODY_TYPES = [
-  ["molestia","Molestia","#facc15","#1c1917"],
-  ["dolor","Dolor","#fb923c","#1c1917"],
-  ["lesion","Lesión / patología","#f43f5e","#ffffff"],
-  ["operado","Operado","#a78bfa","#1c1917"],
-  ["antigua","Antigua · ya no molesta","#94a3b8","#1c1917"],
+  ["molestia","Molestia","#facc15",3,"Molestia"],
+  ["dolor","Dolor","#fb923c",6,"Dolor"],
+  ["lesion","Lesión / patología","#f43f5e",8,"Lesión / patología"],
+  ["operado","Operado","#a78bfa",3,"Operado"],
+  ["antigua","Antigua · ya no molesta","#94a3b8",0,"Antigua"],
 ];
 // Lo más habitual en cada zona, para apuntarlo con un toque.
 const BODY_HINTS = {
@@ -10867,9 +10869,27 @@ const BODY_HINTS = {
 };
 const bodyType = (t) => BODY_TYPES.find(x=>x[0]===t)||BODY_TYPES[0];
 const bodyMapOf = (l) => { const m=l&&l.tests&&typeof l.tests==="object"?l.tests.body_map:null; return m&&typeof m==="object"&&!Array.isArray(m)?m:{}; };
-// Articulaciones marcadas, en orden de la cabeza a los pies: {id,name,short,t,n}.
-const bodyEntries = (m) => BODY_JOINTS.filter(([id])=>{ const e=m&&m[id]; return !!e&&typeof e==="object"&&!!(e.t||String(e.n||"").trim()); })
-  .map(([id,name,short])=>({id,name,short,t:bodyType(m[id].t)[0],n:String(m[id].n||"").trim()}));
+// Lo guardado en una articulación, tal cual: lista de {t,i,n} (un objeto suelto cuenta como una).
+const bodyRaw = (v) => Array.isArray(v)?v.filter(x=>x&&typeof x==="object"):(v&&typeof v==="object"?[v]:[]);
+const bodyHasI = (x) => !!x&&x.i!=null&&x.i!==""&&Number.isFinite(Number(x.i));
+const bodyIntOf = (x) => bodyHasI(x)?Math.max(0,Math.min(10,Math.round(Number(x.i)))):bodyType(x&&x.t)[3];
+// Molestias de una articulación, limpias: [{t,i,n}].
+const bodyIssues = (v) => bodyRaw(v).filter(x=>x.t||bodyHasI(x)||String(x.n||"").trim())
+  .map(x=>({t:bodyType(x.t)[0],i:bodyIntOf(x),n:String(x.n||"").trim()}));
+// Calor de una articulación (0–10): con una molestia, su intensidad; cada una más lo sube, sin pasar de 10.
+const bodyHeat = (iss) => iss.length?10*(1-iss.reduce((p,x)=>p*(1-x.i/10),1)):0;
+const heatTxt = (h) => String(Math.round(h));
+// Articulaciones marcadas, de la cabeza a los pies: {id,name,short,issues,heat}.
+const bodyEntries = (m) => BODY_JOINTS.map(([id,name,short])=>{ const issues=bodyIssues(m&&m[id]); return issues.length?{id,name,short,issues,heat:bodyHeat(issues)}:null; }).filter(Boolean);
+const bodyByHeat = (ents) => ents.slice().sort((a,b)=>b.heat-a.heat);
+// El mapa tal y como se guarda: {articulación:[{t,i,n}]} (lo antiguo pasa al formato nuevo).
+const bodyClean = (m) => Object.fromEntries(bodyEntries(m).map(e=>[e.id,e.issues]));
+// Color del calor: gris (0) → amarillo → naranja → rojo (10).
+const HEAT_STOPS = [[0,[148,163,184]],[1,[254,240,138]],[3,[250,204,21]],[5,[251,146,60]],[7,[244,63,94]],[10,[255,23,68]]];
+const heatColor = (h) => { const v=Math.max(0,Math.min(10,Number(h)||0)); let a=HEAT_STOPS[0], b=HEAT_STOPS[HEAT_STOPS.length-1];
+  for(let k=1;k<HEAT_STOPS.length;k++){ if(v<=HEAT_STOPS[k][0]){ a=HEAT_STOPS[k-1]; b=HEAT_STOPS[k]; break; } }
+  const f=b[0]===a[0]?0:(v-a[0])/(b[0]-a[0]); return "#"+a[1].map((c,k)=>Math.round(c+(b[1][k]-c)*f).toString(16).padStart(2,"0")).join(""); };
+const heatInk = (h) => h>=6?"#ffffff":"#1c1917";
 // La valoración más reciente de un cliente que tenga el mapa rellenado.
 const clientBodyMap = (leads,cid,exceptId) => !cid?null:(leads||[]).filter(l=>l&&l.converted_client_id===cid&&(exceptId==null||l.id!==exceptId)&&bodyEntries(bodyMapOf(l)).length)
   .sort((a,b)=>String(b.date||b.created_at||"").localeCompare(String(a.date||a.created_at||"")))[0]||null;
@@ -10889,78 +10909,143 @@ function JointFigure({k}){
   return React.useMemo(()=><g aria-hidden="true">{BODY_KL[k].map((p,pi)=>{ const mus=!!(BODY_KL_FRONT[p.s]||BODY_KL_BACK[p.s]);
     return <g key={pi}>{p.d.map((d,di)=><path key={di} d={d} fill={mus?"#353b52":"#272b38"} stroke="#11131b" strokeWidth={1.4} strokeLinejoin="round"/>)}</g>; })}</g>,[k]);
 }
-// map: {id:{t,n}} · onChange(nuevoMapa) · sex "f"|"m" · readOnly: solo ver · width: ancho máx. de cada muñeco.
+// map: {id:[{t,i,n}]} · onChange(nuevoMapa) · sex "f"|"m" · readOnly: solo ver · width: ancho máx. de cada muñeco.
 function JointMap({map,onChange,sex,readOnly,width}){
   const m=(map&&typeof map==="object")?map:{};
-  const ents=bodyEntries(m), num={}; ents.forEach((e,i)=>{ num[e.id]=i+1; });
-  const [sel,setSel]=React.useState(null), edRef=React.useRef(null);
+  const ents=bodyEntries(m), byId={}; ents.forEach(e=>{ byId[e.id]=e; });
+  const [sel,setSel]=React.useState(null), [adding,setAdding]=React.useState(false), [openIss,setOpenIss]=React.useState(null), edRef=React.useRef(null);
+  const uid=String(React.useId()).replace(/[^a-zA-Z0-9]/g,"");
   React.useEffect(()=>{ const el=edRef.current; if(sel&&el&&el.scrollIntoView) el.scrollIntoView({block:"nearest",behavior:"smooth"}); },[sel]);
   const fem=sex==="f";
-  const put=(id,patch)=>{ const cur={...(m[id]||{}),...patch}, next={...m};
-    if(!cur.t&&!String(cur.n||"").trim()) delete next[id]; else next[id]=cur; onChange&&onChange(next); };
-  const clear=(id)=>{ const next={...m}; delete next[id]; onChange&&onChange(next); setSel(null); };
-  const pick=(id)=>setSel(s=>s===id?null:id);
+  // Cambia (o añade, si k es la siguiente) una molestia de la articulación.
+  const putIssue=(id,k,patch)=>{ const raw=bodyRaw(m[id]).map(x=>({...x}));
+    if(k>=raw.length){ const t=patch.t||"molestia"; raw.push({t,i:bodyType(t)[3],n:"",...patch}); setAdding(false); setOpenIss(raw.length-1); }
+    else raw[k]={...raw[k],...patch};
+    const keep=raw.filter(x=>x.t||bodyHasI(x)||String(x.n||"").trim()), next={...m};
+    if(keep.length) next[id]=keep; else delete next[id]; onChange&&onChange(next); };
+  const delIssue=(id,k)=>{ const raw=bodyRaw(m[id]).filter((_,j)=>j!==k), next={...m}; setAdding(false); setOpenIss(raw.length===1?0:null);
+    if(raw.length) next[id]=raw; else { delete next[id]; setSel(null); } onChange&&onChange(next); };
+  // Al cambiar el tipo, la intensidad pasa a la de ese tipo salvo que ya la hayas ajustado a mano.
+  const setType=(id,k,t)=>{ const x=bodyRaw(m[id])[k], keepI=!!x&&bodyHasI(x)&&!(x.t&&Number(x.i)===bodyType(x.t)[3]);
+    putIssue(id,k,{t,...(keepI?{}:{i:bodyType(t)[3]})}); };
+  // Al abrir una articulación con una sola molestia, se abre esa; con varias, salen en resumen.
+  const pick=(id)=>{ const nx=sel===id?null:id; setAdding(false); setSel(nx); setOpenIss(nx&&bodyRaw(m[nx]).length===1?0:null); };
   // Se elige la articulación más cercana al toque: zonas grandes aunque los puntos sean pequeños.
   const tapAt=(e,pts)=>{ if(readOnly) return; const svg=e.currentTarget, ctm=svg.getScreenCTM&&svg.getScreenCTM(); if(!ctm) return;
     const pt=svg.createSVGPoint(); pt.x=e.clientX; pt.y=e.clientY; const p=pt.matrixTransform(ctm.inverse());
     let best=null,bd=Infinity; pts.forEach(([id,x,y])=>{ const d=Math.hypot(x-p.x,y-p.y); if(d<bd){ bd=d; best=id; } });
     if(best&&bd<150) pick(best); };
-  const fig=(front)=>{ const key=(fem?"f":"m")+(front?"f":"b"), F=JOINT_FIG[key], pts=jointPts(key);
+  const fig=(front)=>{ const key=(fem?"f":"m")+(front?"f":"b"), F=JOINT_FIG[key], pts=jointPts(key), gp=uid+(front?"f":"b");
+    const hot=pts.filter(([id])=>byId[id]&&byId[id].heat>0);
     return <div key={key} style={{flex:1,minWidth:0,maxWidth:width||210}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:9.5,fontWeight:800,letterSpacing:.5,color:"#6b6b78",padding:"0 2px 3px"}}>
         <span>{front?"DCHA":"IZQ"}</span><span style={{color:"#a3a3af",fontSize:10.5}}>{front?"FRENTE":"ESPALDA"}</span><span>{front?"IZQ":"DCHA"}</span>
       </div>
       <svg viewBox={F.vb} data-jview={front?"front":"back"} onClick={(e)=>tapAt(e,pts)} role={readOnly?"img":"group"} aria-label={`Muñeco ${front?"de frente":"de espaldas"}`}
         style={{display:"block",width:"100%",height:"auto",cursor:readOnly?"default":"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent",filter:"drop-shadow(0 3px 6px rgba(0,0,0,.5))"}}>
+        <defs>{hot.map(([id])=>{ const c=heatColor(byId[id].heat), h=byId[id].heat;
+          return <radialGradient key={id} id={gp+id}><stop offset="0%" stopColor={c} stopOpacity={Math.min(.95,.42+.055*h)}/><stop offset="38%" stopColor={c} stopOpacity={Math.min(.7,.2+.05*h)}/><stop offset="100%" stopColor={c} stopOpacity={0}/></radialGradient>; })}</defs>
         <JointFigure k={key}/>
-        {pts.map(([id,x,y])=>{ const n=num[id], on=sel===id; if(readOnly&&!n) return null;
-          const T=n?bodyType(m[id].t):null, J=BODY_JOINTS.find(j=>j[0]===id);
-          return <g key={id} data-joint={id} data-marked={n?"1":undefined}
-            {...(readOnly?{}:{role:"button",tabIndex:0,"aria-label":`${J?J[1]:id}${n?` · ${T[1]}`:""}`,"aria-pressed":on,onKeyDown:(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); pick(id); } }})}>
+        {/* Mapa de calor: un halo por articulación, más grande y vivo cuanto más intensa; los halos se suman. */}
+        <g style={{mixBlendMode:"screen",pointerEvents:"none"}}>{hot.map(([id,x,y])=>{ const h=byId[id].heat;
+          return <circle key={id} data-glow={id} data-heat={heatTxt(h)} cx={x} cy={y} r={60+11*h} fill={`url(#${gp+id})`}/>; })}</g>
+        {pts.map(([id,x,y])=>{ const e=byId[id], on=sel===id; if(readOnly&&!e) return null;
+          const J=BODY_JOINTS.find(j=>j[0]===id), c=e?heatColor(e.heat):null, n=e?e.issues.length:0;
+          return <g key={id} data-joint={id} data-marked={e?"1":undefined} data-heat={e?heatTxt(e.heat):undefined}
+            {...(readOnly?{}:{role:"button",tabIndex:0,"aria-label":`${J?J[1]:id}${e?` · intensidad ${heatTxt(e.heat)} de 10${n>1?` · ${n} molestias`:""}`:""}`,"aria-pressed":on,onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(id); } }})}>
             {on&&<circle cx={x} cy={y} r={58} fill="rgba(255,255,255,.14)" stroke="#ffffff" strokeWidth={9}/>}
-            {n?<><circle cx={x} cy={y} r={40} fill={T[2]} stroke="#0b0b0e" strokeWidth={7}/>
-                <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={n>9?40:48} fontWeight={800} fill={T[3]} style={{pointerEvents:"none"}}>{n}</text></>
+            {e?<><circle cx={x} cy={y} r={40} fill={c} stroke="#0b0b0e" strokeWidth={7}/>
+                <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={heatTxt(e.heat).length>1?38:46} fontWeight={800} fill={heatInk(e.heat)} style={{pointerEvents:"none"}}>{heatTxt(e.heat)}</text>
+                {n>1&&<g data-count={n} style={{pointerEvents:"none"}}><circle cx={x+36} cy={y-36} r={24} fill="#f4f4f6" stroke="#0b0b0e" strokeWidth={5}/>
+                  <text x={x+36} y={y-36} textAnchor="middle" dominantBaseline="central" fontSize={30} fontWeight={800} fill="#0b0b0e">{n}</text></g>}</>
               :<circle cx={x} cy={y} r={17} fill="rgba(11,11,14,.55)" stroke="#c4c4ce" strokeWidth={6}/>}
           </g>; })}
       </svg>
     </div>; };
-  const J=sel?BODY_JOINTS.find(j=>j[0]===sel):null, cur=sel&&m[sel]?m[sel]:null, curT=cur?bodyType(cur.t)[0]:null;
-  const hints=sel?(BODY_HINTS[sel.replace(/_[di]$/,"")]||[]):[], note=String((cur&&cur.n)||"");
-  const has=(h)=>note.toLowerCase().includes(h.toLowerCase());
-  const addHint=(h)=>{ if(has(h)) return; put(sel,{n:note.trim()?`${note.trim()}, ${h}`:h,...(cur&&cur.t?{}:{t:"molestia"})}); };
+  // ── Ficha de la articulación elegida: una tarjeta por molestia (tipo, intensidad, nota) ──
+  const J=sel?BODY_JOINTS.find(j=>j[0]===sel):null, raw=sel?bodyRaw(m[sel]):[], selE=sel?byId[sel]:null;
+  const hints=sel?(BODY_HINTS[sel.replace(/_[di]$/,"")]||[]):[];
   const sbtn={padding:"6px 11px",borderRadius:9,fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",border:"1px solid rgba(255,255,255,.14)",background:"rgba(255,255,255,.06)",color:"#f4f4f6",flexShrink:0};
-  return <div data-jointmap={readOnly?"ro":"edit"}>
-    <div style={{display:"flex",gap:10,justifyContent:"center"}}>{fig(true)}{fig(false)}</div>
-    {!readOnly&&!sel&&<div style={{fontSize:11.5,color:"#7c7c88",textAlign:"center",marginTop:6}}>{ents.length?"Toca un punto para cambiarlo o marca otro":"Toca una articulación para apuntar qué tiene"}</div>}
-    {!readOnly&&J&&<div ref={edRef} data-jointedit={sel} style={{marginTop:8,background:"#1c1c23",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,padding:"10px 11px"}}>
-      <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:8}}>
-        <span style={{flex:1,minWidth:0,fontSize:14,fontWeight:800,color:"#f4f4f6"}}>{num[sel]?`${num[sel]} · `:""}{J[1]}</span>
-        {cur&&<button type="button" data-jointdel onClick={()=>clear(sel)} style={{...sbtn,color:"#f87171",borderColor:"rgba(248,113,113,.35)",background:"rgba(248,113,113,.08)"}}>🗑 Quitar</button>}
-        <button type="button" data-jointok onClick={()=>setSel(null)} style={sbtn}>Listo</button>
+  const issueCard=(x,k)=>{ const isNew=!x, t=x?bodyType(x.t)[0]:null, iv=x?bodyIntOf(x):null, note=String((x&&x.n)||"");
+    const has=(h)=>note.toLowerCase().includes(h.toLowerCase());
+    return <div key={k} data-issue={k} data-new={isNew?"1":undefined} style={{border:`1px solid ${isNew?"rgba(255,255,255,.1)":heatColor(iv)+"66"}`,borderRadius:11,padding:"8px 9px",marginTop:8,background:"rgba(255,255,255,.025)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:7}}>
+        <span {...(!isNew&&raw.length>1?{role:"button",tabIndex:0,"data-issuefold":k,"aria-expanded":true,onClick:()=>setOpenIss(null),onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); setOpenIss(null); } }}:{})}
+          style={{flex:1,minWidth:0,fontSize:11,fontWeight:800,letterSpacing:.4,color:"#a3a3af",cursor:!isNew&&raw.length>1?"pointer":"default"}}>{isNew?(raw.length?"OTRA MOLESTIA / PATOLOGÍA":"¿QUÉ TIENE?"):`${k+1}ª · ${bodyType(t)[1].toUpperCase()} · ${iv}/10`}{!isNew&&raw.length>1?" ▴":""}</span>
+        {!isNew&&<button type="button" data-issuedel={k} onClick={()=>delIssue(sel,k)} aria-label={`Quitar la ${k+1}ª`} style={{...sbtn,padding:"4px 9px",fontSize:11,color:"#f87171",borderColor:"rgba(248,113,113,.35)",background:"rgba(248,113,113,.08)"}}>🗑 Quitar</button>}
+        {isNew&&raw.length>0&&<button type="button" data-issuecancel onClick={()=>{ setAdding(false); setOpenIss(raw.length===1?0:null); }} style={{...sbtn,padding:"4px 9px",fontSize:11}}>Cancelar</button>}
       </div>
-      <div style={{display:"flex",flexWrap:"wrap",gap:5}}>{BODY_TYPES.map(T=>{ const on=curT===T[0];
-        return <button key={T[0]} type="button" data-jtype={T[0]} aria-pressed={on} onClick={()=>put(sel,{t:T[0]})}
+      <div style={{display:"flex",flexWrap:"wrap",gap:5}}>{BODY_TYPES.map(T=>{ const on=t===T[0];
+        return <button key={T[0]} type="button" data-jtype={T[0]} aria-pressed={on} onClick={()=>setType(sel,k,T[0])}
           style={{display:"inline-flex",alignItems:"center",gap:6,padding:"6px 10px",borderRadius:999,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
             border:`1px solid ${on?T[2]:"rgba(255,255,255,.12)"}`,background:on?T[2]+"26":"rgba(255,255,255,.04)",color:on?T[2]:"#c4c4ce"}}>
-          <span style={{width:9,height:9,borderRadius:"50%",background:T[2],flexShrink:0}}/>{T[1]}</button>; })}</div>
-      <textarea className="inp" data-jointnote rows={2} value={note} onChange={e=>put(sel,{n:e.target.value,...(cur&&cur.t?{}:{t:"molestia"})})}
+          <span style={{width:9,height:9,borderRadius:"50%",background:T[2],flexShrink:0}}/>{T[4]}</button>; })}</div>
+      <div style={{fontSize:10.5,fontWeight:800,letterSpacing:.4,color:"#7c7c88",margin:"9px 0 4px"}}>INTENSIDAD{iv!=null?<span style={{color:heatColor(iv)}}> · {iv}/10</span>:null} <span style={{fontWeight:600,letterSpacing:0}}>(0 nada · 10 máxima)</span></div>
+      <div role="radiogroup" aria-label="Intensidad de 0 a 10" style={{display:"flex",gap:3}}>
+        {Array.from({length:11},(_,v)=>{ const on=iv===v, c=heatColor(v);
+          return <button key={v} type="button" role="radio" aria-checked={on} data-jint={v} onClick={()=>putIssue(sel,k,{i:v})}
+            style={{flex:1,minWidth:0,height:30,padding:0,borderRadius:7,fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",
+              border:on?"2px solid #ffffff":"1px solid rgba(255,255,255,.08)",background:on?c:c+"30",color:on?heatInk(v):"#c4c4ce",boxShadow:on?`0 0 12px ${c}`:"none"}}>{v}</button>; })}
+      </div>
+      <textarea className="inp" data-jointnote rows={2} value={note} onChange={e=>putIssue(sel,k,{n:e.target.value})}
         placeholder="¿Qué tiene? Diagnóstico, desde cuándo, cuándo le duele, qué evitar…" style={{marginTop:8,fontSize:13,resize:"vertical"}}/>
       {hints.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:5,marginTop:7,alignItems:"center"}}>
         <span style={{fontSize:10.5,color:"#7c7c88",fontWeight:700}}>Rápido:</span>
-        {hints.map(h=>{ const ya=has(h); return <button key={h} type="button" data-jhint={h} disabled={ya} onClick={()=>addHint(h)}
+        {hints.map(h=>{ const ya=has(h); return <button key={h} type="button" data-jhint={h} disabled={ya} onClick={()=>putIssue(sel,k,{n:note.trim()?`${note.trim()}, ${h}`:h})}
           style={{padding:"4px 9px",borderRadius:999,fontSize:11,fontWeight:600,cursor:ya?"default":"pointer",fontFamily:"inherit",background:"transparent",
             border:`1px dashed ${ya?"rgba(255,255,255,.08)":"rgba(255,255,255,.2)"}`,color:ya?"#5a5a65":"#c4c4ce"}}>{ya?"✓ ":"+ "}{h}</button>; })}
       </div>}
+    </div>; };
+  const issueRow=(x,k)=>{ const T=bodyType(x.t), iv=bodyIntOf(x), note=String(x.n||"").trim();
+    return <button key={k} type="button" data-issuerowc={k} onClick={()=>{ setAdding(false); setOpenIss(k); }}
+      style={{width:"100%",display:"flex",alignItems:"center",gap:8,textAlign:"left",marginTop:8,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontFamily:"inherit",
+        border:`1px solid ${heatColor(iv)}55`,background:"rgba(255,255,255,.03)",color:"#a3a3af"}}>
+      <span style={{width:9,height:9,borderRadius:"50%",background:T[2],flexShrink:0}}/>
+      <span style={{flex:1,minWidth:0,fontSize:12.5,lineHeight:1.35,wordBreak:"break-word"}}><b style={{color:"#e4e4ea"}}>{k+1}ª</b> <b style={{color:T[2]}}>{T[1]}</b> <b style={{color:heatColor(iv)}}>{iv}/10</b>{note?` · ${note}`:""}</span>
+      <span aria-hidden="true" style={{fontSize:12,flexShrink:0}}>✏️</span>
+    </button>; };
+  const legend=<div data-heatlegend style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,marginTop:6,fontSize:10,fontWeight:700,color:"#7c7c88"}}>
+    <span>Intensidad</span><span>0</span>
+    <span style={{width:120,height:7,borderRadius:4,background:`linear-gradient(90deg,${[0,1,3,5,7,10].map(heatColor).join(",")})`}}/>
+    <span>10</span>
+  </div>;
+  return <div data-jointmap={readOnly?"ro":"edit"}>
+    <div style={{display:"flex",gap:10,justifyContent:"center"}}>{fig(true)}{fig(false)}</div>
+    {(ents.length>0||!readOnly)&&legend}
+    {!readOnly&&!sel&&<div style={{fontSize:11.5,color:"#7c7c88",textAlign:"center",marginTop:5}}>{ents.length?"Toca una articulación para cambiarla, añadir otra molestia o marcar otra":"Toca una articulación para apuntar qué tiene (puedes poner varias en la misma)"}</div>}
+    {!readOnly&&J&&<div ref={edRef} data-jointedit={sel} style={{marginTop:8,background:"#1c1c23",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,padding:"10px 11px"}}>
+      <div style={{display:"flex",alignItems:"center",gap:8}}>
+        {selE&&<span style={{width:26,height:26,borderRadius:"50%",background:heatColor(selE.heat),color:heatInk(selE.heat),fontSize:12.5,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 14px ${heatColor(selE.heat)}`}}>{heatTxt(selE.heat)}</span>}
+        <span style={{flex:1,minWidth:0}}>
+          <span style={{display:"block",fontSize:14,fontWeight:800,color:"#f4f4f6"}}>{J[1]}</span>
+          {selE&&<span data-jointsum style={{display:"block",fontSize:11,color:"#a3a3af",fontWeight:600}}>Calor {heatTxt(selE.heat)}/10{selE.issues.length>1?` · ${selE.issues.length} molestias`:""}</span>}
+        </span>
+        <button type="button" data-jointok onClick={()=>{ setAdding(false); setOpenIss(null); setSel(null); }} style={sbtn}>Listo</button>
+      </div>
+      {[...raw.map((x,k)=>openIss===k&&!adding?issueCard(x,k):issueRow(x,k)),...(raw.length===0||adding?[issueCard(null,raw.length)]:[])]}
+      {raw.length>0&&!adding&&<button type="button" data-jointadd onClick={()=>{ setAdding(true); setOpenIss(null); }}
+        style={{...sbtn,width:"100%",marginTop:8,padding:"8px 11px",border:"1px dashed rgba(255,255,255,.22)",background:"transparent",color:"#e4e4ea"}}>+ Añadir otra molestia en {J[2].toLowerCase()}</button>}
     </div>}
-    {ents.length>0&&<div data-jointlist style={{display:"flex",flexDirection:"column",gap:5,marginTop:8}}>
-      {ents.map((e,i)=>{ const T=bodyType(e.t), on=sel===e.id;
+    {ents.length>0&&<div data-jointlist style={{display:"flex",flexDirection:"column",gap:6,marginTop:8}}>
+      {bodyByHeat(ents).map(e=>{ const c=heatColor(e.heat), on=sel===e.id;
         return <div key={e.id} data-jointrow={e.id} onClick={readOnly?undefined:()=>pick(e.id)}
-          style={{display:"flex",gap:9,alignItems:"flex-start",padding:"7px 9px",borderRadius:10,background:on?"#24242d":"#1c1c23",border:`1px solid ${on?T[2]:T[2]+"55"}`,cursor:readOnly?"default":"pointer"}}>
-          <span style={{width:21,height:21,borderRadius:"50%",background:T[2],color:T[3],fontSize:11.5,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1}}>{i+1}</span>
-          <div style={{minWidth:0,flex:1}}>
-            <div style={{fontSize:12.5,fontWeight:800,color:"#f4f4f6"}}>{e.name} <span style={{fontSize:11,fontWeight:700,color:T[2]}}>· {T[1]}</span></div>
-            {e.n&&<div style={{fontSize:11.5,color:"#a3a3af",lineHeight:1.35,marginTop:1,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{e.n}</div>}
+          style={{padding:"8px 10px",borderRadius:11,background:on?"#24242d":"#1c1c23",border:`1px solid ${on?c:c+"55"}`,cursor:readOnly?"default":"pointer"}}>
+          <div style={{display:"flex",alignItems:"center",gap:9}}>
+            <span style={{width:24,height:24,borderRadius:"50%",background:c,color:heatInk(e.heat),fontSize:12,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 10px ${c}aa`}}>{heatTxt(e.heat)}</span>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8}}>
+                <span style={{fontSize:13,fontWeight:800,color:"#f4f4f6"}}>{e.name}</span>
+                <span style={{fontSize:11,fontWeight:800,color:c,whiteSpace:"nowrap"}}>{heatTxt(e.heat)}/10{e.issues.length>1?` · ${e.issues.length} molestias`:""}</span>
+              </div>
+              <div aria-hidden="true" style={{height:5,borderRadius:3,background:"rgba(255,255,255,.07)",marginTop:4,overflow:"hidden"}}>
+                <div style={{width:`${Math.max(3,e.heat*10)}%`,height:"100%",borderRadius:3,background:`linear-gradient(90deg,${heatColor(Math.min(1,e.heat))},${c})`}}/>
+              </div>
+            </div>
           </div>
+          {e.issues.map((x,j)=>{ const T=bodyType(x.t); return <div key={j} data-issuerow={j} style={{display:"flex",gap:7,alignItems:"baseline",marginTop:5,paddingLeft:33,fontSize:11.5,lineHeight:1.35}}>
+            <span style={{width:8,height:8,borderRadius:"50%",background:T[2],flexShrink:0}}/>
+            <span style={{minWidth:0,color:"#a3a3af",wordBreak:"break-word"}}><b style={{color:T[2]}}>{T[1]}</b> <b style={{color:heatColor(x.i)}}>{x.i}/10</b>{x.n?<span style={{whiteSpace:"pre-wrap"}}> · {x.n}</span>:null}</span>
+          </div>; })}
         </div>; })}
     </div>}
   </div>;
