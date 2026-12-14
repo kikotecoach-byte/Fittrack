@@ -779,6 +779,10 @@ const openHours = (cfg, d) => { const c=cfg||SCHED||DEFAULT_SCHEDULE, from=c.ope
   return [...new Set([...win,...(d?pubHoursOf(c,d):[])])].sort(); };
 const openCapOf = (cfg) => { const n=parseInt(((cfg||SCHED||{}).openCap),10); return n>0?n:null; }; // null = sin límite
 const opensAt = (d, t, list) => ((list||OPEN.list)||[]).filter(o=>o.date===d&&String(o.time||"").slice(0,5)===t);
+// Los open con hora ocupan plaza de esa hora, igual que la clase (aunque vayan por su cuenta).
+const openTakenAt = (d, t, list, exceptClient) => opensAt(d,t,list).filter(o=>!exceptClient||o.client_id!==exceptClient).length;
+// Plazas ocupadas para el coach: «2/4», «1+2🔓/4» (clase + open) o «1🔓/4».
+const plazasTxt = (n, o, cap) => `${o?(n?n+"+":"")+o+"🔓":n}/${cap}`;
 // ¿Puede reservar un open ese día? Devuelve el motivo si no ("bono" | "semana").
 const openBlockReason = (c, d, list, extra=0) => { const l=openLeft(c,list); if(l!==null&&l-extra<=0) return "bono"; const w=openPerWeek(c); if(w&&opensInWeek(c,d,list).length+extra>=w) return "semana"; return null; };
 function autoRoutineFor(client, date, sessions, annualBlocks){
@@ -1570,7 +1574,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const docked = canDock && !!quickView; // la ejecución va a pantalla completa
   // Lista de espera con hueco libre (para avisar al cliente).
   const allFreedWaitlist = (waitlist||[]).filter(x=>x.date>=TODAY).map(x=>{
-    const taken=sessions.filter(s=>s.date===x.date&&s.time===x.time).length;
+    const taken=sessions.filter(s=>s.date===x.date&&s.time===x.time).length+openTakenAt(x.date,x.time,openSessions,x.client_id); // los open también ocupan plaza
     const blk=blocked.some(b=>b.date===x.date&&(b.time===x.time||b.time==="ALL"));
     const c=allClients.find(cl=>cl.id===x.client_id);
     return {wl:x,c,free:!blk&&taken<capOf(x.time),type:"waitlist"};
@@ -2298,12 +2302,13 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                 const k=activeDay+"|"+time, isDrop=dropKey===k, cp=capOf(time), isWork=isWorkSlot(activeDay,time);
                 const all=[...ss.map(s=>({t:"s",s})),...vals.map(l=>({t:"v",l})),...opensHere(activeDay,time).map(x=>({t:"o",...x}))];
                 const room=cap-(isDrop&&dragCli?1:0), shown=all.length>room?all.slice(0,Math.max(0,room-1)):all, extra=all.length-shown.length;
+                const nIn=ss.length+all.filter(x=>x.t==="o").length; // clase + open: ocupan plaza
                 return(
                   <div key={time} style={{display:"flex",gap,height:(nB&&!busyD(time))?eH:rowH,flexShrink:0}}>
                     <div onClick={()=>{ if(slotBlocked) return; if(ss.length) setClassView({date:activeDay,time}); else setQuickAdd({date:activeDay,time}); }}
                       style={{width:timeW,flexShrink:0,borderRadius:12,background:activeDay===TODAY&&time===curHour?"#0284c7":"#fff",border:`1px solid ${activeDay===TODAY&&time===curHour?"#0284c7":"#e6ebf3"}`,boxShadow:"0 1px 2px rgba(15,23,42,.05)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
                       <span className="mono" style={{fontSize:Math.min(15,Math.max(10,((nB&&!busyD(time))?eH:rowH)/2.6)),fontWeight:800,color:activeDay===TODAY&&time===curHour?"#fff":ss.length?"#0284c7":"#64748b"}}>{time}</span>
-                      {isWork&&ss.length>0&&rowH>=34&&<span style={{fontSize:9,fontWeight:800,color:activeDay===TODAY&&time===curHour?"#e0f2fe":ss.length>=cp?"#ca8a04":"#16a34a"}}>{ss.length}/{cp}</span>}
+                      {isWork&&nIn>0&&rowH>=34&&<span style={{fontSize:9,fontWeight:800,color:activeDay===TODAY&&time===curHour?"#e0f2fe":nIn>=cp?"#ca8a04":"#16a34a"}}>{nIn}/{cp}</span>}
                     </div>
                     <div data-slot="1" data-day={activeDay} data-time={time} data-blocked={slotBlocked?"1":"0"} className={isDrop?"drag-target":""} onClick={()=>setSlotMenu({date:activeDay,time})}
                       style={{flex:1,minWidth:0,borderRadius:12,padding:4,overflow:"hidden",display:"grid",gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gap:4,alignContent:"center",cursor:"pointer",
@@ -2433,7 +2438,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                 {c.name.split(" ")[0]}{ok?" ✓":""}</button>); })}
                             {g.vs.map(l=><button key={l.id} type="button" onClick={()=>setShowValoracion(l)} style={{border:"none",borderRadius:20,padding:"4px 9px",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:800,background:"#f3ecfb",color:"#7c3aed"}}>📋 {(l.name||"Valoración").split(" ")[0]}</button>)}
                           </div>
-                          <span style={{fontSize:14,fontWeight:800,opacity:.85,flexShrink:0}}>{g.ss.length}/{capOf(g.t)}</span>
+                          {(()=>{ const nO=openTakenAt(TODAY,g.t,openSessions); // los open de esa hora ocupan plaza
+                            return <span title={nO?`${g.ss.length} en clase + ${nO} open`:undefined} style={{fontSize:14,fontWeight:800,opacity:.85,flexShrink:0}}>{plazasTxt(g.ss.length,nO,capOf(g.t))}</span>; })()}
                         </div>); })}
                     </div>}
                 </div>);
@@ -2848,7 +2854,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         .map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client):[];
                       const slotVals=(leads||[]).filter(l=>l.date===activeDay&&l.time===time);
                       const ops=opensHere(activeDay,time);
-                      const cap=capOf(time), isWork=isWorkSlot(activeDay,time), isExtra=extraOf(activeDay).includes(time)&&!isBaseSlot(activeDay,time), xPriv=isWork&&isPrivExtra(activeDay,time), free=Math.max(0,cap-slots.length), full=slots.length>=cap;
+                      const cap=capOf(time), isWork=isWorkSlot(activeDay,time), isExtra=extraOf(activeDay).includes(time)&&!isBaseSlot(activeDay,time), xPriv=isWork&&isPrivExtra(activeDay,time), taken=slots.length+ops.length, full=taken>=cap; // los open también ocupan plaza
                       return(
                         <div key={time} data-slot="1" data-day={activeDay} data-time={time} data-blocked={slotBlocked?"1":"0"} className={dropKey===(activeDay+"|"+time)?"drag-target":""} style={{minHeight:52,display:"flex",borderBottom:i<daySlots.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",boxShadow:(focusSlot&&focusSlot.date===activeDay&&focusSlot.time===time)?"inset 0 0 0 2px #0284c7":"none",background:(focusSlot&&focusSlot.date===activeDay&&focusSlot.time===time)?"#e3f0fd":dropKey===(activeDay+"|"+time)?"#eaf1fb":slotBlocked?((blockAt(activeDay,time)||{}).bg||"#fbecec"):isWork?"transparent":"#f1f4fa"}}>
                           <div className="mono" role="button" aria-label={`Clase de las ${time}`} onClick={()=>{ if(slotBlocked&&!priv){ setSlotMenu({date:activeDay,time}); return; } setClassView({date:activeDay,time}); }}
@@ -2944,7 +2950,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                   {isExtra&&slots.length===0&&<button title="Cerrar esta hora extra" onClick={()=>closeExtraHour(activeDay,time)} style={{fontSize:10,fontWeight:700,color:"#dc2626",background:"none",border:"1px solid #f2cccc",borderRadius:20,padding:"1px 8px",cursor:"pointer"}}>✕ cerrar</button>}
                                   {!slotBlocked&&!isWork&&slots.length===0&&slotVals.length===0&&ops.length===0&&<span style={{fontSize:11,color:"#cbd5e1",cursor:"pointer"}} onClick={()=>setClassView({date:activeDay,time})}>Fuera de horario</span>}
                                   <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>
-                                    {!slotBlocked&&isWork&&<span style={{fontSize:10,fontWeight:700,color:full?"#ca8a04":"#16a34a",background:(full?"#ca8a04":"#16a34a")+"14",border:`1px solid ${(full?"#ca8a04":"#16a34a")}30`,borderRadius:20,padding:"2px 8px",whiteSpace:"nowrap"}}>{slots.length}/{cap}</span>}
+                                    {!slotBlocked&&isWork&&<span data-slotcount={taken} title={ops.length?`${slots.length} en clase + ${ops.length} open (ocupan plaza) de ${cap}`:undefined} style={{fontSize:10,fontWeight:700,color:full?"#ca8a04":"#16a34a",background:(full?"#ca8a04":"#16a34a")+"14",border:`1px solid ${(full?"#ca8a04":"#16a34a")}30`,borderRadius:20,padding:"2px 8px",whiteSpace:"nowrap"}}>{plazasTxt(slots.length,ops.length,cap)}</span>}
                                   </div>
                                 </div>
                               </>
@@ -3348,9 +3354,9 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
       {quickView&&<ClientQuickView leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={()=>openValoracion(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
-      {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions}
+      {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions} roomCap={openAdd.time&&isWorkSlot(openAdd.date,openAdd.time)?capOf(openAdd.time):null}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
-      {quickAdd&&<QuickAddModal date={quickAdd.date} time={quickAdd.time} sessions={sessions} clients={clients} cap={capOf(quickAdd.time)} onAdd={(cid)=>quickAddSession(cid,quickAdd.date,quickAdd.time)} onClose={()=>setQuickAdd(null)}/>}
+      {quickAdd&&<QuickAddModal date={quickAdd.date} time={quickAdd.time} sessions={sessions} clients={clients} cap={capOf(quickAdd.time)} nOpen={openTakenAt(quickAdd.date,quickAdd.time,openSessions)} onAdd={(cid)=>quickAddSession(cid,quickAdd.date,quickAdd.time)} onClose={()=>setQuickAdd(null)}/>}
       {slotMenu&&<SlotActionModal vis={isWorkSlot(slotMenu.date,slotMenu.time)?(isPrivHour(config,slotMenu.date,slotMenu.time)?"priv":"pub"):null} onVis={()=>{ toggleExtraPriv(slotMenu.date,slotMenu.time); setSlotMenu(null); }} onOpen={hybClients.length?()=>{const s=slotMenu;setSlotMenu(null);setOpenAdd(s);}:null} date={slotMenu.date} time={slotMenu.time} block={blockAt(slotMenu.date,slotMenu.time)} booked={sessions.filter(s=>s.date===slotMenu.date&&s.time===slotMenu.time).length}
         clients={clients} sessions={sessions} privSess={privSessAt(slotMenu.date,slotMenu.time).map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client)}
         onTraining={()=>{const s=slotMenu;setSlotMenu(null);setQuickAdd(s);}}
@@ -3421,8 +3427,8 @@ function MoveSessionModal({mode,sess,sessions,clients,config,hasTraining,onMove,
   const cliente = clients.find(c=>c.id===sess.client_id);
   // (las horas se calculan por día con el horario semanal: baseSlotsOf)
   const capOf = (t)=>(config.capacity&&config.capacity[t]!=null)?config.capacity[t]:config.defaultCapacity;
-  // Ocupación del destino sin contar la propia sesión que estamos moviendo.
-  const takenAt = (t)=>sessions.filter(s=>s.date===date&&s.time===t&&(copy||s.id!==sess.id)).length;
+  // Ocupación del destino sin contar la propia sesión que estamos moviendo (los open de esa hora también ocupan plaza).
+  const takenAt = (t)=>sessions.filter(s=>s.date===date&&s.time===t&&(copy||s.id!==sess.id)).length+openTakenAt(date,t,null,sess.client_id);
   const mineAt = (t)=>copy&&sessions.some(s=>s.client_id===sess.client_id&&s.date===date&&s.time===t);
   const slots = Array.from(new Set([...baseSlotsOf(config,date), ...extraAllOf(config,date), sess.date===date?sess.time:null].filter(Boolean))).sort();
 
@@ -4262,19 +4268,22 @@ function SlotActionModal({date,time,block,booked,clients,sessions,privSess,vis,o
   );
 }
 // El coach apunta (o quita) open a sus clientes híbridos en un día y, si se da, a una hora.
-function OpenAddModal({date,time,clients,openSessions,sessions,onAdd,onRemove,onClose}) {
+function OpenAddModal({date,time,clients,openSessions,sessions,roomCap=null,onAdd,onRemove,onClose}) {
   const [q,setQ]=React.useState("");
   const list=(clients||[]).filter(c=>c.name.toLowerCase().includes(q.trim().toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name));
   const at=time?opensAt(date,time,openSessions).length:(openSessions||[]).filter(o=>o.date===date).length, cap=time?openCapOf():null;
+  // Hora con clase: clase + open ocupan las plazas de la hora.
+  const inRoom=time&&roomCap!=null?(sessions||[]).filter(s=>s.date===date&&s.time===time).length+at:null;
   const add=(c)=>{ const why=openBlockReason(c,date,openSessions);
     if(why&&!window.confirm(why==="bono"?`A ${c.name.split(" ")[0]} no le quedan open en el bono. ¿Añadirlo igualmente?`:`${c.name.split(" ")[0]} ya tiene el máximo de open esa semana. ¿Añadirlo igualmente?`)) return;
     if(cap!==null&&at>=cap&&!window.confirm(`Ya hay ${at}/${cap} open a las ${time}. ¿Añadirlo igualmente?`)) return;
+    if(inRoom!==null&&inRoom>=roomCap&&!window.confirm(`Las ${time} ya están completas (${inRoom}/${roomCap} entre clase y open). ¿Añadirlo igualmente?`)) return;
     onAdd(c.id); };
   return(
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" role="dialog" aria-label="Añadir open" onClick={e=>e.stopPropagation()} style={{maxWidth:420,maxHeight:"90vh",display:"flex",flexDirection:"column"}}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:2}}>🔓 Open {time?`a las ${time}`:"(sin hora)"}</h2>
-        <p style={{fontSize:12,color:"#64748b",marginBottom:10}}>{capFirst(fmtLong(date))} · {at}{cap!==null?`/${cap}`:""} open{time?" a esta hora":" ese día"} · solo clientes híbridos</p>
+        <p style={{fontSize:12,color:"#64748b",marginBottom:10}}>{capFirst(fmtLong(date))} · {at}{cap!==null?`/${cap}`:""} open{time?" a esta hora":" ese día"}{inRoom!==null?` · plazas ${inRoom}/${roomCap} (clase + open)`:""} · solo clientes híbridos</p>
         {(clients||[]).length>6&&<input className="inp" placeholder="🔎 Buscar cliente…" aria-label="Buscar cliente híbrido" value={q} onChange={e=>setQ(e.target.value)} style={{marginBottom:10}}/>}
         <div style={{flex:1,overflowY:"auto",display:"flex",flexDirection:"column",gap:6,minHeight:0}}>
           {list.length===0&&<div style={{fontSize:12,color:"#94a3b8",textAlign:"center",padding:16}}>Ningún cliente híbrido. Actívalo en su bono: «🔓 Incluye sesiones open».</div>}
@@ -4299,7 +4308,7 @@ function OpenAddModal({date,time,clients,openSessions,sessions,onAdd,onRemove,on
       </div>
     </div>);
 }
-function QuickAddModal({date,time,sessions,clients,cap,onAdd,onClose}) {
+function QuickAddModal({date,time,sessions,clients,cap,nOpen=0,onAdd,onClose}) {
   const [q,setQ]=React.useState("");
   const here=new Set((sessions||[]).filter(s=>s.date===date&&s.time===time).map(s=>s.client_id));
   const list=(clients||[]).filter(c=>c.name.toLowerCase().includes(q.toLowerCase()))
@@ -4308,7 +4317,7 @@ function QuickAddModal({date,time,sessions,clients,cap,onAdd,onClose}) {
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:420,maxHeight:"90vh",display:"flex",flexDirection:"column"}}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:2}}>➕ Añadir a las {time}</h2>
-        <p style={{fontSize:12,color:"#64748b",marginBottom:10,textTransform:"capitalize"}}>{fmtLong(date)} · {here.size}/{cap} en esta hora</p>
+        <p style={{fontSize:12,color:"#64748b",marginBottom:10}}><span style={{textTransform:"capitalize"}}>{fmtLong(date)}</span> · {here.size+nOpen}/{cap} en esta hora{nOpen?` (${nOpen} open)`:""}</p>
         <input className="inp" placeholder="🔎 Buscar cliente…" value={q} onChange={e=>setQ(e.target.value)} style={{marginBottom:10}} autoFocus/>
         <div style={{flex:1,overflowY:"auto",display:"flex",flexDirection:"column",gap:6,minHeight:0}}>
           {list.length===0&&<div style={{fontSize:12,color:"#94a3b8",textAlign:"center",padding:16}}>Sin clientes.</div>}
@@ -10067,10 +10076,11 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   // cliente esperaba, para avisarle y dejar que lo reserve.
   const capOfC=(t)=>(config.capacity&&config.capacity[t]!=null)?config.capacity[t]:config.defaultCapacity;
   const myWaits=(waitlist||[]).filter(w=>w.client_id===client.id&&w.date>=TODAY);
+  // Ocupadas: los de la clase y los que tienen open a esa hora (también ocupan plaza).
+  const takenC=(d,t)=>allSessions.filter(s=>s.date===d&&s.time===t).length+openTakenAt(d,t,openRoster||openSessions,client.id);
   const freedWaits=myWaits.filter(w=>{
     const blk=blocked.some(b=>b.date===w.date&&(b.time===w.time||b.time==="ALL"));
-    const taken=allSessions.filter(s=>s.date===w.date&&s.time===w.time).length;
-    return !blk && taken<capOfC(w.time);
+    return !blk && takenC(w.date,w.time)<capOfC(w.time);
   });
   // Inicio sin scroll: el bloque ocupa justo lo que queda hasta el menú de abajo.
   const homeRef=React.useRef(null); const [homeH,setHomeH]=React.useState(null); const [bonoInfo,setBonoInfo]=React.useState(false);
@@ -10081,8 +10091,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
     fit(); const t=setTimeout(fit,250); window.addEventListener("resize",fit); return ()=>{ clearTimeout(t); window.removeEventListener("resize",fit); }; },[tab,client.sessions_left,freedWaits.length,(waitlist||[]).length]);
   const grabWaitlistSpot=async(wtry)=>{
     if(client.sessions_left<=0&&!isFree(client)) return notify("Sin sesiones en tu bono","err");
-    const taken=allSessions.filter(s=>s.date===wtry.date&&s.time===wtry.time).length;
-    if(taken>=capOfC(wtry.time)) return notify("El hueco se acaba de ocupar","err");
+    if(takenC(wtry.date,wtry.time)>=capOfC(wtry.time)) return notify("El hueco se acaba de ocupar","err");
     setSaving(true);
     await sb.from("sessions").insert({...bookingRow(client.id,wtry.date,wtry.time,config),type:"Fuerza"});
     await sb.from("waitlist").delete().eq("id",wtry.id);
@@ -11139,13 +11148,17 @@ function OpenTodayCard({open,client,hasAsig,plan,loadAll,notify}){
 // Plazas de una hora: una línea por persona (nombre corto) y una vacía por hueco libre.
 function Seats({ppl,cap,st,wait,small}){
   const n=Math.max(cap||0,ppl.length), many=n>5, shown=many?ppl.slice(0,4):ppl, free=Math.max(0,(cap||0)-ppl.length);
-  const dark=st==="sel", col=st==="mine"?"#fff":dark?"#c2410c":st==="full"?"rgba(255,255,255,.45)":"#fff";
+  const dark=st==="sel", amb=st==="mopen", col=st==="mine"?"#fff":amb?"#1c1917":dark?"#c2410c":st==="full"?"rgba(255,255,255,.45)":"#fff";
+  // Open (por su cuenta): en ámbar y con 🔓; ocupan plaza igual que los de la clase.
+  const oCol=st==="mine"?"#fff":amb?"#1c1917":dark?"#b45309":st==="full"?"rgba(252,211,77,.55)":"#fcd34d";
   const line={fontSize:small?9:10,lineHeight:small?"11px":"13px",height:small?11:13,borderRadius:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textAlign:"center",fontWeight:800};
   return <span aria-hidden="true" style={{display:"flex",flexDirection:"column",gap:2,width:"100%"}}>
-    {shown.map(pp=><span key={pp.id} data-seat={pp.me?"tu":"p"} style={{...line,color:pp.me?(st==="mine"?"#fff":"#ff7a45"):col,background:pp.me?(st==="mine"?"rgba(0,0,0,.18)":"rgba(255,122,69,.18)"):(dark?"rgba(194,65,12,.1)":"rgba(255,255,255,.08)")}}>{pp.me?"Tú":String(pp.name).split(" ")[0].slice(0,6)}</span>)}
+    {shown.map(pp=><span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...line,color:pp.me?(st==="mine"?"#fff":amb?"#1c1917":"#ff7a45"):pp.open?oCol:col,
+      background:pp.me?(st==="mine"||amb?"rgba(0,0,0,.18)":"rgba(255,122,69,.18)"):pp.open?(st==="mine"||amb?"rgba(0,0,0,.1)":dark?"rgba(245,158,11,.14)":"rgba(251,191,36,.12)"):(dark?"rgba(194,65,12,.1)":amb?"rgba(0,0,0,.08)":"rgba(255,255,255,.08)")}}>
+      {pp.open&&<span style={{fontSize:"0.8em"}}>🔓</span>}{pp.me?"Tú":String(pp.name).split(" ")[0].slice(0,6)}</span>)}
     {many&&ppl.length>4&&<span style={{...line,color:col,opacity:.8}}>+{ppl.length-4}</span>}
-    {many?(free>0&&<span data-seat="libre" style={{...line,color:"rgba(255,255,255,.55)",border:"1px dashed rgba(255,255,255,.25)",height:12,lineHeight:"11px"}}>{free} libre{free>1?"s":""}</span>)
-      :Array.from({length:free}).map((_,i)=><span key={"f"+i} data-seat="libre" style={{...line,height:12,border:`1px dashed ${dark?"rgba(194,65,12,.45)":st==="mine"?"rgba(255,255,255,.6)":"rgba(255,255,255,.22)"}`,color:dark?"#c2410c":"rgba(255,255,255,.35)",fontSize:9,lineHeight:"10px"}}>{dark&&i===0?"＋ tú":""}</span>)}
+    {many?(free>0&&<span data-seat="libre" style={{...line,color:amb?"rgba(28,25,23,.7)":"rgba(255,255,255,.55)",border:`1px dashed ${amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.25)"}`,height:12,lineHeight:"11px"}}>{free} libre{free>1?"s":""}</span>)
+      :Array.from({length:free}).map((_,i)=><span key={"f"+i} data-seat="libre" style={{...line,height:12,border:`1px dashed ${dark?"rgba(194,65,12,.45)":st==="mine"?"rgba(255,255,255,.6)":amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.22)"}`,color:dark?"#c2410c":"rgba(255,255,255,.35)",fontSize:9,lineHeight:"10px"}}>{dark&&i===0?"＋ tú":""}</span>)}
     {st==="full"&&<span style={{...line,fontSize:8.5,color:"rgba(255,255,255,.5)"}}>{wait?"⏳ en espera":"completa"}</span>}
   </span>;
 }
@@ -11167,6 +11180,15 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
     const nm=me?"Tú":(c.name?(String(c.name).split(" ")[0]+(String(c.name).split(" ")[1]?" "+String(c.name).split(" ")[1][0]+".":"")):(s.first_name||"Alguien"));
     return {id:s.client_id,me,name:nm,color:c.color||s.color||"#94a3b8",avatar:c.avatar_url||s.avatar_url||null,pending:!!s.requested}; })
     .sort((a,b)=>(b.me-a.me)||a.name.localeCompare(b.name));
+  // Open a esa hora: van por su cuenta, pero salen en el calendario y ocupan plaza (los de todos y los tuyos).
+  // Quien tiene la agenda privada llega con otro id y sale como «Atleta».
+  const opensAll=[...(allOpens||[]).filter(o=>o.client_id!==client.id),...(opens||[])];
+  const openPeopleAt=(d,t)=>opensAt(d,t,opensAll).map((o,i)=>{ const me=o.client_id===client.id, c=me?client:((allClients||[]).find(x=>x.id===o.client_id)||{});
+    const nm=me?"Tú":(c.name?(String(c.name).split(" ")[0]+(String(c.name).split(" ")[1]?" "+String(c.name).split(" ")[1][0]+".":"")):"Atleta");
+    return {id:"o"+(o.id||o.client_id||i),me,open:true,done:o.status==="done",name:nm,color:c.color||"#f59e0b",avatar:c.avatar_url||null}; })
+    .sort((a,b)=>(b.me-a.me)||a.name.localeCompare(b.name));
+  const seatsAt=(d,t)=>[...peopleAt(d,t),...openPeopleAt(d,t)];
+  const myOpenAt=(d,t)=>(opens||[]).find(o=>o.date===d&&String(o.time||"").slice(0,5)===t);
   // Horas que ve el atleta cada día: horario semanal + horas extra, sin las privadas del coach.
   const pubOf=(d)=>pubHoursOf(config,d);
   // L-V y, si el coach abre el sábado o el domingo con horas generales, también esos días.
@@ -11191,7 +11213,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
       return notify(/cancel_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo anular la clase","err"); }
     setWho(null); await loadAll(); notify("Clase anulada ✓ · la sesión vuelve a tu bono"); };
   const hasUpcoming=allSessions.some(s=>s.client_id===client.id&&s.status!=="completed"&&(s.date>TODAY||(s.date===TODAY&&s.time>nowHM)));
-  const freeAt=(d,t)=>Math.max(0,capOf(t)-allSessions.filter(s=>s.date===d&&s.time===t).length);
+  const classN=(d,t)=>allSessions.filter(s=>s.date===d&&s.time===t).length;
+  // Plazas libres de la hora: aforo − los de la clase − los que tienen open a esa hora.
+  const freeAt=(d,t)=>Math.max(0,capOf(t)-classN(d,t)-openTakenAt(d,t,opensAll));
+  // Para un open nuevo, una hora de clase está llena si clase + open de los demás llegan al aforo.
+  const hourFull=(d,t)=>isOpenHour(d,t)&&classN(d,t)+openTakenAt(d,t,opensAll,client.id)>=capOf(t);
   const myWait=(d,t)=>(waitlist||[]).find(w=>w.client_id===client.id&&w.date===d&&w.time===t);
   const myOpen=(d)=>(opens||[]).find(o=>o.date===d);
   const nFree=freeToBook(client,allSessions);
@@ -11200,9 +11226,10 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const oLeft=hybrid?openLeft(client,opens):null;
 
   const tapClass=async(d,t)=>{
-    const k=d+"|"+t, m=mine(d,t);
+    const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t);
     if(moving){ // elegir la nueva clase
       if(m) return m.id===moving.id?setMoving(null):notify("Ya tienes esa clase","err");
+      if(mo) return notify("A esa hora ya tienes tu open","err");
       if(slotClosed(d,t)||isPast(d,t)) return;
       if(freeAt(d,t)<=0) return notify(`La clase de las ${t} está completa`,"err");
       if(!window.confirm(`¿Cambiar tu clase del ${fmtDate(moving.date)} a las ${moving.time} por la del ${fmtDate(d)} a las ${t}?`)) return;
@@ -11212,7 +11239,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
       setMoving(null); setWho({d,t}); await loadAll();
       return notify(needsApproval(config)?`Clase cambiada al ${fmtDate(d)} a las ${t} · pendiente de que tu trainer la confirme`:`Clase cambiada al ${fmtDate(d)} a las ${t} ✓`); }
     setWho({d,t});
-    if(m) return;
+    if(m||mo) return; // tu clase o tu open: solo se ve quién va (y se cambia desde ahí)
     if(picked.includes(k)) return setPicked(p=>p.filter(x=>x!==k));
     if(slotClosed(d,t)||isPast(d,t)) return;
     if(freeAt(d,t)<=0){ const w=myWait(d,t);
@@ -11235,7 +11262,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   };
   // Hoja de horas del open: cuánta gente hay a cada hora (clase + open) para repartirse.
   const oCap=openCapOf(config);
-  const openFull=(d,t)=>oCap!==null&&opensAt(d,t,allOpens||opens).filter(o=>o.client_id!==client.id).length>=oCap;
+  const openFull=(d,t)=>oCap!==null&&openTakenAt(d,t,opensAll,client.id)>=oCap;
   const chooseOpenHour=async(d,t)=>{
     const m=myOpen(d);
     if(m){ if(String(m.time||"").slice(0,5)===t) return setOpenPick(null);
@@ -11250,6 +11277,8 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
     if(!picked.length) return;
     const bad=pc.map(k=>k.split("|")).find(([d,t])=>freeAt(d,t)<=0||slotClosed(d,t)||isPast(d,t));
     if(bad) return notify(`La clase de las ${bad[1]} del ${fmtDate(bad[0])} ya no está libre`,"err");
+    const badO=po.map(k=>k.split("|")).find(([d,,t])=>t&&(openFull(d,t)||hourFull(d,t)));
+    if(badO) return notify(`El open de las ${badO[2]} del ${fmtDate(badO[0])} ya no tiene plaza`,"err");
     setSaving(true);
     if(pc.length){ const {error}=await sb.from("sessions").insert(pc.map(k=>{const[d,t]=k.split("|");return bookingRow(client.id,d,t,config);}));
       if(error){ setSaving(false); return notify("No se pudo reservar","err"); } }
@@ -11265,6 +11294,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const leftC=Math.max(0,nFree-pc.length), leftO=oLeft!==null?Math.max(0,oLeft-po.length):null;
   const DL=["L","M","X","J","V","S","D"];
   const hasMine=(d)=>allSessions.some(s=>s.client_id===client.id&&s.date===d)||!!myOpen(d)||picked.some(k=>k.startsWith(d));
+  const weekOpens=days.some(d=>rows.some(t=>openTakenAt(d,t,opensAll)>0)); // hay open en el calendario de esta semana
   const cellBase={borderRadius:12,display:"flex",flexDirection:"column",alignItems:"stretch",justifyContent:"center",gap:1,fontFamily:"inherit",fontWeight:800,minWidth:0,padding:"4px 3px",overflow:"hidden",transition:"background .15s, transform .1s, box-shadow .2s"};
   const fire="linear-gradient(135deg,#ff7a45,#f2441d)";
   return(
@@ -11301,18 +11331,19 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           </div>); })}
         {rows.map(t=>(<React.Fragment key={t}>
           <div className="mono bk-time" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:800,color:"rgba(255,255,255,.55)"}}>{t}</div>
-          {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t);
-            const st=m?"mine":sel?"sel":closed||past?"off":free<=0?"full":"free";
+          {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t);
+            const st=m?"mine":mo?"mopen":sel?"sel":closed||past?"off":free<=0?"full":"free";
             const mvSrc=moving&&m&&m.id===moving.id, mvTarget=moving&&st==="free";
             const sty0={mine:{background:m&&m.status==="completed"?"linear-gradient(135deg,#22c55e,#15803d)":fire,color:"#fff",border:"none",boxShadow:"0 0 16px rgba(242,68,29,.45)"},
+              mopen:{background:mo&&mo.status==="done"?"linear-gradient(135deg,#22c55e,#15803d)":"linear-gradient(135deg,#fbbf24,#f59e0b)",color:"#1c1917",border:"none",boxShadow:"0 0 14px rgba(251,191,36,.4)"},
               sel:{background:"#fff",color:"#f2441d",border:"none",transform:"scale(.95)",boxShadow:"0 0 0 3px rgba(255,122,69,.55)"},
               off:{background:"transparent",color:"transparent",border:"1px dashed rgba(255,255,255,.06)"},
               full:{background:"rgba(255,255,255,.04)",color:"rgba(255,255,255,.35)",border:"1px solid rgba(255,255,255,.06)"},
               free:{background:"rgba(255,255,255,.07)",color:"#fff",border:"1px solid rgba(255,255,255,.1)"}}[st];
             const sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:moving&&st!=="off"?{...sty0,opacity:.45}:sty0;
-            return <button key={k} type="button" data-mvtarget={mvTarget?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
+            return <button key={k} type="button" data-mvtarget={mvTarget?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
               style={{...cellBase,...sty,cursor:st==="off"?"default":"pointer"}}>
-              {st!=="off"&&<Seats ppl={peopleAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760}/>}
+              {st!=="off"&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760}/>}
             </button>; })}
         </React.Fragment>))}
         {hybrid&&<>
@@ -11338,20 +11369,25 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           <div style={{fontWeight:600,color:"rgba(255,255,255,.6)",fontSize:11.5}}>Toca la nueva clase (puedes pasar de semana)</div></div>
         <button type="button" onClick={()=>setMoving(null)} disabled={saving} style={{borderRadius:20,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fff",fontSize:12,fontWeight:800,padding:"6px 11px",cursor:"pointer",fontFamily:"inherit"}}>Cancelar</button>
       </div>}
-      {who&&!moving&&(()=>{ const ppl=peopleAt(who.d,who.t), m=mine(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
+      {who&&!moving&&(()=>{ const ppl=seatsAt(who.d,who.t), m=mine(who.d,who.t), mo=myOpenAt(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
         return <div data-who="1" role="status" style={{position:"relative",pointerEvents:"auto",background:"rgba(22,22,28,.96)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",border:"1px solid rgba(255,255,255,.14)",borderRadius:16,padding:"9px 11px"}}>
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff"}}>👥 {capFirst(x.toLocaleDateString("es-ES",{weekday:"short",day:"numeric"}))} · {who.t}
-              <span style={{fontWeight:700,color:"rgba(255,255,255,.55)"}}> · {m?(m.status==="completed"?"clase hecha ✓":"tu clase"):free<=0?"completa":`${free} libre${free>1?"s":""}`}</span></div>
+              <span style={{fontWeight:700,color:"rgba(255,255,255,.55)"}}> · {m?(m.status==="completed"?"clase hecha ✓":"tu clase"):mo?(mo.status==="done"?"open hecho ✓":"tu open 🔓"):free<=0?"completa":`${free} libre${free>1?"s":""}`}</span></div>
             <button type="button" aria-label="Cerrar quién va" onClick={()=>setWho(null)} style={{border:"none",background:"transparent",color:"rgba(255,255,255,.6)",fontSize:15,cursor:"pointer",padding:"0 2px"}}>✕</button>
           </div>
           {ppl.length?<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:7}}>
-            {ppl.map(pp=><span key={pp.id} data-person={pp.name} style={{display:"inline-flex",alignItems:"center",gap:5,padding:"3px 9px 3px 3px",borderRadius:20,background:pp.me?"rgba(242,68,29,.22)":"rgba(255,255,255,.08)",border:`1px solid ${pp.me?"rgba(255,122,69,.55)":"rgba(255,255,255,.12)"}`,fontSize:12,fontWeight:700,color:"#fff"}}>
+            {ppl.map(pp=><span key={pp.id} data-person={pp.name} data-open={pp.open?"1":undefined} style={{display:"inline-flex",alignItems:"center",gap:5,padding:"3px 9px 3px 3px",borderRadius:20,background:pp.open?(pp.me?"rgba(251,191,36,.22)":"rgba(251,191,36,.08)"):pp.me?"rgba(242,68,29,.22)":"rgba(255,255,255,.08)",border:`1px solid ${pp.open?"rgba(251,191,36,.45)":pp.me?"rgba(255,122,69,.55)":"rgba(255,255,255,.12)"}`,fontSize:12,fontWeight:700,color:"#fff"}}>
               {pp.avatar?<img src={pp.avatar} alt="" style={{width:22,height:22,borderRadius:"50%",objectFit:"cover"}}/>
                 :<span style={{width:22,height:22,borderRadius:"50%",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:800,background:pp.color+"33",color:pp.color,border:`1px solid ${pp.color}66`}}>{pp.me?"✓":pp.name[0]}</span>}
-              {pp.name}{pp.pending&&pp.me&&<span style={{fontSize:10,color:"#fdba74"}}> · pendiente</span>}</span>)}
+              {pp.name}{pp.pending&&pp.me&&<span style={{fontSize:10,color:"#fdba74"}}> · pendiente</span>}{pp.open&&<span style={{fontSize:10,color:"#fcd34d"}}> · 🔓 open{pp.done?" ✓":""}</span>}</span>)}
           </div>
           :<div style={{fontSize:12,color:"rgba(255,255,255,.6)",marginTop:5}}>Aún no hay nadie apuntado. ¡Sé el primero! 💪</div>}
+          {ppl.some(pp=>pp.open)&&<div data-opennote="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>🔓 Open: entrena por su cuenta a esa hora y también ocupa plaza.</div>}
+          {!m&&mo&&mo.status!=="done"&&<div style={{display:"flex",gap:6,marginTop:8}}>
+            <button type="button" data-openmove="1" onClick={()=>{ const d=who.d; setWho(null); setOpenPick(d); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(251,191,36,.55)",background:"rgba(251,191,36,.14)",color:"#fcd34d",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar la hora del open</button>
+            <button type="button" data-openrm="1" disabled={saving} onClick={()=>{ const d=who.d; setWho(null); removeOpen(d); }} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Quitar</button>
+          </div>}
           {m&&m.status!=="completed"&&(canMove(m)
             ?<div style={{display:"flex",gap:6,marginTop:8}}>
               <button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
@@ -11368,34 +11404,37 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
               {saving?"Reservando…":`Reservar ${[pc.length?`${pc.length} clase${pc.length>1?"s":""}`:"",po.length?`${po.length} open`:""].filter(Boolean).join(" + ")}  ›`}</button>
           </div>
           :embedded?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
-            <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{hybrid&&<span style={{color:"#fcd34d"}}>● open</span>}
+            <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{(hybrid||weekOpens)&&<span style={{color:"#fcd34d"}}>🔓 open</span>}
             {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Toca tu clase para cambiarla o anularla · o cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
           </div>}
       </div>
       </div>
       {openPick&&<OpenHourSheet d={openPick} hours={openHours(config,openPick)} cur={(myOpen(openPick)||{}).time||((pickedOpen(openPick)||"").split("|")[2])||null} hasMine={!!myOpen(openPick)}
-        classAt={(t)=>allSessions.filter(s=>s.date===openPick&&s.time===t).length} openAt={(t)=>opensAt(openPick,t,allOpens||opens).filter(o=>o.client_id!==client.id).length} cap={oCap}
-        off={(t)=>isPast(openPick,t)||blocked.some(b=>b.date===openPick&&(b.time===t||b.time==="ALL"))||openFull(openPick,t)}
+        classAt={(t)=>classN(openPick,t)} openAt={(t)=>openTakenAt(openPick,t,opensAll,client.id)} cap={oCap} roomCap={(t)=>isOpenHour(openPick,t)?capOf(t):null}
+        off={(t)=>isPast(openPick,t)||blocked.some(b=>b.date===openPick&&(b.time===t||b.time==="ALL"))||openFull(openPick,t)||hourFull(openPick,t)}
         onPick={(t)=>chooseOpenHour(openPick,t)} onRemove={()=>removeOpen(openPick)} onClose={()=>setOpenPick(null)}/>}
       {celebrate&&<BookedCelebration data={celebrate} onClose={()=>setCelebrate(null)}/>}
     </div>
   );
 }
 // Elegir la hora concreta de un open (para que el coach organice la sala).
-function OpenHourSheet({d,hours,cur,hasMine,classAt,openAt,cap,off,onPick,onRemove,onClose}){
+function OpenHourSheet({d,hours,cur,hasMine,classAt,openAt,cap,roomCap,off,onPick,onRemove,onClose}){
   return <div role="dialog" aria-label="Elige la hora de tu open" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1100,background:"rgba(0,0,0,.6)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
     <div onClick={e=>e.stopPropagation()} className="fade" style={{width:"100%",maxWidth:480,maxHeight:"78vh",overflowY:"auto",background:DK.card,borderRadius:"24px 24px 0 0",border:`1px solid ${DK.line}`,padding:"14px 14px calc(16px + env(safe-area-inset-bottom))",color:DK.tx}}>
       <div style={{width:40,height:4,borderRadius:2,background:"rgba(255,255,255,.18)",margin:"0 auto 12px"}}/>
       <div style={{fontSize:17,fontWeight:800}}>🔓 ¿A qué hora vienes?</div>
       <div style={{fontSize:12,color:DK.mu,marginTop:2,marginBottom:12}}>{capFirst(fmtLong(d))} · así tu trainer organiza la sala</div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(96px,1fr))",gap:8}}>
-        {hours.map(t=>{ const c=classAt(t), o=openAt(t), dis=off(t), on=cur===t, full=cap!==null&&o>=cap; return(
-          <button key={t} type="button" disabled={dis} onClick={()=>onPick(t)} aria-pressed={on} aria-label={`${t}: ${c} en clase, ${o} open${dis?", no disponible":""}`}
+        {hours.map(t=>{ const c=classAt(t), o=openAt(t), dis=off(t), on=cur===t, full=cap!==null&&o>=cap;
+          // Horas con clase: el open ocupa una de sus plazas (clase + open no pueden pasar del aforo).
+          const rc=roomCap?roomCap(t):null, lib=rc!==null?Math.max(0,rc-c-o):null, hFull=lib!==null&&lib<=0; return(
+          <button key={t} type="button" disabled={dis} data-ohour={t} onClick={()=>onPick(t)} aria-pressed={on} aria-label={`${t}: ${c} en clase, ${o} open${lib!==null?`, ${lib} plazas libres`:""}${dis?", no disponible":""}`}
             style={{fontFamily:"inherit",cursor:dis?"default":"pointer",borderRadius:14,padding:"9px 6px",textAlign:"center",
               background:on?"linear-gradient(135deg,#fbbf24,#f59e0b)":dis?"transparent":"rgba(251,191,36,.07)",color:on?"#1c1917":dis?DK.dim:DK.tx,
               border:on?"none":dis?`1px dashed ${DK.line}`:"1px solid rgba(251,191,36,.3)"}}>
             <div className="mono" style={{fontSize:16,fontWeight:800}}>{t}</div>
-            <div style={{fontSize:10,fontWeight:700,marginTop:2,color:on?"#1c1917":DK.mu}}>{full?"open completo":dis?"no disponible":`👥 ${c} en clase · 🔓 ${o}${cap!==null?`/${cap}`:""}`}</div>
+            <div style={{fontSize:10,fontWeight:700,marginTop:2,color:on?"#1c1917":DK.mu}}>{hFull&&!on?"hora completa":full?"open completo":dis?"no disponible":`👥 ${c} en clase · 🔓 ${o}${cap!==null?`/${cap}`:""}`}</div>
+            {lib!==null&&!dis&&!on&&<div data-olib={lib} style={{fontSize:10,fontWeight:800,marginTop:1,color:lib<=1?DK.gold:DK.teal}}>{lib} plaza{lib!==1?"s":""} libre{lib!==1?"s":""}</div>}
           </button>); })}
       </div>
       <div style={{display:"flex",gap:8,marginTop:14}}>
