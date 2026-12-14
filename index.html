@@ -5635,7 +5635,7 @@ const PLATE_SET=[25,20,15,10,5,2.5,1.25];
 const PLATE_COL={25:["#d8392f","#fff"],20:["#2f63d8","#fff"],15:["#e8c020","#1a1a1a"],10:["#2ca84f","#fff"],5:["#eef0f4","#1a1a1a"],2.5:["#1f2230","#fff"],1.25:["#9aa0b0","#1a1a1a"]};
 // Peso de la barra según el material del ejercicio (null = no lleva discos).
 const barKgOf=(name)=>{ name=exBase(name); if(/mancuern|kettlebell|goblet|polea|m[áa]quina|jal[óo]n/i.test(String(name||""))) return null;
-  const eq=equipmentOf(name); return eq==="barraz"?10:eq==="safetybar"?25:eq==="multipower"?15:(eq==="barra"||eq==="rackpines")?20:null; };
+  const eq=equipmentOf(name); return eq==="barraz"?10:eq==="safetybar"?25:eq==="multipower"?20:(eq==="barra"||eq==="rackpines")?20:null; };
 const platesFor=(kg,bar)=>{ let side=Math.round(((Number(kg)||0)-bar)/2*100)/100; const out=[]; if(side<=0) return {out,rest:0};
   for(const p of PLATE_SET){ while(side>=p-1e-9){ out.push(p); side=Math.round((side-p)*100)/100; } } return {out,rest:side}; };
 // Fila compacta: «barra 20 · por lado: [20][10][2.5]»
@@ -5698,7 +5698,7 @@ function ClassPrep({rows}){
       {other.map((x,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:7,padding:"4px 0",borderTop:i?"1px solid #eef1f6":"none"}}>
         {who(x.c)}<span style={{flex:1,minWidth:0,fontSize:12,fontWeight:700,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.name}</span>
         <span className="mono" style={{fontSize:12,fontWeight:800,color:"#ca8a04",whiteSpace:"nowrap"}}>{x.kgs.map(fmt).join(" → ")} kg</span></div>)}</Sec>}
-    <div style={{fontSize:10,color:"#94a3b8",marginTop:9}}>Sale de las cargas asignadas (y los pesos cambiados por serie). Discos: 25 rojo · 20 azul · 15 amarillo · 10 verde · 5 · 2,5 · 1,25. Barra recta 20 kg · Z 10 · SSB 25 · multipower 15. Con subida, los discos son los de la carga más alta.</div>
+    <div style={{fontSize:10,color:"#94a3b8",marginTop:9}}>Sale de las cargas asignadas (y los pesos cambiados por serie). Discos: 25 rojo · 20 azul · 15 amarillo · 10 verde · 5 · 2,5 · 1,25. Barra recta 20 kg · Z 10 · SSB 25 · multipower 20. Con subida, los discos son los de la carga más alta.</div>
   </details>;
 }
 // Menú de acciones compacto: un botón (⋯ o ＋) que despliega las opciones.
