@@ -476,6 +476,33 @@ const RECOVERY_LINK = AUTH_HASH.get("type")==="recovery";
 const RECOVERY_ERR = !RECOVERY_LINK&&!!(AUTH_HASH.get("error_code")||AUTH_HASH.get("error"));
 const cleanAuthHash = () => { try{ if(location.hash) history.replaceState(null,"",location.pathname+location.search); }catch(e){} };
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// ── LISTAS COMPLETAS ──
+// Supabase entrega como mucho 1000 filas por consulta («Max rows» en Ajustes → API). Pasado ese
+// número la lista llegaba cortada sin avisar: faltaban los ejercicios del final de cada sesión
+// (justo los que se acaban de añadir), los entrenos más nuevos… Aquí se pide entera, por trozos,
+// con «id» de desempate para que el orden sea fijo y ningún trozo salte ni repita filas.
+// Nunca lanza: devuelve {data,error} como Supabase.
+const PAGE_ROWS = 1000, NO_ID_ORDER = new Set();
+async function selectAll(table, order){
+  const q=(byId)=>{ let x=sb.from(table).select("*",{count:"exact"}); (order||[]).forEach(([k,asc])=>{ x=x.order(k,{ascending:asc!==false}); }); return byId?x.order("id",{ascending:true}):x; };
+  try{
+    let byId=!NO_ID_ORDER.has(table), r=await q(byId).range(0,PAGE_ROWS-1);
+    if(r.error&&byId){ const r2=await q(false).range(0,PAGE_ROWS-1); if(!r2.error){ NO_ID_ORDER.add(table); byId=false; r=r2; } } // tabla sin «id»
+    if(r.error) return {data:null,error:r.error};
+    let rows=r.data||[]; const step=rows.length, total=typeof r.count==="number"?r.count:null;
+    if(!step||(total!=null?rows.length>=total:step<PAGE_ROWS)) return {data:rows,error:null};
+    // Un trozo que ya no existe (se borraron filas mientras tanto) llega como «416»: es un trozo vacío.
+    const gone=(x)=>x.status===416||(x.error&&x.error.code==="PGRST103");
+    if(total!=null){
+      const pages=[]; for(let from=step;from<total;from+=step) pages.push(q(byId).range(from,from+step-1));
+      const rs=await Promise.all(pages), bad=rs.find(x=>x.error&&!gone(x)); if(bad) return {data:null,error:bad.error};
+      rs.forEach(x=>{ if(!x.error) rows=rows.concat(x.data||[]); });
+    } else for(let from=step;;from+=step){ const x=await q(byId).range(from,from+step-1); if(x.error){ if(gone(x)) break; return {data:null,error:x.error}; }
+      const d=x.data||[]; rows=rows.concat(d); if(d.length<step) break; }
+    // Si algo cambió entre un trozo y otro, una fila puede llegar dos veces: se queda una.
+    const seen=new Set(); return {data:rows.filter(x=>{ if(!x||x.id==null) return true; if(seen.has(x.id)) return false; seen.add(x.id); return true; }),error:null};
+  }catch(e){ return {data:null,error:{message:String((e&&e.message)||e)}}; }
+}
 // ── ACCESO SEGURO (Supabase Auth) ──────────────────────────────────────────
 // Coach: email + contraseña. Atleta: código + contraseña propia (la cuenta usa
 // un email interno derivado del código; el atleta nunca lo ve).
@@ -878,43 +905,54 @@ function App() {
     clearTimeout(toastT.current); setToast({msg,type}); toastT.current=setTimeout(()=>setToast(null),3200);
   },[]);
 
+  // Cada recarga lleva un número: si una antigua (más lenta) termina después que otra más nueva, no
+  // pisa sus datos (antes un ejercicio recién añadido podía desaparecer hasta la siguiente recarga).
+  const loadSeq = React.useRef(0), loadShown = React.useRef(0);
   const loadAll = React.useCallback(async () => {
+    const my=++loadSeq.current;
     try {
-      const [c,s,h,p,b,f,ex,pl,cp,pr,rec,ach,ab,st,te,cw,as_,ae,wh,wl] = await Promise.all([
-        sb.from("clients").select("*").order("created_at"),
-        sb.from("sessions").select("*").order("date").order("time"),
-        sb.from("history").select("*").order("date",{ascending:false}),
-        sb.from("payments").select("*").order("paid_at",{ascending:false}),
-        sb.from("blocked_slots").select("*"),
-        sb.from("forum_posts").select("*").order("created_at",{ascending:false}),
-        sb.from("exercises").select("*").order("category").order("name"),
+      // Todas las listas completas (selectAll: sin el corte de 1000 filas de Supabase) y a la vez.
+      // Las tablas opcionales (comentarios, valoraciones, open…) solo dan error si aún no existen.
+      const [c,s,h,p,b,f,ex,pl,cp,pr,rec,ach,ab,st,te,cw,as_,ae,wh,wl,fc,lq,oq] = await Promise.all([
+        selectAll("clients",[["created_at"]]),
+        selectAll("sessions",[["date"],["time"]]),
+        selectAll("history",[["date",false]]),
+        selectAll("payments",[["paid_at",false]]),
+        selectAll("blocked_slots"),
+        selectAll("forum_posts",[["created_at",false]]),
+        selectAll("exercises",[["category"],["name"]]),
         sb.from("training_plans").select("*, plan_days(*, plan_exercises(*))").order("created_at",{ascending:false}),
-        sb.from("client_plans").select("*"),
-        sb.from("progress").select("*").order("date",{ascending:false}),
-        sb.from("personal_records").select("*").order("date",{ascending:false}),
-        sb.from("achievements").select("*").order("earned_at",{ascending:false}),
-        sb.from("annual_blocks").select("*").order("order_index"),
-        sb.from("session_templates").select("*").order("order_index"),
-        sb.from("template_exercises").select("*").order("order_index"),
-        sb.from("client_weights").select("*").order("exercise_name"),
-        sb.from("assigned_sessions").select("*").order("date"),
-        sb.from("assigned_exercises").select("*").order("order_index"),
-        sb.from("weight_history").select("*").order("changed_at",{ascending:false}),
-        sb.from("waitlist").select("*").order("created_at"),
+        selectAll("client_plans"),
+        selectAll("progress",[["date",false]]),
+        selectAll("personal_records",[["date",false]]),
+        selectAll("achievements",[["earned_at",false]]),
+        selectAll("annual_blocks",[["order_index"]]),
+        selectAll("session_templates",[["order_index"]]),
+        selectAll("template_exercises",[["order_index"]]),
+        selectAll("client_weights",[["exercise_name"]]),
+        selectAll("assigned_sessions",[["date"]]),
+        selectAll("assigned_exercises",[["order_index"]]),
+        selectAll("weight_history",[["changed_at",false]]),
+        selectAll("waitlist",[["created_at"]]),
+        selectAll("forum_comments",[["created_at"]]),
+        selectAll("leads",[["created_at",false]]),
+        selectAll("open_sessions",[["date"]]),
       ]);
-      setClients(c.data||[]); setSessions(s.data||[]); setHistory(h.data||[]);
-      setPayments(p.data||[]); setBlocked(b.data||[]); setForum(f.data||[]);
-      setExercises(ex.data||[]); setPlans(pl.data||[]); setClientPlans(cp.data||[]);
-      setProgress(pr.data||[]); setRecords(rec.data||[]); setAchievements(ach.data||[]);
-      setAnnualBlocks(ab.data||[]); setSessionTemplates(st.data||[]); setTemplateExercises(te.data||[]);
-      setClientWeights(cw.data||[]); setAssignedSessions(as_.data||[]); setAssignedExercises(ae.data||[]);
-      ASG.list=as_.data||[]; ASG.ex=ae.data||[];
-      setWeightHistory(wh.data||[]);
-      setWaitlist(wl.data||[]);
-      try { const fc=await sb.from("forum_comments").select("*").order("created_at"); FORUM_C.missing=!!fc.error; setForumComments(fc.error?[]:(fc.data||[])); } catch(e){ FORUM_C.missing=true; }
-      // Leads/valoraciones: fetch aparte para no romper si aún no existe la tabla.
-      try { const lq=await sb.from("leads").select("*").order("created_at",{ascending:false}); if(!lq.error) setLeads(lq.data||[]); } catch(e){}
-      try { const oq=await sb.from("open_sessions").select("*").order("date"); OPEN.missing=!!oq.error; OPEN.list=oq.error?[]:(oq.data||[]); setOpenSessions(OPEN.list); } catch(e){ OPEN.missing=true; }
+      if(my<loadShown.current) return {clients:c.data||[]}; // ya se enseña una recarga más nueva
+      loadShown.current=my;
+      // Si una lista falla (p. ej. un corte de red) se queda la que había, en vez de vaciar la pantalla.
+      const put=(set,r)=>{ if(r&&!r.error) set(r.data||[]); };
+      put(setClients,c); put(setSessions,s); put(setHistory,h);
+      put(setPayments,p); put(setBlocked,b); put(setForum,f);
+      put(setExercises,ex); put(setPlans,pl); put(setClientPlans,cp);
+      put(setProgress,pr); put(setRecords,rec); put(setAchievements,ach);
+      put(setAnnualBlocks,ab); put(setSessionTemplates,st); put(setTemplateExercises,te);
+      put(setClientWeights,cw); put(setAssignedSessions,as_); put(setAssignedExercises,ae);
+      if(!as_.error) ASG.list=as_.data||[]; if(!ae.error) ASG.ex=ae.data||[];
+      put(setWeightHistory,wh); put(setWaitlist,wl);
+      FORUM_C.missing=!!fc.error; put(setForumComments,fc);
+      put(setLeads,lq);
+      OPEN.missing=!!oq.error; if(!oq.error){ OPEN.list=oq.data||[]; setOpenSessions(OPEN.list); }
       if(authKind.current==="client") await loadCommunity();
       setLoading(false);
       return {clients:c.data||[]};
@@ -6897,14 +6935,17 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
   // ajusta el entreno, la pantalla se pone al día sola. Lo que se está tocando aquí
   // (últimos 4 s o con el cursor dentro) no se pisa.
   const touchedAt=React.useRef({});
+  // Ejercicios añadidos aquí que la lista cargada aún no trae (su recarga llega después): no se quitan.
+  const addedAt=React.useRef({});
   const liveSig=baseExs.map(e=>[e.id,e.done,e.actual_weight,e.actual_reps,e.load_band,e.sets_done,JSON.stringify(e.set_weights||null),e.exercise_name,e.sets,e.reps,e.protocol,e.prescribed_weight,e.rest_seconds].join("~")).join("|");
   React.useEffect(()=>{
     const base=baseExs.filter(e=>!isWodHeader(e)), now=Date.now();
     const focused=(id)=>{ const a=document.activeElement; return !!(a&&a.closest&&a.closest(`[data-exrow="${id}"]`)); };
+    base.forEach(e=>{ delete addedAt.current[e.id]; });
     setRows(rs=>{
       const byId=Object.fromEntries(base.map(e=>[e.id,e]));
-      const kept=rs.filter(r=>byId[r.id]).map(r=>{
-        if(now-(touchedAt.current[r.id]||0)<4000||focused(r.id)) return r;
+      const kept=rs.filter(r=>byId[r.id]||now-(addedAt.current[r.id]||0)<120000).map(r=>{
+        if(!byId[r.id]||now-(touchedAt.current[r.id]||0)<4000||focused(r.id)) return r;
         const e=byId[r.id], f=mkRow(e);
         return {...r,name:f.name,sets:f.sets,reps:f.reps,protocol:f.protocol,prescribed:f.prescribed,rest:f.rest,done:f.done,
           w:e.actual_weight!=null||!r.done?f.w:r.w, r:f.r, band:e.load_band||r.band, mode:e.load_band?"goma":r.mode,
@@ -6997,6 +7038,7 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
     setRows(rs=>rs.map(x=>x.id===row.id?{...x,name:it.name,prescribed:pw,w:pw!=null?pw:"",band:upd.load_band||"",mode:(upd.load_band||(isBodyweight(it.name)&&pw==null))?"goma":"kg"}:x)); notify(upd.load_band?`Ejercicio cambiado ✓ · ${bandLabel(upd.load_band)} (la de la última vez)`:"Ejercicio cambiado ✓"); };
   const addRow=async(it)=>{ if(!sess) return; const pw=cwOf(it.name,it.reps||"10-12"); const {data,error}=await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:pw,order_index:baseExs.length+rows.length})).select().single();
     if(error||!data) return notify("No se pudo añadir","err");
+    addedAt.current[data.id]=Date.now(); if(loadAll) loadAll();
     setRows(rs=>[...rs,{id:data.id,name:data.exercise_name,sets:data.sets,reps:data.reps,protocol:"",prescribed:data.prescribed_weight,w:data.prescribed_weight!=null?data.prescribed_weight:"",r:data.reps||"",band:data.load_band||"",mode:(data.load_band||(isBodyweight(it.name)&&data.prescribed_weight==null))?"goma":"kg",done:false}]); notify("Ejercicio añadido ✓"); };
   const finalizar=async()=>{
     setSaving(true);
