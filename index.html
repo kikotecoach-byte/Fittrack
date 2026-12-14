@@ -626,8 +626,8 @@ const VAL_STY = (status) => status==="cliente"
   : status==="descartado"
   ? {tag:"descartado",fg:"#64748b",bg:"#f1f5f9",bd:"#dbe2ec",chip:"#e2e8f0"}
   : {tag:"lead",fg:"#7c3aed",bg:"#f3ecfb",bd:"#e0d2f5",chip:"#e7d8f7"};
-// Una valoración está "realizada" cuando ya tiene pesaje o algún test puntuado.
-const valDone = (l) => !!(l && ((l.weight!=null&&l.weight!=="") || (l.tests&&typeof l.tests==="object"&&Object.values(l.tests).some(t=>t&&t.rating))));
+// Una valoración está "realizada" cuando ya tiene pesaje, algún test puntuado o el mapa corporal.
+const valDone = (l) => !!(l && ((l.weight!=null&&l.weight!=="") || (l.tests&&typeof l.tests==="object"&&Object.values(l.tests).some(t=>t&&t.rating)) || bodyEntries(bodyMapOf(l)).length>0));
 
 // Gomas elásticas (bandas) por color, ordenadas de más suave a más fuerte.
 // Para ejercicios de peso corporal se registra la goma en vez de kg.
@@ -1433,6 +1433,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [showValoracion,setShowValoracion] = React.useState(null); // valoración/lead a crear o editar
   const [showLeads,setShowLeads] = React.useState(false); // lista de valoraciones/leads
   const [leadsClient,setLeadsClient] = React.useState(null); // filtra valoraciones de un cliente
+  const [leadsSel,setLeadsSel] = React.useState(null); // valoración que se abre ya en vista previa
   const [showPhotos,setShowPhotos] = React.useState(null); // cliente para galería de fotos
   const [histView,setHistView] = React.useState(null); // {client,date,type} detalle de sesión del historial
   const [saving,setSaving] = React.useState(false);
@@ -1644,7 +1645,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     if(asig) return assignedExercises.filter(e=>e.session_id===asig.id&&!isWodHeader(e)).map(e=>e.exercise_name);
     const au=blockForDate(annualBlocks,date,c)?autoRoutineFor(c,date,sessions,annualBlocks):null; return au?au.routine.map(e=>e[0]):[]; };
   const leadOf = (c) => (leads||[]).filter(l=>l.converted_client_id===c.id).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0]||null;
-  const openValoracion = (c) => { setLeadsClient(c); setShowLeads(true); };
+  // pre: valoración que se abre directamente (p. ej. la del mapa corporal); los clics no cuentan.
+  const openValoracion = (c,pre) => { setLeadsClient(c); setLeadsSel(pre&&pre.id&&!pre.nativeEvent?pre:null); setShowLeads(true); };
   const saveClientData = (client, f, {codeChanged,activated}) => w(async()=>{
     const base={name:f.name.trim(),phone:f.phone.trim()||null,email:f.email.trim()||null,code:f.code,color:f.color,goal:f.goal,welcome_msg:f.welcome_msg,notes:f.notes,
       train_days:(f.train_days||[]).join(","),days_week:(f.train_days&&f.train_days.length)||client.days_week||3};
@@ -2565,7 +2567,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:22}}>
               <div><h1 className="mono" style={{fontSize:20,fontWeight:700,display:"flex",alignItems:"center",gap:10}}><Ico k="clients" size={32}/>Clientes</h1><p style={{color:"#94a3b8",fontSize:12,marginTop:3}}>{clients.length} activos{bajaClients.length?` · ${bajaClients.length} de baja`:""}{(()=>{const pend=(leads||[]).filter(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; return leads&&leads.length?` · ${leads.filter(l=>l.status!=="cliente").length} valoraciones${pend?` · ${pend} pendientes`:""}`:"";})()}</p></div>
               <div style={{display:"flex",gap:8}}>
-                <button className="btn ghost" style={{fontWeight:700,position:"relative"}} onClick={()=>setShowLeads(true)}>📋 Valoraciones{(()=>{const pend=(leads||[]).filter(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; return pend?<span style={{position:"absolute",top:-6,right:-6,minWidth:18,height:18,borderRadius:9,background:"#dc2626",color:"#fff",fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 5px"}}>{pend}</span>:null;})()}</button>
+                <button className="btn ghost" style={{fontWeight:700,position:"relative"}} onClick={()=>{setLeadsClient(null);setLeadsSel(null);setShowLeads(true);}}>📋 Valoraciones{(()=>{const pend=(leads||[]).filter(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; return pend?<span style={{position:"absolute",top:-6,right:-6,minWidth:18,height:18,borderRadius:9,background:"#dc2626",color:"#fff",fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 5px"}}>{pend}</span>:null;})()}</button>
                 <button className="btn sky" onClick={()=>setShowNC(true)}>+ Nuevo</button>
               </div>
             </div>
@@ -2712,7 +2714,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         {/* Private notes */}
                         <div style={{marginBottom:14}}>
                           <span className="lbl">NOTAS PRIVADAS (solo tú las ves)</span>
-                          <ProfileSummary client={c}/>
+                          <ProfileSummary client={c} body={clientBodyMap(leads,c.id)} onBody={()=>openValoracion(c,clientBodyMap(leads,c.id))}/>
                           <NotesEditor initialNotes={c.notes||""} onSave={(n)=>saveNotes(c.id,n)}/>
                         </div>
                         <div style={{fontSize:10,color:"#94a3b8",fontWeight:700,marginBottom:8}}>PRÓXIMAS SESIONES</div>
@@ -3352,7 +3354,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={()=>openValoracion(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions} roomCap={openAdd.time&&isWorkSlot(openAdd.date,openAdd.time)?capOf(openAdd.time):null}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -3365,7 +3367,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         onClose={()=>setSlotMenu(null)}/>}
       {openHour&&<HoursModal date={openHour.date} dates={openHour.dates} initialScope={openHour.scope} initialVis={openHour.vis} workSlots={weekHoursOf(config,1)} baseOf={baseOf} extraOf={extraOf} privOf={(d)=>extraPrivOf(config,d)} blocked={blocked} sessions={sessions} onApply={(...a)=>{ applyHours(...a); setSelDays([]); }} onClose={()=>setOpenHour(null)}/>}
       {showPhotos&&<PhotosModal client={showPhotos} loadAll={loadAll} notify={notify} onClose={()=>setShowPhotos(null)}/>}
-      {showLeads&&<LeadsModal leads={leadsClient?leads.filter(l=>l.converted_client_id===leadsClient.id):leads} client={leadsClient} onOpen={(l)=>{setShowLeads(false);setShowValoracion(l);}} onNew={()=>{setShowLeads(false);setShowValoracion(leadsClient?{date:activeDay,name:leadsClient.name,converted_client_id:leadsClient.id,status:"cliente"}:{date:activeDay});}} onClose={()=>{setShowLeads(false);setLeadsClient(null);}}/>}
+      {showLeads&&<LeadsModal leads={leadsClient?leads.filter(l=>l.converted_client_id===leadsClient.id):leads} client={leadsClient} initial={leadsSel} onOpen={(l)=>{setShowLeads(false);setLeadsSel(null);setShowValoracion(l);}} onNew={()=>{setShowLeads(false);setLeadsSel(null);setShowValoracion(leadsClient?{date:activeDay,name:leadsClient.name,converted_client_id:leadsClient.id,status:"cliente"}:{date:activeDay});}} onClose={()=>{setShowLeads(false);setLeadsClient(null);setLeadsSel(null);}}/>}
       <ExerciseHistoryHost assignedSessions={assignedSessions} assignedExercises={assignedExercises} coach notify={notify}/>
       <ExPhotoHost coach notify={notify}/>
       {bajaFor&&<BajaModal client={bajaFor} future={futureOf(bajaFor)} saving={saving} onConfirm={(r,cancel)=>darDeBaja(bajaFor,r,cancel)} onClose={()=>setBajaFor(null)}/>}
@@ -3384,7 +3386,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         </div>); })()}
       {showSummary&&<ClientSummaryModal client={showSummary} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
       {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={(targets,loads)=>copySessionTo(histView.client,histView.date,targets,loads)} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
-      {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
+      {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()}
+        prevMap={clientBodyMap(leads,showValoracion.converted_client_id,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
       {execData&&<SessionExecModal client={execData.client} date={execData.date} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setExecData(null)}/>}
       {classExec&&<ClassExecFull start={classExec.start} date={classExec.date} time={classExec.time} sessions={sessions} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setClassExec(null)}/>}
       {assignData&&<AssignTrainingModal client={assignData.client} date={assignData.date} sessionTemplates={sessionTemplates} templateExercises={templateExercises} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} loadAll={loadAll} notify={notify} onClose={()=>setAssignData(null)}/>}
@@ -3494,7 +3497,7 @@ const MOB_TESTS = [
   ["thomas","Thomas Test"],
   ["fadir","Fadir Test"],
 ];
-function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onDelete,onClose}) {
+function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSave,onConvert,onDelete,onClose}) {
   const [f,setF]=React.useState(()=>({
     id:lead&&lead.id, name:(lead&&lead.name)||"", age:(lead&&lead.age)||"", job:(lead&&lead.job)||"",
     experience:(lead&&lead.experience)||"", diet:(lead&&lead.diet)||"", injuries:(lead&&lead.injuries)||"",
@@ -3518,8 +3521,13 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
     </div>; };
   const G=(t,children)=><div style={{marginTop:6}}><div style={{fontSize:11,fontWeight:800,color:"#0284c7",margin:"8px 0 8px"}}>{t}</div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 10px"}}>{children}</div></div>;
   const setTest=(k,field,v)=>setF(x=>({...x,tests:{...x.tests,[k]:{...(x.tests[k]||{}),[field]:v}}}));
-  const build=()=>({...f, age:f.age?parseInt(f.age):null, weight:f.weight?parseFloat(f.weight):null,
-    profile:Object.fromEntries(Object.entries(f.profile||{}).filter(([,v])=>v!=null&&String(v).trim()!==""))});
+  // Mapa corporal: articulaciones con molestias o patologías (va dentro de tests, sin columna nueva).
+  const setBody=(m)=>setF(x=>({...x,tests:{...x.tests,body_map:m}}));
+  const nBody=bodyEntries(bodyMapOf(f)).length, nPrev=prevMap?bodyEntries(bodyMapOf(prevMap)).length:0;
+  const sx=gv("sex")==="mujer"?"f":gv("sex")==="hombre"?"m":(sexHint||"m");
+  const build=()=>{ const tests={...(f.tests||{})}, bm=bodyClean(bodyMapOf({tests})); if(Object.keys(bm).length) tests.body_map=bm; else delete tests.body_map;
+    return {...f, tests, age:f.age?parseInt(f.age):null, weight:f.weight?parseFloat(f.weight):null,
+      profile:Object.fromEntries(Object.entries(f.profile||{}).filter(([,v])=>v!=null&&String(v).trim()!==""))}; };
   const yaCliente=f.status==="cliente";
   const [showBono,setShowBono]=React.useState(false);
   const [bono,setBono]=React.useState(()=>({sessions:10,price:100,goal:(lead&&lead.profile&&lead.profile.goal)||"salud",days_week:3,next_payment:TODAY}));
@@ -3538,7 +3546,7 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:480,maxHeight:"92vh",overflowY:"auto"}}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:2}}>{full?"📋":"📅"} Valoración{f.name?` · ${f.name}`:""}</h2>
-        <p style={{fontSize:11,color:"#64748b",marginBottom:12}}>{yaCliente?"✅ Ya convertido en cliente":full?"Realizar la valoración — pesaje y tests.":"Agendar cita — nombre y datos personales (los tests se hacen después)."}</p>
+        <p style={{fontSize:11,color:"#64748b",marginBottom:12}}>{yaCliente?"✅ Ya convertido en cliente":full?"Realizar la valoración — mapa corporal, pesaje y tests.":"Agendar cita — nombre y datos personales (los tests se hacen después)."}</p>
         {yaCliente&&f.converted_client_id&&onGoClient&&clientName&&<button type="button" className="btn ghost" style={{width:"100%",padding:10,marginBottom:12,color:"#0f766e",border:"1px solid #b5e3da",background:"#e6f6f3",fontWeight:800,justifyContent:"center"}} onClick={()=>onGoClient(f.converted_client_id)}>🎉 Ya es cliente · ir a la ficha de {clientName.split(" ")[0]} ›</button>}
 
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,margin:"4px 0 2px"}}>
@@ -3564,11 +3572,20 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
           <div><span className="lbl">HORA</span><input className="inp" placeholder="10:00" value={f.time} onChange={e=>set("time",e.target.value)}/></div>
         </div>
 
-        {!full&&!yaCliente&&(
-          <button className="btn ghost" style={{width:"100%",padding:11,marginTop:12,color:"#0284c7",border:"1px dashed #bcd3ee"}} onClick={()=>setFull(true)}>▶ Realizar valoración ahora (pesaje y tests)</button>
+        {!full&&(
+          <button className="btn ghost" style={{width:"100%",padding:11,marginTop:12,color:"#0284c7",border:"1px dashed #bcd3ee"}} onClick={()=>setFull(true)}>▶ Realizar valoración ahora (mapa corporal, pesaje y tests)</button>
         )}
 
         {full&&<>
+        <div data-bodysec style={{marginTop:14}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:6}}>
+            <span style={{fontSize:11,fontWeight:800,color:"#0284c7"}}>🦴 MAPA CORPORAL · MOLESTIAS Y PATOLOGÍAS</span>
+            {nBody>0&&<span style={{fontSize:11,fontWeight:800,color:"#64748b",whiteSpace:"nowrap"}}>{nBody} zona{nBody!==1?"s":""}</span>}
+          </div>
+          {nPrev>0&&nBody===0&&<button type="button" data-bodycopy className="btn ghost" style={{width:"100%",padding:9,marginBottom:8,fontSize:12,fontWeight:700,color:"#7c3aed",border:"1px dashed #e0d2f5",justifyContent:"center"}}
+            onClick={()=>setBody(JSON.parse(JSON.stringify(bodyMapOf(prevMap))))}>↺ Copiar el de su valoración {prevMap.date?`del ${fmtDate(prevMap.date)}`:"anterior"} ({nPrev} zona{nPrev!==1?"s":""})</button>}
+          <JointMap map={bodyMapOf(f)} onChange={setBody} sex={sx}/>
+        </div>
         <div style={{fontSize:11,fontWeight:700,color:"#0284c7",margin:"14px 0 8px"}}>PARTE PRÁCTICA · PESAJE Y TESTS</div>
         <div style={{marginBottom:10}}><span className="lbl">PESAJE (kg)</span><input type="number" step="0.1" className="inp" value={f.weight} onChange={e=>set("weight",e.target.value)}/></div>
         <div style={{border:"1px solid #dbe2ec",borderRadius:10,overflow:"hidden"}}>
@@ -3628,9 +3645,9 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
     </div>
   );
 }
-function LeadsModal({leads,client,onOpen,onNew,onClose}) {
+function LeadsModal({leads,client,initial,onOpen,onNew,onClose}) {
   const list=(leads||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
-  const [sel,setSel]=React.useState(()=>client&&list.length===1?list[0]:null); // valoración en vista previa resumida
+  const [sel,setSel]=React.useState(()=>(initial&&list.find(l=>l.id===initial.id))||(client&&list.length===1?list[0]:null)); // valoración en vista previa resumida
   const statusPill=(l)=><span style={{fontSize:10,fontWeight:700,color:l.status==="cliente"?"#16a34a":l.status==="descartado"?"#dc2626":"#0284c7",background:(l.status==="cliente"?"#16a34a":l.status==="descartado"?"#dc2626":"#0284c7")+"14",borderRadius:20,padding:"2px 9px",flexShrink:0}}>{l.status==="cliente"?"✅ Cliente":l.status==="descartado"?"Descartado":"Lead"}</span>;
   // ── Vista previa resumida de una valoración ──
   if(sel){
@@ -3641,6 +3658,7 @@ function LeadsModal({leads,client,onOpen,onNew,onClose}) {
     const RC={bien:["🟢","#16a34a","#e2f4e8"],regular:["🟡","#ca8a04","#fbf1d8"],mal:["🔴","#dc2626","#fbe6e6"]};
     const done=valDone(l);
     const lp=(l.profile&&typeof l.profile==="object")?l.profile:{};
+    const bmap=bodyMapOf(l), nB=bodyEntries(bmap).length, bsx=lp.sex==="mujer"?"f":lp.sex==="hombre"?"m":(client?bodySexOf(client):"m");
     const pfl=(k)=>{ const d=PROFILE_FIELDS.find(x=>x.k===k)||LEAD_EXTRA[k]; return d?d.l:k; };
     const extraD=Object.entries(lp).filter(([k,v])=>v!=null&&String(v).trim()!==""&&k!=="goal"&&k!=="level").map(([k,v])=>[pfl(k),k==="sex"?({mujer:"Mujer",hombre:"Hombre",otro:"Otro"}[v]||v):k==="birth_date"?`${fmtDate(v)}${ageOf(v)!=null?` (${ageOf(v)} años)`:""}`:v]);
     const datos=[["Edad",l.age],["Trabajo",l.job],["Experiencia",l.experience],["Hábitos",l.diet],["Lesiones",l.injuries],["Disponibilidad",l.availability],
@@ -3669,6 +3687,13 @@ function LeadsModal({leads,client,onOpen,onNew,onClose}) {
                 </div>
               </div>
             )}
+            {nB>0&&<div data-bodyprev>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
+                <span className="lbl" style={{marginBottom:0}}>🦴 MAPA CORPORAL</span>
+                <span style={{fontSize:12,fontWeight:700,color:"#64748b"}}>{nB} zona{nB!==1?"s":""}</span>
+              </div>
+              <JointMap map={bmap} sex={bsx} readOnly width={150}/>
+            </div>}
             <div>
               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
                 <span className="lbl" style={{marginBottom:0}}>TESTS</span>
@@ -3712,7 +3737,7 @@ function LeadsModal({leads,client,onOpen,onNew,onClose}) {
               background:l.status==="cliente"?"#e2f4e8":"#f8fafc",border:`1px solid ${l.status==="cliente"?"#c9e6d1":"#e6ebf3"}`}}>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{fontSize:14,fontWeight:700,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.name||"(sin nombre)"}</div>
-                <div style={{fontSize:11,color:"#94a3b8"}}>{l.date?fmtDate(l.date):"sin fecha"}{l.time?` · ${l.time}`:""} · {done?<span style={{color:"#16a34a",fontWeight:700}}>✓ {b}·{r}·{m}</span>:"pendiente"}</div>
+                <div style={{fontSize:11,color:"#94a3b8"}}>{l.date?fmtDate(l.date):"sin fecha"}{l.time?` · ${l.time}`:""} · {done?<span style={{color:"#16a34a",fontWeight:700}}>✓ {b}·{r}·{m}</span>:"pendiente"}{(()=>{ const nb=bodyEntries(bodyMapOf(l)).length; return nb?<span data-bodycount={nb} style={{color:"#9a3412",fontWeight:700}}> · 🦴 {nb}</span>:null; })()}</div>
               </div>
               {statusPill(l)}
               <span style={{fontSize:15,color:"#c4b0e8",flexShrink:0}}>›</span>
@@ -5610,7 +5635,7 @@ const PLATE_SET=[25,20,15,10,5,2.5,1.25];
 const PLATE_COL={25:["#d8392f","#fff"],20:["#2f63d8","#fff"],15:["#e8c020","#1a1a1a"],10:["#2ca84f","#fff"],5:["#eef0f4","#1a1a1a"],2.5:["#1f2230","#fff"],1.25:["#9aa0b0","#1a1a1a"]};
 // Peso de la barra según el material del ejercicio (null = no lleva discos).
 const barKgOf=(name)=>{ name=exBase(name); if(/mancuern|kettlebell|goblet|polea|m[áa]quina|jal[óo]n/i.test(String(name||""))) return null;
-  const eq=equipmentOf(name); return eq==="barraz"?10:eq==="safetybar"?25:eq==="multipower"?15:(eq==="barra"||eq==="rackpines")?20:null; };
+  const eq=equipmentOf(name); return eq==="barraz"?10:eq==="safetybar"?25:eq==="multipower"?20:(eq==="barra"||eq==="rackpines")?20:null; };
 const platesFor=(kg,bar)=>{ let side=Math.round(((Number(kg)||0)-bar)/2*100)/100; const out=[]; if(side<=0) return {out,rest:0};
   for(const p of PLATE_SET){ while(side>=p-1e-9){ out.push(p); side=Math.round((side-p)*100)/100; } } return {out,rest:side}; };
 // Fila compacta: «barra 20 · por lado: [20][10][2.5]»
@@ -5673,7 +5698,7 @@ function ClassPrep({rows}){
       {other.map((x,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:7,padding:"4px 0",borderTop:i?"1px solid #eef1f6":"none"}}>
         {who(x.c)}<span style={{flex:1,minWidth:0,fontSize:12,fontWeight:700,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.name}</span>
         <span className="mono" style={{fontSize:12,fontWeight:800,color:"#ca8a04",whiteSpace:"nowrap"}}>{x.kgs.map(fmt).join(" → ")} kg</span></div>)}</Sec>}
-    <div style={{fontSize:10,color:"#94a3b8",marginTop:9}}>Sale de las cargas asignadas (y los pesos cambiados por serie). Discos: 25 rojo · 20 azul · 15 amarillo · 10 verde · 5 · 2,5 · 1,25. Barra recta 20 kg · Z 10 · SSB 25 · multipower 15. Con subida, los discos son los de la carga más alta.</div>
+    <div style={{fontSize:10,color:"#94a3b8",marginTop:9}}>Sale de las cargas asignadas (y los pesos cambiados por serie). Discos: 25 rojo · 20 azul · 15 amarillo · 10 verde · 5 · 2,5 · 1,25. Barra recta 20 kg · Z 10 · SSB 25 · multipower 20. Con subida, los discos son los de la carga más alta.</div>
   </details>;
 }
 // Menú de acciones compacto: un botón (⋯ o ＋) que despliega las opciones.
@@ -6011,10 +6036,11 @@ function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPhotos,onMe
   const vals=(leads||[]).filter(l=>l.converted_client_id===client.id);
   const lastVal=vals.map(l=>l.date||String(l.created_at||"").slice(0,10)).filter(Boolean).sort().pop();
   const meas=(progress||[]).filter(p=>p.client_id===client.id&&p.date), lastMeas=meas.map(p=>p.date).sort().pop();
+  const bm=clientBodyMap(leads,client.id), nB=bm?bodyEntries(bodyMapOf(bm)).length:0;
   const it=(k,ic,t,sub,fn,col)=>({k,ic,t,sub,fn,col,attr:{"data-datos":k}});
   return <OptionGrid data-datosmenu={client.id} items={[
     it("datos","✏️","Datos personales","Contacto, objetivo, días, dieta y notas",onEdit,"#0284c7"),
-    it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha"):"Sin valoración · crear una",onValoracion,"#7c3aed"),
+    it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha")+(nB?` · 🦴 ${nB} zona${nB!==1?"s":""}`:""):"Sin valoración · crear una",onValoracion,"#7c3aed"),
     it("fotos","📸","Fotos","Progreso: antes y después",onPhotos,"#0891b2"),
     it("medidas","📏","Medidas",meas.length?`${meas.length} registro${meas.length!==1?"s":""} · último: ${fmtDate(lastMeas)}`:"Sin medidas aún",onMeasures,"#0891b2"),
   ]}/>;
@@ -6171,7 +6197,7 @@ function ClientQuickView({leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,al
           🙈 <b>Privado en la agenda:</b> los demás atletas lo ven como «Atleta» (sin nombre ni foto)
         </label>
 
-        <ProfileSummary client={client} compact/>
+        <ProfileSummary client={client} compact body={clientBodyMap(leads,client.id)} onBody={onValoracion?()=>onValoracion(clientBodyMap(leads,client.id)):null}/>
         {isHybrid(client)&&<HybridBox client={client} date={date} loadAll={loadAll} notify={notify}/>}
         <DietCoachBox client={client} onEdit={onEditData}/>
         <div style={{marginBottom:14}}>
@@ -8855,14 +8881,21 @@ const leadProfile = (l) => { if(!l) return {}; const t=(v)=>v!=null&&String(v).t
 // Rellena solo lo que está vacío en la ficha (nunca pisa lo que ya escribiste).
 const mergeLeadProfile = (prof, l) => { const out={...(prof||{})}; Object.entries(leadProfile(l)).forEach(([k,v])=>{ if(out[k]==null||String(out[k]).trim()==="") out[k]=v; }); if(l&&l.id) out.lead_id=l.id; if(l&&l.date&&!out.eval_date) out.eval_date=l.date; return out; };
 // Resumen corto de la ficha (edad, altura, lesiones…) para la ficha rápida y Clientes.
-function ProfileSummary({client,compact}){
+function ProfileSummary({client,compact,body,onBody}){
   const p=profileOf(client), age=ageOf(p.birth_date)!=null?ageOf(p.birth_date):(parseInt(p.age)||null);
   const bits=[age!=null?`${age} años`:null,p.sex?({mujer:"Mujer",hombre:"Hombre",otro:"Otro"}[p.sex]):null,p.height_cm?`${p.height_cm} cm`:null,p.occupation||null].filter(Boolean);
   const alerts=[p.injuries?["🩹 Lesiones",p.injuries]:null,p.medical?["💊 Médico",p.medical]:null].filter(Boolean);
-  if(!bits.length&&!alerts.length&&!p.goal_detail&&!p.emergency_name&&!p.experience&&!p.diet&&!p.availability) return null;
+  const bents=body?bodyEntries(bodyMapOf(body)):[]; // mapa corporal de su última valoración
+  if(!bits.length&&!alerts.length&&!bents.length&&!p.goal_detail&&!p.emergency_name&&!p.experience&&!p.diet&&!p.availability) return null;
   return <div style={{background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"9px 11px",marginBottom:compact?10:14,fontSize:12,color:"#334155",lineHeight:1.45}}>
     {bits.length>0&&<div style={{fontWeight:700,color:"#0f172a"}}>{bits.join(" · ")}</div>}
     {alerts.map(([l,v])=><div key={l} style={{marginTop:3,color:"#9a3412"}}><b>{l}:</b> {v}</div>)}
+    {bents.length>0&&<div data-bodysum={bents.length} role={onBody?"button":undefined} tabIndex={onBody?0:undefined} onClick={onBody||undefined}
+      onKeyDown={onBody?(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onBody(); } }:undefined}
+      title={onBody?"Ver el mapa corporal de su valoración":undefined} style={{marginTop:3,color:"#9a3412",cursor:onBody?"pointer":"default"}}>
+      <b>🦴 Mapa corporal:</b> {bodyByHeat(bents).map((e,i)=><React.Fragment key={e.id}>{i?", ":""}<span style={{whiteSpace:"nowrap"}}><span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:heatColor(e.heat),marginRight:4,verticalAlign:"middle"}}/>{e.short} <b>{heatTxt(e.heat)}</b></span></React.Fragment>)}
+      {onBody&&<>{" "}<span style={{color:"#0284c7",fontWeight:700,whiteSpace:"nowrap"}}>· ver ›</span></>}
+    </div>}
     {p.goal_detail&&<div style={{marginTop:3}}><b>🎯 Objetivo:</b> {p.goal_detail}</div>}
     {!compact&&p.experience&&<div style={{marginTop:3}}><b>🏃 Experiencia:</b> {p.experience}</div>}
     {!compact&&p.diet&&<div style={{marginTop:3}}><b>🍽️ Hábitos:</b> {p.diet}</div>}
@@ -9913,7 +9946,7 @@ function AthleteTutorial({client,config,hybrid,approve,onClose,onGo}){
     {ic:"👋",t:`¡Hola, ${first}!`,d:`Bienvenido/a a ${GYM_NAME}. En 1 minuto te enseñamos cómo funciona el gimnasio y tu app.`,pts:["Desliza o pulsa «Siguiente»","Puedes volver a verlo con el botón ? del Inicio"]},
     {ic:"🏋️",t:"Así son las clases",d:`Clases de 1 hora en grupos pequeños: como máximo ${cap} personas por hora.`,pts:["Cada persona hace su propio entreno, preparado por tu coach para ti","Tu coach te corrige y ajusta las cargas en la sala"]},
     {ic:"🎟️",t:"Tu bono",d:tot?`Tu bono tiene ${tot} sesiones. Cada clase que reservas se descuenta del bono.`:"Cada clase que reservas se descuenta de tu bono.",pts:["En Inicio ves cuántas te quedan, cuántas tienes reservadas y las libres",hybrid?"Modalidad híbrida: además reservas días «open» para entrenar por tu cuenta":"Cuando te quede poco, renuévalo con tu coach"],nav:"inicio"},
-    {ic:"＋",t:"Reservar una clase",d:"Pulsa el botón naranja ＋ de abajo, toca las horas que quieras de la semana y confirma.",pts:[approve?"Tu coach recibe la solicitud y te la aprueba: mientras, aparece como «pendiente» y tu plaza queda guardada":"La clase queda reservada al momento","Si una hora está llena, apúntate a la lista de espera y te avisamos si se libera"],nav:"reservar"},
+    {ic:"＋",t:"Reservar una clase",d:"Pulsa el botón naranja ＋ de abajo, toca las horas que quieras de la semana y confirma.",pts:[approve?"Tu coach recibe la solicitud y te la aprueba: mientras, aparece como «pendiente» y tu plaza queda guardada":"La clase queda reservada al momento","Si una hora está llena, apúntate a la lista de espera y te avisamos si se libera",`¿Te surge algo? Arrastra tu clase a otra hora o día (hasta ${(config&&config.moveHours!=null)?Number(config.moveHours):6} h antes)`],nav:"reservar"},
     {ic:"⚡",t:"Tu entreno del día",d:"En Entreno ves lo que te toca hoy: ejercicios, series, repeticiones, peso y descanso.",pts:["Marca cada serie al terminarla y salta el crono de descanso","RIR = repeticiones que te quedan «en reserva» al acabar la serie","En «Próximas» ves lo que harás en tus siguientes clases"],nav:"entreno"},
     {ic:"📈",t:"Tu progreso",d:"En Progreso ves cómo mejoras: fuerza, récords, kilos levantados y tu nivel por músculo.",pts:["También tus medidas y fotos de antes y después","Toca un ejercicio para ver toda su evolución"],nav:"progreso"},
     {ic:"🥗",t:"Dieta y comunidad",d:"Si tu coach te pone un plan, en Inicio marcas tus comidas y los vasos de agua.",pts:["En Comunidad compartes tus logros con el resto del equipo","¿Dudas? Pulsa «Tu coach» en el Inicio y le escribes por WhatsApp"],nav:"comunidad"},
@@ -10793,6 +10826,231 @@ function BodyViewer({lv,sel,onPick,sex,height}){
   </div>;
 }
 
+// ── MAPA DE ARTICULACIONES (valoración) ─────────────────────────────────────
+// En la valoración se marcan sobre el mismo muñeco (de frente y de espaldas) las molestias
+// y patologías de cada articulación. En una misma puede haber varias, cada una con su tipo,
+// su intensidad (0–10) y una nota. El muñeco es un mapa de calor: cada articulación brilla
+// según su intensidad y, si tiene varias, más (se combinan sin pasar de 10).
+// Se guarda en la propia valoración: leads.tests.body_map = {articulación:[{t,i,n}, …]}.
+// [id, nombre, corto]
+const BODY_JOINTS = [
+  ["cervical","Cervical","Cervical"],["dorsal","Dorsal","Dorsal"],["lumbar","Lumbar","Lumbar"],["sacro","Sacroilíaca","Sacroilíaca"],
+  ["hombro_d","Hombro derecho","Hombro dcho."],["hombro_i","Hombro izquierdo","Hombro izq."],
+  ["codo_d","Codo derecho","Codo dcho."],["codo_i","Codo izquierdo","Codo izq."],
+  ["muneca_d","Muñeca derecha","Muñeca dcha."],["muneca_i","Muñeca izquierda","Muñeca izq."],
+  ["mano_d","Mano derecha","Mano dcha."],["mano_i","Mano izquierda","Mano izq."],
+  ["cadera_d","Cadera derecha","Cadera dcha."],["cadera_i","Cadera izquierda","Cadera izq."],
+  ["rodilla_d","Rodilla derecha","Rodilla dcha."],["rodilla_i","Rodilla izquierda","Rodilla izq."],
+  ["tobillo_d","Tobillo derecho","Tobillo dcho."],["tobillo_i","Tobillo izquierdo","Tobillo izq."],
+  ["pie_d","Pie derecho","Pie dcho."],["pie_i","Pie izquierdo","Pie izq."],
+];
+// [clave, nombre, color, intensidad al elegirlo, nombre corto]
+const BODY_TYPES = [
+  ["molestia","Molestia","#facc15",3,"Molestia"],
+  ["dolor","Dolor","#fb923c",6,"Dolor"],
+  ["lesion","Lesión / patología","#f43f5e",8,"Lesión / patología"],
+  ["operado","Operado","#a78bfa",3,"Operado"],
+  ["antigua","Antigua · ya no molesta","#94a3b8",0,"Antigua"],
+];
+// Lo más habitual en cada zona, para apuntarlo con un toque.
+const BODY_HINTS = {
+  cervical:["Cervicalgia","Hernia / protrusión","Rectificación"],
+  dorsal:["Dorsalgia","Hipercifosis","Escoliosis"],
+  lumbar:["Lumbalgia","Hernia / protrusión","Ciática"],
+  sacro:["Sacroileítis","Coxis"],
+  hombro:["Tendinopatía del manguito","Pinzamiento subacromial","Luxación","Hombro congelado"],
+  codo:["Epicondilitis","Epitrocleítis","Bursitis"],
+  muneca:["Túnel carpiano","Esguince","Tendinitis de De Quervain"],
+  mano:["Artrosis / rizartrosis","Dedo en resorte"],
+  cadera:["Pinzamiento femoroacetabular","Bursitis trocantérea","Artrosis","Prótesis"],
+  rodilla:["Condromalacia rotuliana","Menisco","Ligamento cruzado","Tendinopatía rotuliana","Prótesis"],
+  tobillo:["Esguince","Inestabilidad","Tendinopatía de Aquiles"],
+  pie:["Fascitis plantar","Juanete (hallux valgus)","Metatarsalgia","Pie plano"],
+};
+const bodyType = (t) => BODY_TYPES.find(x=>x[0]===t)||BODY_TYPES[0];
+const bodyMapOf = (l) => { const m=l&&l.tests&&typeof l.tests==="object"?l.tests.body_map:null; return m&&typeof m==="object"&&!Array.isArray(m)?m:{}; };
+// Lo guardado en una articulación, tal cual: lista de {t,i,n} (un objeto suelto cuenta como una).
+const bodyRaw = (v) => Array.isArray(v)?v.filter(x=>x&&typeof x==="object"):(v&&typeof v==="object"?[v]:[]);
+const bodyHasI = (x) => !!x&&x.i!=null&&x.i!==""&&Number.isFinite(Number(x.i));
+const bodyIntOf = (x) => bodyHasI(x)?Math.max(0,Math.min(10,Math.round(Number(x.i)))):bodyType(x&&x.t)[3];
+// Molestias de una articulación, limpias: [{t,i,n}].
+const bodyIssues = (v) => bodyRaw(v).filter(x=>x.t||bodyHasI(x)||String(x.n||"").trim())
+  .map(x=>({t:bodyType(x.t)[0],i:bodyIntOf(x),n:String(x.n||"").trim()}));
+// Calor de una articulación (0–10): con una molestia, su intensidad; cada una más lo sube, sin pasar de 10.
+const bodyHeat = (iss) => iss.length?10*(1-iss.reduce((p,x)=>p*(1-x.i/10),1)):0;
+const heatTxt = (h) => String(Math.round(h));
+// Articulaciones marcadas, de la cabeza a los pies: {id,name,short,issues,heat}.
+const bodyEntries = (m) => BODY_JOINTS.map(([id,name,short])=>{ const issues=bodyIssues(m&&m[id]); return issues.length?{id,name,short,issues,heat:bodyHeat(issues)}:null; }).filter(Boolean);
+const bodyByHeat = (ents) => ents.slice().sort((a,b)=>b.heat-a.heat);
+// El mapa tal y como se guarda: {articulación:[{t,i,n}]} (lo antiguo pasa al formato nuevo).
+const bodyClean = (m) => Object.fromEntries(bodyEntries(m).map(e=>[e.id,e.issues]));
+// Color del calor: gris (0) → amarillo → naranja → rojo (10).
+const HEAT_STOPS = [[0,[148,163,184]],[1,[254,240,138]],[3,[250,204,21]],[5,[251,146,60]],[7,[244,63,94]],[10,[255,23,68]]];
+const heatColor = (h) => { const v=Math.max(0,Math.min(10,Number(h)||0)); let a=HEAT_STOPS[0], b=HEAT_STOPS[HEAT_STOPS.length-1];
+  for(let k=1;k<HEAT_STOPS.length;k++){ if(v<=HEAT_STOPS[k][0]){ a=HEAT_STOPS[k-1]; b=HEAT_STOPS[k]; break; } }
+  const f=b[0]===a[0]?0:(v-a[0])/(b[0]-a[0]); return "#"+a[1].map((c,k)=>Math.round(c+(b[1][k]-c)*f).toString(16).padStart(2,"0")).join(""); };
+const heatInk = (h) => h>=6?"#ffffff":"#1c1917";
+// La valoración más reciente de un cliente que tenga el mapa rellenado.
+const clientBodyMap = (leads,cid,exceptId) => !cid?null:(leads||[]).filter(l=>l&&l.converted_client_id===cid&&(exceptId==null||l.id!==exceptId)&&bodyEntries(bodyMapOf(l)).length)
+  .sort((a,b)=>String(b.date||b.created_at||"").localeCompare(String(a.date||a.created_at||"")))[0]||null;
+// Dónde cae cada articulación en el muñeco (coordenadas de su viewBox). Se da el punto de la
+// izquierda de la pantalla y el otro sale en espejo (ax − x). De frente, la izquierda de la
+// pantalla es su lado derecho; de espaldas, su izquierdo.
+const JOINT_FIG = {
+  mf:{vb:"40 80 648 1275",ax:728,front:true,c:{},l:{hombro:[238,336],codo:[204,503],muneca:[132,690],mano:[100,770],cadera:[290,660],rodilla:[296,1005],tobillo:[293,1238],pie:[262,1318]}},
+  mb:{vb:"760 80 648 1275",ax:2167,c:{cervical:[1083,272],dorsal:[1083,420],lumbar:[1083,575],sacro:[1083,660]},l:{hombro:[947,345],codo:[905,540],muneca:[850,690],cadera:[1000,690],rodilla:[1007,985],tobillo:[1006,1290]}},
+  ff:{vb:"-5 -5 650 1445",ax:641,front:true,c:{},l:{hombro:[200,325],codo:[165,490],muneca:[75,652],mano:[36,728],cadera:[255,625],rodilla:[265,1020],tobillo:[275,1330],pie:[248,1412]}},
+  fb:{vb:"818 -5 650 1445",ax:2285,c:{cervical:[1142,262],dorsal:[1142,400],lumbar:[1142,560],sacro:[1142,640]},l:{hombro:[1024,330],codo:[985,498],muneca:[895,650],cadera:[1045,680],rodilla:[1078,995],tobillo:[1090,1355]}},
+};
+const jointPts = (k) => { const f=JOINT_FIG[k], [a,b]=f.front?["_d","_i"]:["_i","_d"];
+  return [...Object.entries(f.c).map(([id,[x,y]])=>[id,x,y]),...Object.entries(f.l).flatMap(([j,[x,y]])=>[[j+a,x,y],[j+b,f.ax-x,y]])]; };
+// Silueta del muñeco (sin interacción): músculos algo más claros que la estructura.
+function JointFigure({k}){
+  return React.useMemo(()=><g aria-hidden="true">{BODY_KL[k].map((p,pi)=>{ const mus=!!(BODY_KL_FRONT[p.s]||BODY_KL_BACK[p.s]);
+    return <g key={pi}>{p.d.map((d,di)=><path key={di} d={d} fill={mus?"#353b52":"#272b38"} stroke="#11131b" strokeWidth={1.4} strokeLinejoin="round"/>)}</g>; })}</g>,[k]);
+}
+// map: {id:[{t,i,n}]} · onChange(nuevoMapa) · sex "f"|"m" · readOnly: solo ver · width: ancho máx. de cada muñeco.
+function JointMap({map,onChange,sex,readOnly,width}){
+  const m=(map&&typeof map==="object")?map:{};
+  const ents=bodyEntries(m), byId={}; ents.forEach(e=>{ byId[e.id]=e; });
+  const [sel,setSel]=React.useState(null), [adding,setAdding]=React.useState(false), [openIss,setOpenIss]=React.useState(null), edRef=React.useRef(null);
+  const uid=String(React.useId()).replace(/[^a-zA-Z0-9]/g,"");
+  React.useEffect(()=>{ const el=edRef.current; if(sel&&el&&el.scrollIntoView) el.scrollIntoView({block:"nearest",behavior:"smooth"}); },[sel]);
+  const fem=sex==="f";
+  // Cambia (o añade, si k es la siguiente) una molestia de la articulación.
+  const putIssue=(id,k,patch)=>{ const raw=bodyRaw(m[id]).map(x=>({...x}));
+    if(k>=raw.length){ const t=patch.t||"molestia"; raw.push({t,i:bodyType(t)[3],n:"",...patch}); setAdding(false); setOpenIss(raw.length-1); }
+    else raw[k]={...raw[k],...patch};
+    const keep=raw.filter(x=>x.t||bodyHasI(x)||String(x.n||"").trim()), next={...m};
+    if(keep.length) next[id]=keep; else delete next[id]; onChange&&onChange(next); };
+  const delIssue=(id,k)=>{ const raw=bodyRaw(m[id]).filter((_,j)=>j!==k), next={...m}; setAdding(false); setOpenIss(raw.length===1?0:null);
+    if(raw.length) next[id]=raw; else { delete next[id]; setSel(null); } onChange&&onChange(next); };
+  // Al cambiar el tipo, la intensidad pasa a la de ese tipo salvo que ya la hayas ajustado a mano.
+  const setType=(id,k,t)=>{ const x=bodyRaw(m[id])[k], keepI=!!x&&bodyHasI(x)&&!(x.t&&Number(x.i)===bodyType(x.t)[3]);
+    putIssue(id,k,{t,...(keepI?{}:{i:bodyType(t)[3]})}); };
+  // Al abrir una articulación con una sola molestia, se abre esa; con varias, salen en resumen.
+  const pick=(id)=>{ const nx=sel===id?null:id; setAdding(false); setSel(nx); setOpenIss(nx&&bodyRaw(m[nx]).length===1?0:null); };
+  // Se elige la articulación más cercana al toque: zonas grandes aunque los puntos sean pequeños.
+  const tapAt=(e,pts)=>{ if(readOnly) return; const svg=e.currentTarget, ctm=svg.getScreenCTM&&svg.getScreenCTM(); if(!ctm) return;
+    const pt=svg.createSVGPoint(); pt.x=e.clientX; pt.y=e.clientY; const p=pt.matrixTransform(ctm.inverse());
+    let best=null,bd=Infinity; pts.forEach(([id,x,y])=>{ const d=Math.hypot(x-p.x,y-p.y); if(d<bd){ bd=d; best=id; } });
+    if(best&&bd<150) pick(best); };
+  const fig=(front)=>{ const key=(fem?"f":"m")+(front?"f":"b"), F=JOINT_FIG[key], pts=jointPts(key), gp=uid+(front?"f":"b");
+    const hot=pts.filter(([id])=>byId[id]&&byId[id].heat>0);
+    return <div key={key} style={{flex:1,minWidth:0,maxWidth:width||210}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:9.5,fontWeight:800,letterSpacing:.5,color:"#6b6b78",padding:"0 2px 3px"}}>
+        <span>{front?"DCHA":"IZQ"}</span><span style={{color:"#a3a3af",fontSize:10.5}}>{front?"FRENTE":"ESPALDA"}</span><span>{front?"IZQ":"DCHA"}</span>
+      </div>
+      <svg viewBox={F.vb} data-jview={front?"front":"back"} onClick={(e)=>tapAt(e,pts)} role={readOnly?"img":"group"} aria-label={`Muñeco ${front?"de frente":"de espaldas"}`}
+        style={{display:"block",width:"100%",height:"auto",cursor:readOnly?"default":"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent",filter:"drop-shadow(0 3px 6px rgba(0,0,0,.5))"}}>
+        <defs>{hot.map(([id])=>{ const c=heatColor(byId[id].heat), h=byId[id].heat;
+          return <radialGradient key={id} id={gp+id}><stop offset="0%" stopColor={c} stopOpacity={Math.min(.95,.42+.055*h)}/><stop offset="38%" stopColor={c} stopOpacity={Math.min(.7,.2+.05*h)}/><stop offset="100%" stopColor={c} stopOpacity={0}/></radialGradient>; })}</defs>
+        <JointFigure k={key}/>
+        {/* Mapa de calor: un halo por articulación, más grande y vivo cuanto más intensa; los halos se suman. */}
+        <g style={{mixBlendMode:"screen",pointerEvents:"none"}}>{hot.map(([id,x,y])=>{ const h=byId[id].heat;
+          return <circle key={id} data-glow={id} data-heat={heatTxt(h)} cx={x} cy={y} r={60+11*h} fill={`url(#${gp+id})`}/>; })}</g>
+        {pts.map(([id,x,y])=>{ const e=byId[id], on=sel===id; if(readOnly&&!e) return null;
+          const J=BODY_JOINTS.find(j=>j[0]===id), c=e?heatColor(e.heat):null, n=e?e.issues.length:0;
+          return <g key={id} data-joint={id} data-marked={e?"1":undefined} data-heat={e?heatTxt(e.heat):undefined}
+            {...(readOnly?{}:{role:"button",tabIndex:0,"aria-label":`${J?J[1]:id}${e?` · intensidad ${heatTxt(e.heat)} de 10${n>1?` · ${n} molestias`:""}`:""}`,"aria-pressed":on,onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(id); } }})}>
+            {on&&<circle cx={x} cy={y} r={58} fill="rgba(255,255,255,.14)" stroke="#ffffff" strokeWidth={9}/>}
+            {e?<><circle cx={x} cy={y} r={40} fill={c} stroke="#0b0b0e" strokeWidth={7}/>
+                <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={heatTxt(e.heat).length>1?38:46} fontWeight={800} fill={heatInk(e.heat)} style={{pointerEvents:"none"}}>{heatTxt(e.heat)}</text>
+                {n>1&&<g data-count={n} style={{pointerEvents:"none"}}><circle cx={x+36} cy={y-36} r={24} fill="#f4f4f6" stroke="#0b0b0e" strokeWidth={5}/>
+                  <text x={x+36} y={y-36} textAnchor="middle" dominantBaseline="central" fontSize={30} fontWeight={800} fill="#0b0b0e">{n}</text></g>}</>
+              :<circle cx={x} cy={y} r={17} fill="rgba(11,11,14,.55)" stroke="#c4c4ce" strokeWidth={6}/>}
+          </g>; })}
+      </svg>
+    </div>; };
+  // ── Ficha de la articulación elegida: una tarjeta por molestia (tipo, intensidad, nota) ──
+  const J=sel?BODY_JOINTS.find(j=>j[0]===sel):null, raw=sel?bodyRaw(m[sel]):[], selE=sel?byId[sel]:null;
+  const hints=sel?(BODY_HINTS[sel.replace(/_[di]$/,"")]||[]):[];
+  const sbtn={padding:"6px 11px",borderRadius:9,fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",border:"1px solid rgba(255,255,255,.14)",background:"rgba(255,255,255,.06)",color:"#f4f4f6",flexShrink:0};
+  const issueCard=(x,k)=>{ const isNew=!x, t=x?bodyType(x.t)[0]:null, iv=x?bodyIntOf(x):null, note=String((x&&x.n)||"");
+    const has=(h)=>note.toLowerCase().includes(h.toLowerCase());
+    return <div key={k} data-issue={k} data-new={isNew?"1":undefined} style={{border:`1px solid ${isNew?"rgba(255,255,255,.1)":heatColor(iv)+"66"}`,borderRadius:11,padding:"8px 9px",marginTop:8,background:"rgba(255,255,255,.025)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:7}}>
+        <span {...(!isNew&&raw.length>1?{role:"button",tabIndex:0,"data-issuefold":k,"aria-expanded":true,onClick:()=>setOpenIss(null),onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); setOpenIss(null); } }}:{})}
+          style={{flex:1,minWidth:0,fontSize:11,fontWeight:800,letterSpacing:.4,color:"#a3a3af",cursor:!isNew&&raw.length>1?"pointer":"default"}}>{isNew?(raw.length?"OTRA MOLESTIA / PATOLOGÍA":"¿QUÉ TIENE?"):`${k+1}ª · ${bodyType(t)[1].toUpperCase()} · ${iv}/10`}{!isNew&&raw.length>1?" ▴":""}</span>
+        {!isNew&&<button type="button" data-issuedel={k} onClick={()=>delIssue(sel,k)} aria-label={`Quitar la ${k+1}ª`} style={{...sbtn,padding:"4px 9px",fontSize:11,color:"#f87171",borderColor:"rgba(248,113,113,.35)",background:"rgba(248,113,113,.08)"}}>🗑 Quitar</button>}
+        {isNew&&raw.length>0&&<button type="button" data-issuecancel onClick={()=>{ setAdding(false); setOpenIss(raw.length===1?0:null); }} style={{...sbtn,padding:"4px 9px",fontSize:11}}>Cancelar</button>}
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:5}}>{BODY_TYPES.map(T=>{ const on=t===T[0];
+        return <button key={T[0]} type="button" data-jtype={T[0]} aria-pressed={on} onClick={()=>setType(sel,k,T[0])}
+          style={{display:"inline-flex",alignItems:"center",gap:6,padding:"6px 10px",borderRadius:999,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
+            border:`1px solid ${on?T[2]:"rgba(255,255,255,.12)"}`,background:on?T[2]+"26":"rgba(255,255,255,.04)",color:on?T[2]:"#c4c4ce"}}>
+          <span style={{width:9,height:9,borderRadius:"50%",background:T[2],flexShrink:0}}/>{T[4]}</button>; })}</div>
+      <div style={{fontSize:10.5,fontWeight:800,letterSpacing:.4,color:"#7c7c88",margin:"9px 0 4px"}}>INTENSIDAD{iv!=null?<span style={{color:heatColor(iv)}}> · {iv}/10</span>:null} <span style={{fontWeight:600,letterSpacing:0}}>(0 nada · 10 máxima)</span></div>
+      <div role="radiogroup" aria-label="Intensidad de 0 a 10" style={{display:"flex",gap:3}}>
+        {Array.from({length:11},(_,v)=>{ const on=iv===v, c=heatColor(v);
+          return <button key={v} type="button" role="radio" aria-checked={on} data-jint={v} onClick={()=>putIssue(sel,k,{i:v})}
+            style={{flex:1,minWidth:0,height:30,padding:0,borderRadius:7,fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",
+              border:on?"2px solid #ffffff":"1px solid rgba(255,255,255,.08)",background:on?c:c+"30",color:on?heatInk(v):"#c4c4ce",boxShadow:on?`0 0 12px ${c}`:"none"}}>{v}</button>; })}
+      </div>
+      <textarea className="inp" data-jointnote rows={2} value={note} onChange={e=>putIssue(sel,k,{n:e.target.value})}
+        placeholder="¿Qué tiene? Diagnóstico, desde cuándo, cuándo le duele, qué evitar…" style={{marginTop:8,fontSize:13,resize:"vertical"}}/>
+      {hints.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:5,marginTop:7,alignItems:"center"}}>
+        <span style={{fontSize:10.5,color:"#7c7c88",fontWeight:700}}>Rápido:</span>
+        {hints.map(h=>{ const ya=has(h); return <button key={h} type="button" data-jhint={h} disabled={ya} onClick={()=>putIssue(sel,k,{n:note.trim()?`${note.trim()}, ${h}`:h})}
+          style={{padding:"4px 9px",borderRadius:999,fontSize:11,fontWeight:600,cursor:ya?"default":"pointer",fontFamily:"inherit",background:"transparent",
+            border:`1px dashed ${ya?"rgba(255,255,255,.08)":"rgba(255,255,255,.2)"}`,color:ya?"#5a5a65":"#c4c4ce"}}>{ya?"✓ ":"+ "}{h}</button>; })}
+      </div>}
+    </div>; };
+  const issueRow=(x,k)=>{ const T=bodyType(x.t), iv=bodyIntOf(x), note=String(x.n||"").trim();
+    return <button key={k} type="button" data-issuerowc={k} onClick={()=>{ setAdding(false); setOpenIss(k); }}
+      style={{width:"100%",display:"flex",alignItems:"center",gap:8,textAlign:"left",marginTop:8,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontFamily:"inherit",
+        border:`1px solid ${heatColor(iv)}55`,background:"rgba(255,255,255,.03)",color:"#a3a3af"}}>
+      <span style={{width:9,height:9,borderRadius:"50%",background:T[2],flexShrink:0}}/>
+      <span style={{flex:1,minWidth:0,fontSize:12.5,lineHeight:1.35,wordBreak:"break-word"}}><b style={{color:"#e4e4ea"}}>{k+1}ª</b> <b style={{color:T[2]}}>{T[1]}</b> <b style={{color:heatColor(iv)}}>{iv}/10</b>{note?` · ${note}`:""}</span>
+      <span aria-hidden="true" style={{fontSize:12,flexShrink:0}}>✏️</span>
+    </button>; };
+  const legend=<div data-heatlegend style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,marginTop:6,fontSize:10,fontWeight:700,color:"#7c7c88"}}>
+    <span>Intensidad</span><span>0</span>
+    <span style={{width:120,height:7,borderRadius:4,background:`linear-gradient(90deg,${[0,1,3,5,7,10].map(heatColor).join(",")})`}}/>
+    <span>10</span>
+  </div>;
+  return <div data-jointmap={readOnly?"ro":"edit"}>
+    <div style={{display:"flex",gap:10,justifyContent:"center"}}>{fig(true)}{fig(false)}</div>
+    {(ents.length>0||!readOnly)&&legend}
+    {!readOnly&&!sel&&<div style={{fontSize:11.5,color:"#7c7c88",textAlign:"center",marginTop:5}}>{ents.length?"Toca una articulación para cambiarla, añadir otra molestia o marcar otra":"Toca una articulación para apuntar qué tiene (puedes poner varias en la misma)"}</div>}
+    {!readOnly&&J&&<div ref={edRef} data-jointedit={sel} style={{marginTop:8,background:"#1c1c23",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,padding:"10px 11px"}}>
+      <div style={{display:"flex",alignItems:"center",gap:8}}>
+        {selE&&<span style={{width:26,height:26,borderRadius:"50%",background:heatColor(selE.heat),color:heatInk(selE.heat),fontSize:12.5,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 14px ${heatColor(selE.heat)}`}}>{heatTxt(selE.heat)}</span>}
+        <span style={{flex:1,minWidth:0}}>
+          <span style={{display:"block",fontSize:14,fontWeight:800,color:"#f4f4f6"}}>{J[1]}</span>
+          {selE&&<span data-jointsum style={{display:"block",fontSize:11,color:"#a3a3af",fontWeight:600}}>Calor {heatTxt(selE.heat)}/10{selE.issues.length>1?` · ${selE.issues.length} molestias`:""}</span>}
+        </span>
+        <button type="button" data-jointok onClick={()=>{ setAdding(false); setOpenIss(null); setSel(null); }} style={sbtn}>Listo</button>
+      </div>
+      {[...raw.map((x,k)=>openIss===k&&!adding?issueCard(x,k):issueRow(x,k)),...(raw.length===0||adding?[issueCard(null,raw.length)]:[])]}
+      {raw.length>0&&!adding&&<button type="button" data-jointadd onClick={()=>{ setAdding(true); setOpenIss(null); }}
+        style={{...sbtn,width:"100%",marginTop:8,padding:"8px 11px",border:"1px dashed rgba(255,255,255,.22)",background:"transparent",color:"#e4e4ea"}}>+ Añadir otra molestia en {J[2].toLowerCase()}</button>}
+    </div>}
+    {ents.length>0&&<div data-jointlist style={{display:"flex",flexDirection:"column",gap:6,marginTop:8}}>
+      {bodyByHeat(ents).map(e=>{ const c=heatColor(e.heat), on=sel===e.id;
+        return <div key={e.id} data-jointrow={e.id} onClick={readOnly?undefined:()=>pick(e.id)}
+          style={{padding:"8px 10px",borderRadius:11,background:on?"#24242d":"#1c1c23",border:`1px solid ${on?c:c+"55"}`,cursor:readOnly?"default":"pointer"}}>
+          <div style={{display:"flex",alignItems:"center",gap:9}}>
+            <span style={{width:24,height:24,borderRadius:"50%",background:c,color:heatInk(e.heat),fontSize:12,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 10px ${c}aa`}}>{heatTxt(e.heat)}</span>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8}}>
+                <span style={{fontSize:13,fontWeight:800,color:"#f4f4f6"}}>{e.name}</span>
+                <span style={{fontSize:11,fontWeight:800,color:c,whiteSpace:"nowrap"}}>{heatTxt(e.heat)}/10{e.issues.length>1?` · ${e.issues.length} molestias`:""}</span>
+              </div>
+              <div aria-hidden="true" style={{height:5,borderRadius:3,background:"rgba(255,255,255,.07)",marginTop:4,overflow:"hidden"}}>
+                <div style={{width:`${Math.max(3,e.heat*10)}%`,height:"100%",borderRadius:3,background:`linear-gradient(90deg,${heatColor(Math.min(1,e.heat))},${c})`}}/>
+              </div>
+            </div>
+          </div>
+          {e.issues.map((x,j)=>{ const T=bodyType(x.t); return <div key={j} data-issuerow={j} style={{display:"flex",gap:7,alignItems:"baseline",marginTop:5,paddingLeft:33,fontSize:11.5,lineHeight:1.35}}>
+            <span style={{width:8,height:8,borderRadius:"50%",background:T[2],flexShrink:0}}/>
+            <span style={{minWidth:0,color:"#a3a3af",wordBreak:"break-word"}}><b style={{color:T[2]}}>{T[1]}</b> <b style={{color:heatColor(x.i)}}>{x.i}/10</b>{x.n?<span style={{whiteSpace:"pre-wrap"}}> · {x.n}</span>:null}</span>
+          </div>; })}
+        </div>; })}
+    </div>}
+  </div>;
+}
+
 // Confirmar la baja de un cliente: motivo y qué hacer con sus próximas reservas.
 function BajaModal({client,future,saving,onConfirm,onClose}){
   const [reason,setReason]=React.useState(""), [other,setOther]=React.useState(""), n=future.ss.length+future.os.length+future.wl.length;
@@ -11225,7 +11483,81 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const pickedOpen=(d)=>picked.find(k=>k.startsWith(d+"|OPEN"));
   const oLeft=hybrid?openLeft(client,opens):null;
 
+  // ── Cambiar tu clase de hora o de día ──
+  // ¿Se puede llevar tu clase m a (d,t)? null = sí; si no, el motivo. Son las condiciones de
+  // reserva de siempre (y el servidor las vuelve a comprobar al cambiarla).
+  const moveWhy=(m,d,t)=>{ const o=mine(d,t);
+    if(o) return o.id===m.id?"same":"Ya tienes clase a esa hora";
+    if(myOpenAt(d,t)) return "A esa hora tienes tu open";
+    if(isPast(d,t)) return "Esa hora ya ha pasado";
+    if(slotClosed(d,t)) return "Esa hora está cerrada";
+    if(freeAt(d,t)<=0) return "Esa clase está completa";
+    return null; };
+  const doMove=async(m,d,t,showWho=true)=>{
+    setSaving(true); const r=await sb.rpc("move_my_booking",{p_id:m.id,p_date:d,p_time:t}); setSaving(false);
+    if(r.error){ const msg=String(r.error.message||"");
+      notify(/move_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo cambiar la clase","err"); return false; }
+    setMoving(null); setDrop(null); setPicked(p=>p.filter(x=>x!==d+"|"+t)); setWho(showWho?{d,t}:null); await loadAll();
+    notify(needsApproval(config)?`Clase cambiada al ${fmtDate(d)} a las ${t} · pendiente de que tu trainer la confirme`:`Clase cambiada al ${fmtDate(d)} a las ${t} ✓`); return true; };
+  // Arrastrar: se coge tu clase con el dedo (o el ratón) y se suelta en la nueva hora; para otra
+  // semana, se lleva a ‹ ›. Solo las clases que aún se pueden cambiar (MOVE_H h antes). Al soltar
+  // se confirma, como al tocar «Cambiar a otra hora».
+  const [drag,setDrag]=React.useState(null); // clase que se arrastra
+  const [over,setOver]=React.useState(null); // celda bajo el dedo: "fecha|hora" o "wk:±1" (cambiar de semana)
+  const [drop,setDrop]=React.useState(null); // {m,d,t}: soltada, falta confirmar
+  const gridRef=React.useRef(null), ghostRef=React.useRef(null), dragRef=React.useRef(null), noClick=React.useRef(0), live=React.useRef({});
+  live.current={moveWhy,notify};
+  React.useEffect(()=>()=>{ const st=dragRef.current; if(st&&st.stop) st.stop(); },[]);
+  const dragStart=(e,m)=>{
+    if(saving||dragRef.current||(e.pointerType==="mouse"&&e.button!==0)) return;
+    // Sin «captura» del dedo: así se sabe qué hay debajo aunque cambie la semana.
+    try{ const el=e.currentTarget; if(el.hasPointerCapture&&el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); }catch(_){}
+    const st={m,id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,on:false,key:null,nav:0,navT:null,raf:0};
+    const navTop=()=>{ const n=document.querySelector(".portal-nav"); return n?n.getBoundingClientRect().top:window.innerHeight; };
+    const inR=(r,pad)=>st.x>=r.left-pad&&st.x<=r.right+pad&&st.y>=r.top-pad&&st.y<=r.bottom+pad;
+    const hit=()=>{ const g=gridRef.current, P=g&&g.closest(".book-panel"); let k=null;
+      if(P) for(const n of P.querySelectorAll("[data-wknav]")){ if(!n.disabled&&inR(n.getBoundingClientRect(),8)){ k="wk:"+n.getAttribute("data-wknav"); break; } }
+      if(!k&&g){ const gr=g.getBoundingClientRect();
+        if(st.y>=Math.max(gr.top,0)&&st.y<=Math.min(gr.bottom,navTop())) for(const c of g.querySelectorAll("[data-cell]")){ if(inR(c.getBoundingClientRect(),3)){ k=c.getAttribute("data-cell"); break; } } }
+      if(k!==st.key){ st.key=k; setOver(k); }
+      const dir=k&&k.startsWith("wk:")?Number(k.slice(3)):0;
+      if(dir!==st.nav){ st.nav=dir; clearTimeout(st.navT);
+        if(dir){ const flip=()=>{ setWk(w=>{ const nw=addDays(w,7*dir); return nw<mondayOfDate(TODAY)?w:nw; }); st.navT=setTimeout(flip,900); }; st.navT=setTimeout(flip,550); } } };
+    const place=()=>{ const g=ghostRef.current; if(g) g.style.transform=`translate3d(${st.x}px,${st.y}px,0)`; };
+    // Si el dedo llega al borde de arriba o de abajo, la rejilla (o la página) se desplaza sola.
+    const tick=()=>{ if(!st.on) return; place();
+      const g=gridRef.current; let dy=0;
+      if(g){ const gr=g.getBoundingClientRect(), top=Math.max(gr.top,0), bot=Math.min(gr.bottom,navTop()), Z=46;
+        if(st.y<top+Z) dy=-Math.min(22,Math.ceil((top+Z-st.y)/4)); else if(st.y>bot-Z) dy=Math.min(22,Math.ceil((st.y-bot+Z)/4)); }
+      if(dy){ const s0=g.scrollTop; g.scrollTop=s0+dy;
+        if(g.scrollTop===s0){ const y0=window.scrollY; window.scrollBy(0,dy); if(window.scrollY!==y0) hit(); } else hit(); }
+      st.raf=requestAnimationFrame(tick); };
+    const stop=()=>{ window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",end); window.removeEventListener("pointercancel",end); window.removeEventListener("keydown",esc);
+      cancelAnimationFrame(st.raf); clearTimeout(st.navT); st.on=false; if(dragRef.current===st) dragRef.current=null; };
+    const move=(ev)=>{ if(ev.pointerId!==st.id) return; st.x=ev.clientX; st.y=ev.clientY;
+      if(!st.on){ if(Math.hypot(st.x-st.x0,st.y-st.y0)<8) return; st.on=true; setDrag(m); setWho(null); setMoving(null); setDrop(null); st.raf=requestAnimationFrame(tick);
+        try{ navigator.vibrate&&navigator.vibrate(12); }catch(_){} }
+      if(ev.cancelable) ev.preventDefault(); place(); hit(); };
+    const end=(ev)=>{ if(ev.pointerId!==st.id) return; const was=st.on;
+      if(was&&ev.type==="pointerup"){ st.x=ev.clientX; st.y=ev.clientY; hit(); }
+      const k=ev.type==="pointerup"?st.key:null; stop(); if(!was) return;
+      noClick.current=Date.now(); setDrag(null); setOver(null);
+      if(!k||k.startsWith("wk:")) return; const [d,t]=k.split("|"), why=live.current.moveWhy(m,d,t);
+      if(why==="same") return; if(why) return live.current.notify(why,"err");
+      setDrop({m,d,t}); };
+    const esc=(ev)=>{ if(ev.key==="Escape"&&st.on){ stop(); noClick.current=Date.now(); setDrag(null); setOver(null); } };
+    st.stop=stop; dragRef.current=st;
+    window.addEventListener("pointermove",move,{passive:false}); window.addEventListener("pointerup",end); window.addEventListener("pointercancel",end); window.addEventListener("keydown",esc);
+  };
+  const confirmDrop=async()=>{ const x=drop; if(!x||saving) return;
+    if(!canMove(x.m)){ setDrop(null); return notify(`Faltan menos de ${MOVE_H} h: ya no se puede cambiar desde la app. Escribe a tu trainer.`,"err"); }
+    const why=moveWhy(x.m,x.d,x.t); if(why==="same") return setDrop(null); if(why){ setDrop(null); return notify(why,"err"); }
+    if(!(await doMove(x.m,x.d,x.t,false))) setDrop(null); }; // sin abrir «quién va»: la rejilla queda a la vista
+  const dayLbl=(d)=>capFirst(new Date(d+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric"}));
+
   const tapClass=async(d,t)=>{
+    if(Date.now()-noClick.current<600) return; // acaba de soltar una clase arrastrada
+    if(drop) setDrop(null);
     const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t);
     if(moving){ // elegir la nueva clase
       if(m) return m.id===moving.id?setMoving(null):notify("Ya tienes esa clase","err");
@@ -11233,11 +11565,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
       if(slotClosed(d,t)||isPast(d,t)) return;
       if(freeAt(d,t)<=0) return notify(`La clase de las ${t} está completa`,"err");
       if(!window.confirm(`¿Cambiar tu clase del ${fmtDate(moving.date)} a las ${moving.time} por la del ${fmtDate(d)} a las ${t}?`)) return;
-      setSaving(true); const r=await sb.rpc("move_my_booking",{p_id:moving.id,p_date:d,p_time:t}); setSaving(false);
-      if(r.error){ const msg=String(r.error.message||"");
-        return notify(/move_my_booking|function|schema cache/i.test(msg)?"Tu trainer aún tiene que activar los cambios de clase en la app":msg||"No se pudo cambiar la clase","err"); }
-      setMoving(null); setWho({d,t}); await loadAll();
-      return notify(needsApproval(config)?`Clase cambiada al ${fmtDate(d)} a las ${t} · pendiente de que tu trainer la confirme`:`Clase cambiada al ${fmtDate(d)} a las ${t} ✓`); }
+      return doMove(moving,d,t); }
     setWho({d,t});
     if(m||mo) return; // tu clase o tu open: solo se ve quién va (y se cambia desde ahí)
     if(picked.includes(k)) return setPicked(p=>p.filter(x=>x!==k));
@@ -11297,6 +11625,8 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const weekOpens=days.some(d=>rows.some(t=>openTakenAt(d,t,opensAll)>0)); // hay open en el calendario de esta semana
   const cellBase={borderRadius:12,display:"flex",flexDirection:"column",alignItems:"stretch",justifyContent:"center",gap:1,fontFamily:"inherit",fontWeight:800,minWidth:0,padding:"4px 3px",overflow:"hidden",transition:"background .15s, transform .1s, box-shadow .2s"};
   const fire="linear-gradient(135deg,#ff7a45,#f2441d)";
+  const dockUp=!!(who||picked.length||moving||drop);
+  const navDrag=(ok)=>drag&&ok?{border:"1.5px solid #ff7a45",background:over===`wk:${ok}`?"rgba(242,68,29,.45)":"rgba(242,68,29,.2)",boxShadow:"0 0 14px rgba(242,68,29,.5)"}:{};
   return(
     <div className={"ember-panel book-panel"+(embedded?" book-emb":"")} style={{position:"relative",overflow:"hidden",margin:embedded?0:"-4px -6px 0",borderRadius:26,background:"radial-gradient(120% 60% at 50% -5%,rgba(242,68,29,.38),rgba(10,10,12,0) 60%),#0b0b0e",color:"#fff",
       display:"flex",flexDirection:"column",minHeight:460,padding:"12px 12px 12px",boxShadow:"0 20px 40px rgba(15,23,42,.25)"}}>
@@ -11313,11 +11643,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
       </div>}
       {/* Semana */}
       <div style={{position:"relative",display:"flex",alignItems:"center",gap:8,margin:embedded?"0 0 5px":"8px 0 6px",flexShrink:0}}>
-        <button type="button" aria-label="Semana anterior" disabled={wk<=cur} onClick={()=>setWk(addDays(wk,-7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:wk<=cur?"rgba(255,255,255,.25)":"#fff",fontSize:18,cursor:wk<=cur?"default":"pointer",fontFamily:"inherit"}}>‹</button>
+        <button type="button" aria-label="Semana anterior" data-wknav="-1" disabled={wk<=cur} onClick={()=>setWk(addDays(wk,-7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:wk<=cur?"rgba(255,255,255,.25)":"#fff",fontSize:18,cursor:wk<=cur?"default":"pointer",fontFamily:"inherit",...navDrag(wk>cur?-1:0)}}>‹</button>
         <div style={{flex:1,textAlign:"center",fontSize:15,fontWeight:800}}>{lbl}</div>
-        <button type="button" aria-label="Semana siguiente" onClick={()=>setWk(addDays(wk,7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:"#fff",fontSize:18,cursor:"pointer",fontFamily:"inherit"}}>›</button>
+        <button type="button" aria-label="Semana siguiente" data-wknav="1" onClick={()=>setWk(addDays(wk,7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:"#fff",fontSize:18,cursor:"pointer",fontFamily:"inherit",...navDrag(1)}}>›</button>
       </div>
-      <div className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(30px,40px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
+      <div ref={gridRef} className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",userSelect:"none",WebkitUserSelect:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(30px,40px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
         <div/>
         {/* Cabecera de días con «pista» de los días con clase (como una racha) */}
         {days.map((d,i)=>{ const x=new Date(d+"T12:00:00"), t=d===TODAY, on=hasMine(d), prev=i>0&&hasMine(days[i-1]), next=i<days.length-1&&hasMine(days[i+1]); return(
@@ -11333,16 +11663,21 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
           <div className="mono bk-time" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:800,color:"rgba(255,255,255,.55)"}}>{t}</div>
           {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t);
             const st=m?"mine":mo?"mopen":sel?"sel":closed||past?"off":free<=0?"full":"free";
-            const mvSrc=moving&&m&&m.id===moving.id, mvTarget=moving&&st==="free";
+            // Moviendo tu clase (al tocar «Cambiar a otra hora», arrastrándola o al confirmar dónde la sueltas).
+            const dg=drag||(drop&&drop.m), why=dg?moveWhy(dg,d,t):null, canDrag=st==="mine"&&!saving&&canMove(m);
+            const mvSrc=(moving&&m&&m.id===moving.id)||why==="same", mvTarget=(moving&&st==="free")||(!!drag&&!why);
             const sty0={mine:{background:m&&m.status==="completed"?"linear-gradient(135deg,#22c55e,#15803d)":fire,color:"#fff",border:"none",boxShadow:"0 0 16px rgba(242,68,29,.45)"},
               mopen:{background:mo&&mo.status==="done"?"linear-gradient(135deg,#22c55e,#15803d)":"linear-gradient(135deg,#fbbf24,#f59e0b)",color:"#1c1917",border:"none",boxShadow:"0 0 14px rgba(251,191,36,.4)"},
               sel:{background:"#fff",color:"#f2441d",border:"none",transform:"scale(.95)",boxShadow:"0 0 0 3px rgba(255,122,69,.55)"},
               off:{background:"transparent",color:"transparent",border:"1px dashed rgba(255,255,255,.06)"},
               full:{background:"rgba(255,255,255,.04)",color:"rgba(255,255,255,.35)",border:"1px solid rgba(255,255,255,.06)"},
               free:{background:"rgba(255,255,255,.07)",color:"#fff",border:"1px solid rgba(255,255,255,.1)"}}[st];
-            const sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:moving&&st!=="off"?{...sty0,opacity:.45}:sty0;
-            return <button key={k} type="button" data-mvtarget={mvTarget?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
-              style={{...cellBase,...sty,cursor:st==="off"?"default":"pointer"}}>
+            let sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:(moving||drag)&&st!=="off"?{...sty0,opacity:.45}:sty0;
+            if(drag&&over===k&&why!=="same") sty=why?{...sty,opacity:1,boxShadow:"0 0 0 2px #f87171"}:{...sty,background:"rgba(242,68,29,.42)",border:"2px solid #fff",transform:"scale(1.05)",boxShadow:"0 0 18px rgba(242,68,29,.65)"};
+            const dropTo=!drag&&drop&&drop.d===d&&drop.t===t; if(dropTo) sty={...sty,background:"rgba(242,68,29,.32)",border:"2px dashed #fff",opacity:1};
+            return <button key={k} type="button" data-cell={k} data-mvtarget={mvTarget?"1":undefined} data-drag={canDrag?"1":undefined} data-dropto={dropTo?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)}
+              onPointerDown={canDrag?(e)=>dragStart(e,m):undefined} onContextMenu={canDrag?(e)=>e.preventDefault():undefined} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
+              style={{...cellBase,...sty,cursor:st==="off"?"default":canDrag?(drag?"grabbing":"grab"):"pointer",...(canDrag?{touchAction:"none",WebkitTouchCallout:"none"}:{}),...(drag&&st==="off"?{pointerEvents:"none"}:{})}}>
               {st!=="off"&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760}/>}
             </button>; })}
         </React.Fragment>))}
@@ -11362,14 +11697,27 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             </button>; })}
         </>}
       </div>
-      <div className="book-dock" style={{position:(who||picked.length||moving)?"fixed":"relative",left:0,right:0,bottom:(who||picked.length||moving)?"calc(86px + env(safe-area-inset-bottom))":"auto",zIndex:90,padding:(who||picked.length||moving)?"0 14px":0,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column",gap:8,pointerEvents:"none"}}>
+      <div className="book-dock" style={{position:dockUp?"fixed":"relative",left:0,right:0,bottom:dockUp?"calc(86px + env(safe-area-inset-bottom))":"auto",zIndex:90,padding:dockUp?"0 14px":0,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column",gap:8,pointerEvents:"none"}}>
       {moving&&<div data-moving="1" role="status" style={{position:"relative",pointerEvents:"auto",display:"flex",alignItems:"center",gap:8,background:"rgba(22,22,28,.96)",border:"1px solid rgba(255,122,69,.6)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",borderRadius:16,padding:"10px 11px"}}>
         <span style={{fontSize:18}}>🕐</span>
         <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff",lineHeight:1.35}}>Cambiando tu clase del {fmtDate(moving.date)} a las {moving.time}
           <div style={{fontWeight:600,color:"rgba(255,255,255,.6)",fontSize:11.5}}>Toca la nueva clase (puedes pasar de semana)</div></div>
         <button type="button" onClick={()=>setMoving(null)} disabled={saving} style={{borderRadius:20,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fff",fontSize:12,fontWeight:800,padding:"6px 11px",cursor:"pointer",fontFamily:"inherit"}}>Cancelar</button>
       </div>}
-      {who&&!moving&&(()=>{ const ppl=seatsAt(who.d,who.t), m=mine(who.d,who.t), mo=myOpenAt(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
+      {drop&&!drag&&!moving&&<div data-dropconfirm="1" role="dialog" aria-label="Cambiar tu clase" style={{position:"relative",pointerEvents:"auto",background:"rgba(22,22,28,.97)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",border:"1px solid rgba(255,122,69,.6)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",borderRadius:16,padding:"10px 11px"}}>
+        <div style={{fontSize:12.5,fontWeight:800,color:"#fff"}}>🕐 ¿Cambiar tu clase?</div>
+        <div data-dropwhat="1" style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:"2px 8px",marginTop:5,fontSize:14,fontWeight:800}}>
+          <span style={{color:"rgba(255,255,255,.5)",textDecoration:"line-through"}}>{dayLbl(drop.m.date)} · {drop.m.time}</span>
+          <span style={{color:"#ff7a45"}}>→</span>
+          <span style={{color:"#fff"}}>{dayLbl(drop.d)} · {drop.t}</span>
+        </div>
+        {needsApproval(config)&&<div style={{fontSize:11,color:"#fdba74",marginTop:4}}>Quedará pendiente hasta que tu trainer la confirme.</div>}
+        <div style={{display:"flex",gap:6,marginTop:9}}>
+          <button type="button" data-dropno="1" disabled={saving} onClick={()=>setDrop(null)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fff",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>Cancelar</button>
+          <button type="button" data-dropok="1" disabled={saving} onClick={confirmDrop} style={{flex:1.6,padding:"9px 10px",borderRadius:12,border:"none",background:fire,color:"#fff",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit",boxShadow:"0 0 16px rgba(242,68,29,.45)"}}>{saving?"Cambiando…":"✓ Cambiar"}</button>
+        </div>
+      </div>}
+      {who&&!moving&&!drop&&!drag&&(()=>{ const ppl=seatsAt(who.d,who.t), m=mine(who.d,who.t), mo=myOpenAt(who.d,who.t), free=freeAt(who.d,who.t), x=new Date(who.d+"T12:00:00");
         return <div data-who="1" role="status" style={{position:"relative",pointerEvents:"auto",background:"rgba(22,22,28,.96)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",boxShadow:"0 10px 30px rgba(0,0,0,.5)",border:"1px solid rgba(255,255,255,.14)",borderRadius:16,padding:"9px 11px"}}>
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             <div style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:"#fff"}}>👥 {capFirst(x.toLocaleDateString("es-ES",{weekday:"short",day:"numeric"}))} · {who.t}
@@ -11389,10 +11737,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             <button type="button" data-openrm="1" disabled={saving} onClick={()=>{ const d=who.d; setWho(null); removeOpen(d); }} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Quitar</button>
           </div>}
           {m&&m.status!=="completed"&&(canMove(m)
-            ?<div style={{display:"flex",gap:6,marginTop:8}}>
+            ?<><div style={{display:"flex",gap:6,marginTop:8}}>
               <button type="button" data-move="1" onClick={()=>{ setMoving(m); setWho(null); setPicked([]); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,122,69,.6)",background:"rgba(242,68,29,.16)",color:"#ffb08a",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar a otra hora</button>
               <button type="button" data-cancel="1" disabled={saving} onClick={()=>cancelMine(m)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Anular</button>
             </div>
+            <div data-draghint="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>💡 También puedes arrastrar tu clase directamente a otra hora o día.</div></>
             :<div data-move-late="1" style={{fontSize:10.5,color:"rgba(255,255,255,.5)",marginTop:6}}>Faltan menos de {MOVE_H} h: ya no se puede cambiar ni anular desde la app. Escribe a tu trainer.</div>)}
         </div>; })()}
       {/* Confirmar: botón tipo píldora */}
@@ -11403,12 +11752,21 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             <button type="button" disabled={saving} onClick={submit} style={{flex:1,height:50,borderRadius:26,border:"1.5px solid rgba(255,255,255,.85)",background:"#000",color:"#fff",fontSize:16,fontWeight:800,cursor:"pointer",fontFamily:"inherit",boxShadow:"0 0 24px rgba(242,68,29,.35)"}}>
               {saving?"Reservando…":`Reservar ${[pc.length?`${pc.length} clase${pc.length>1?"s":""}`:"",po.length?`${po.length} open`:""].filter(Boolean).join(" + ")}  ›`}</button>
           </div>
-          :embedded?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
+          :embedded||drop?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
             <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{(hybrid||weekOpens)&&<span style={{color:"#fcd34d"}}>🔓 open</span>}
-            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Toca tu clase para cambiarla o anularla · o cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
+            {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Arrastra tu clase a otra hora o día para cambiarla · tócala para anularla · o toca cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
           </div>}
       </div>
       </div>
+      {drag&&ReactDOM.createPortal((()=>{ const wkd=over&&over.startsWith("wk:")?Number(over.slice(3)):0, [od,ot]=over&&!wkd?over.split("|"):[null,null];
+        const why=od?moveWhy(drag,od,ot):null, ok=!!od&&!why, bad=!!why&&why!=="same", st=dragRef.current||{};
+        return <div ref={ghostRef} data-ghost="1" aria-hidden="true" style={{position:"fixed",left:0,top:0,zIndex:1300,pointerEvents:"none",transform:`translate3d(${st.x||0}px,${st.y||0}px,0)`}}>
+          <div style={{transform:"translate(-50%,calc(-100% - 22px))",display:"flex",flexDirection:"column",alignItems:"center",gap:4,fontFamily:"inherit"}}>
+            <span style={{padding:"7px 12px",borderRadius:14,background:fire,color:"#fff",fontSize:13,fontWeight:900,whiteSpace:"nowrap",boxShadow:"0 10px 24px rgba(0,0,0,.45), 0 0 18px rgba(242,68,29,.6)"}}>🕐 {dayLbl(drag.date)} · {drag.time}</span>
+            <span data-ghostmsg={ok?"ok":bad?"no":"-"} style={{padding:"4px 9px",borderRadius:10,background:"rgba(22,22,28,.95)",border:`1px solid ${ok?"rgba(134,239,172,.55)":bad?"rgba(248,113,113,.6)":"rgba(255,255,255,.2)"}`,color:ok?"#86efac":bad?"#fca5a5":"rgba(255,255,255,.78)",fontSize:11.5,fontWeight:800,whiteSpace:"nowrap"}}>
+              {wkd?(wkd>0?"Semana siguiente ›":"‹ Semana anterior"):ok?`→ ${dayLbl(od)} · ${ot}`:bad?`✕ ${why}`:"Suelta en la nueva hora · ‹ › otra semana"}</span>
+          </div>
+        </div>; })(),document.body)}
       {openPick&&<OpenHourSheet d={openPick} hours={openHours(config,openPick)} cur={(myOpen(openPick)||{}).time||((pickedOpen(openPick)||"").split("|")[2])||null} hasMine={!!myOpen(openPick)}
         classAt={(t)=>classN(openPick,t)} openAt={(t)=>openTakenAt(openPick,t,opensAll,client.id)} cap={oCap} roomCap={(t)=>isOpenHour(openPick,t)?capOf(t):null}
         off={(t)=>isPast(openPick,t)||blocked.some(b=>b.date===openPick&&(b.time===t||b.time==="ALL"))||openFull(openPick,t)||hourFull(openPick,t)}
@@ -15064,7 +15422,7 @@ function ExerciseCard({ae, index, onComplete, saving, client, ss}) {
 }
 
 // Pantallas ya diseñadas en oscuro: el tema no las retoca.
-ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap);
+ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); JointFigure=noTheme(JointFigure);
 MultiSessionRequest=noTheme(MultiSessionRequest); OpenHourSheet=noTheme(OpenHourSheet); BookedCelebration=noTheme(BookedCelebration); Embers=noTheme(Embers);
 ClientSummary=noTheme(ClientSummary,(p)=>!!p.dark); AthleteTutorial=noTheme(AthleteTutorial);
 ReactDOM.render(<App/>, document.getElementById("root"));
