@@ -45,11 +45,13 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
   -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;}
 ::-webkit-scrollbar{width:3px;}
 ::-webkit-scrollbar-thumb{background:#2a2a33;border-radius:4px;}
-.fade{animation:fadeUp .25s ease both;}
+/* Las animaciones de entrada usan «backwards» (no «both»): al terminar no dejan un transform puesto, que
+   convertiría la página en el contenedor de sus ventanas (position:fixed) y las dejaría debajo de la barra inferior. */
+.fade{animation:fadeUp .25s ease backwards;}
 @keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 
 /* ─ Barrido suave al cambiar de vista + tacto en los toques ─ */
-.swipe{animation:swipeIn .3s cubic-bezier(.22,.61,.36,1) both;}
+.swipe{animation:swipeIn .3s cubic-bezier(.22,.61,.36,1) backwards;}
 .swipe.nav-next{animation-name:navNext;}.swipe.nav-prev{animation-name:navPrev;}
 @keyframes navNext{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
 @keyframes navPrev{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
@@ -65,9 +67,9 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
 @keyframes icoPop{0%{transform:perspective(240px) rotateX(0) scale(1)}35%{transform:perspective(240px) rotateX(-28deg) translateY(-5px) scale(1.18)}70%{transform:perspective(240px) rotateX(8deg) translateY(-1px) scale(1.06)}100%{transform:perspective(240px) translateY(-2px) scale(1.1)}}
 .float3d{animation:float3d 5s ease-in-out infinite;}
 @keyframes float3d{0%,100%{transform:perspective(400px) translateY(0) rotateY(-10deg)}50%{transform:perspective(400px) translateY(-8px) rotateY(10deg)}}
-.view3d{animation:view3d .42s cubic-bezier(.22,.61,.36,1) both;transform-origin:50% 0;}
+.view3d{animation:view3d .42s cubic-bezier(.22,.61,.36,1) backwards;transform-origin:50% 0;}
 @keyframes view3d{from{opacity:0;transform:perspective(1400px) rotateX(5deg) translateY(16px) scale(.985)}to{opacity:1;transform:none}}
-.ovl>.mdl.fade{animation:mdl3d .34s cubic-bezier(.22,.61,.36,1) both;transform-origin:50% 100%;}
+.ovl>.mdl.fade{animation:mdl3d .34s cubic-bezier(.22,.61,.36,1) backwards;transform-origin:50% 100%;}
 @keyframes mdl3d{from{opacity:0;transform:perspective(1200px) rotateX(10deg) translateY(24px) scale(.97)}to{opacity:1;transform:none}}
 .ovl:not(.dock){animation:ovlIn .22s ease both;}
 @keyframes ovlIn{from{opacity:0}to{opacity:1}}
@@ -205,7 +207,7 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
   .ovl.dock{left:auto;width:440px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0;align-items:stretch;justify-content:stretch;z-index:160;}
   .ovl.dock>.mdl{max-width:none !important;width:100%;height:100%;max-height:none;border-radius:0 !important;border:none;border-left:1px solid var(--border);
     box-shadow:-10px 0 30px rgba(16,24,40,.08);padding:calc(18px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom));animation:none;}
-  .ovl.dock>.mdl.fade{animation:dock3d .34s cubic-bezier(.22,.61,.36,1) both;transform-origin:100% 50%;}
+  .ovl.dock>.mdl.fade{animation:dock3d .34s cubic-bezier(.22,.61,.36,1) backwards;transform-origin:100% 50%;}
   @keyframes dock3d{from{opacity:0;transform:perspective(1400px) rotateY(-9deg) translateX(28px)}to{opacity:1;transform:none}}
 }
 
@@ -871,8 +873,9 @@ function App() {
   const [adminPass, setAdminPass] = React.useState("");
   const [loginErr, setLoginErr] = React.useState("");
 
+  const toastT = React.useRef(0);
   const notify = React.useCallback((msg, type="ok") => {
-    setToast({msg,type}); setTimeout(()=>setToast(null),3200);
+    clearTimeout(toastT.current); setToast({msg,type}); toastT.current=setTimeout(()=>setToast(null),3200);
   },[]);
 
   const loadAll = React.useCallback(async () => {
@@ -3384,7 +3387,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             myAssignedSessions={assignedSessions.filter(s=>s.client_id===c.id)} myAssignedExercises={assignedExercises} clientWeights={clientWeights.filter(w=>w.client_id===c.id)} annualBlocks={annualBlocks}
             loadAll={loadAll} notify={notify} onLogout={()=>setViewAs(null)}/>
         </div>); })()}
-      {showSummary&&<ClientSummaryModal client={showSummary} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
+      {showSummary&&<ClientSummaryModal client={showSummary} leads={leads} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
       {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={(targets,loads)=>copySessionTo(histView.client,histView.date,targets,loads)} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
       {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()}
         prevMap={clientBodyMap(leads,showValoracion.converted_client_id,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
@@ -4008,7 +4011,7 @@ const PHASE_TXT = {
   hibrido:"Combinamos fuerza y trabajo metabólico para rendir y gastar más energía.",
   descarga:"Semana de descarga: bajamos la intensidad para recuperarte y volver más fuerte.",
 };
-function ClientSummary({client,history,assignedSessions,assignedExercises,progress,annualBlocks,sessions,noHello,noPhase,noConstancy,dark,onSeeAllStrength}){
+function ClientSummary({client,history,assignedSessions,assignedExercises,progress,annualBlocks,sessions,leads,noHello,noPhase,noConstancy,dark,onSeeAllStrength}){
   const {photos}=useClientPhotos(client.id);
   const hist=(history||[]).filter(h=>h.client_id===client.id&&h.date&&h.date<=TODAY);
   const sess=athleteSessions(client,history,assignedSessions,assignedExercises);
@@ -4020,7 +4023,12 @@ function ClientSummary({client,history,assignedSessions,assignedExercises,progre
   const mon=mondayOfDate(TODAY), weeks=Array.from({length:8},(_,i)=>addDays(mon,-7*(7-i)));
   const perWeek=weeks.map(w=>days.filter(d=>d>=w&&d<addDays(w,7)).length), maxW=Math.max(1,...perWeek);
   // Fuerza: los 3 ejercicios que más ha hecho, contados de forma coloquial.
-  const lifts=strengthByExercise(strengthLog(client,assignedSessions,assignedExercises)).sort((a,b)=>b.n-a.n).slice(0,3);
+  const slog=strengthLog(client,assignedSessions,assignedExercises);
+  const lifts=strengthByExercise(slog).sort((a,b)=>b.n-a.n).slice(0,3);
+  // Mapa de calor: músculos que más trabaja y molestias de su última valoración (el mismo muñeco).
+  const bl=clientBodyMap(leads,client.id), bmap=bodyMapOf(bl), blp=bl&&bl.profile&&typeof bl.profile==="object"?bl.profile:{};
+  const hsex=blp.sex==="mujer"?"f":blp.sex==="hombre"?"m":bodySexOf(client);
+  const showHeat=Object.keys(muscleSetsOf(slog)).length>0||bodyEntries(bmap).length>0;
   // Cuerpo
   const pr=(progress||[]).filter(p=>p.client_id===client.id&&p.date).sort((a,b)=>a.date.localeCompare(b.date));
   const body=MEASURES.map(m=>{ const pts=pr.filter(p=>p[m.k]!=null); if(!pts.length) return null; const f=pts[0], l=pts[pts.length-1], d=Math.round((l[m.k]-f[m.k])*10)/10; return {m,l:l[m.k],d,n:pts.length,tone:changeTone(m,d,client.goal),since:f.date}; }).filter(Boolean).slice(0,4);
@@ -4062,6 +4070,7 @@ function ClientSummary({client,history,assignedSessions,assignedExercises,progre
           ?<button type="button" className="btn ghost" style={{width:"100%",padding:9,marginTop:6,fontSize:12,fontWeight:800,color:P.ac,border:P.acBd,background:dark?"transparent":undefined}} onClick={onSeeAllStrength}>💪 Ver todos mis ejercicios y récords</button>
           :<div style={{fontSize:10,color:P.dim,marginTop:4}}>Toca un ejercicio para ver toda su evolución.</div>}
       </Card>}
+      {showHeat&&<Card icon="clients" title="Tu mapa de calor"><BodyHeat log={slog} map={bmap} mapDate={bl?(bl.date||String(bl.created_at||"").slice(0,10)):null} sex={hsex}/></Card>}
       {body.length>0&&<Card icon="check" title="Tu cuerpo">
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
           {body.map(b=><div key={b.m.k} style={{background:P.bg2,border:P.bd2,borderRadius:12,padding:"9px 10px"}}>
@@ -4076,7 +4085,7 @@ function ClientSummary({client,history,assignedSessions,assignedExercises,progre
         <div style={{fontSize:13,fontWeight:700,color:P.ac}}>{blk.name}</div>
         <div style={{fontSize:13,color:P.sub,marginTop:3,lineHeight:1.45}}>{isTestBlock(blk)?"Semana de test: medimos cuánto has mejorado.":(PHASE_TXT[blk.type]||"")}</div>
       </Card>}
-      {!dark&&!days.length&&!body.length&&!lifts.length&&<div style={{fontSize:13,color:P.mu,textAlign:"center",padding:20}}>Todavía no hay datos. ¡Vamos a por el primer entreno! 💪</div>}
+      {!dark&&!days.length&&!body.length&&!lifts.length&&!showHeat&&<div style={{fontSize:13,color:P.mu,textAlign:"center",padding:20}}>Todavía no hay datos. ¡Vamos a por el primer entreno! 💪</div>}
     </div>
   );
 }
@@ -5740,6 +5749,13 @@ function ExMoveMenu({x,y,label,idx,n,extra,onMove,onClose}){
         <span style={{width:20,textAlign:"center"}}>{a.ico}</span><span style={{minWidth:0}}>{a.label}{a.sub&&<span style={{display:"block",fontSize:11,fontWeight:600,color:"#94a3b8"}}>{a.sub}</span>}</span></button>)}
     </div></div>,document.body);
 }
+// Siguiente posición libre al final de una sesión. Mira también la base: con «exs.length», tras quitar
+// un ejercicio el nuevo repetía la posición de otro y el orden salía cambiado al recargar.
+async function nextExOrder(sessionId, local){
+  const {data}=await sb.from("assigned_exercises").select("order_index").eq("session_id",sessionId).order("order_index",{ascending:false}).limit(1);
+  const nums=[...(local||[]),...(data||[])].map(e=>Number(e.order_index)).filter(n=>!isNaN(n));
+  return Math.max(-1,...nums)+1;
+}
 // Pasa ejercicios (filas de assigned_exercises) al entreno de otro día del mismo cliente
 // (lo crea si no existe) y los pone al final. Devuelve el error, si lo hay.
 async function moveExToDay(clientId, rows, toDate, assignedSessions, assignedExercises){
@@ -5794,10 +5810,13 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
   const inLib = (name)=>Object.values(EXERCISE_LIBRARY).some(list=>list.some(x=>x[0]===name));
   const sBlk=blockForDate(annualBlocks,date,client);
   const wOf = (name,reps,rir,main,proto)=>{ const r=rmLoad(client,name,reps,{rir,main,blk:sBlk,assignedSessions,assignedExercises,proto}); if(r) return r.kg; const x=(clientWeights||[]).find(w=>w.client_id===client.id&&(w.exercise_name||"").toLowerCase()===String(name).toLowerCase()); return x?x.weight:null; };
-  const w = async(fn)=>{ setSaving(true); await fn(); await loadAll(); setSaving(false); };
+  // Los guardados van en fila: un cambio antiguo no puede llegar después y pisar a uno nuevo.
+  const queue = React.useRef(Promise.resolve());
+  const w = (fn)=>{ const run=async()=>{ setSaving(true); try{ return await fn(); } finally{ await loadAll(); setSaving(false); } };
+    const p=queue.current.then(run,run); queue.current=p.catch(()=>{}); return p; };
   const swap = (ex,name)=>{ if(!name||name===ex.exercise_name) return; w(async()=>{ await sb.from("assigned_exercises").update({exercise_name:name,prescribed_weight:wOf(name,ex.reps,ex.rir,isMainRow(ex),ex.protocol)}).eq("id",ex.id); notify("Ejercicio cambiado ✓"); }); };
-  const setField = (ex,field,val)=>w(async()=>{ await sb.from("assigned_exercises").update({[field]:val}).eq("id",ex.id); });
-  const remove = (ex)=>w(async()=>{ await sb.from("assigned_exercises").delete().eq("id",ex.id); notify("Ejercicio quitado"); });
+  const setField = (ex,field,val)=>w(async()=>{ const {error}=await sb.from("assigned_exercises").update({[field]:val}).eq("id",ex.id); if(error) notify("No se pudo guardar el cambio","err"); });
+  const remove = (ex)=>w(async()=>{ const {error}=await sb.from("assigned_exercises").delete().eq("id",ex.id); notify(error?"No se pudo quitar el ejercicio":"Ejercicio quitado",error?"err":undefined); });
   // RIR objetivo y RM estimado (series hechas + tests) para calcular la carga.
   const rmTests=useRmTests(client.id).list;
   const rmHist=React.useMemo(()=>rmHistory(client.id,assignedSessions,assignedExercises,rmTests),[client.id,assignedSessions,assignedExercises,rmTests]);
@@ -5837,8 +5856,9 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
   const toDay=(d)=>{ const u=dayFor; setDayFor(null); if(!u) return; w(async()=>{ const err=await moveExToDay(client.id,u.rows,d,assignedSessions,assignedExercises);
     notify(err?"No se pudo pasar al otro día":`${u.ex?u.ex.exercise_name:u.b.title} → ${fmtDate(d)} ✓`,err?"err":undefined); }); };
   const moveEx = (ex,dir)=>w(async()=>{ const arr=exs.slice(); const i=arr.indexOf(ex); let j=i+dir; while(j>=0&&j<arr.length&&inBlock.has(arr[j].id)) j+=dir; if(j<0||j>=arr.length) return; [arr[i],arr[j]]=[arr[j],arr[i]]; await renumber(arr); });
-  const addItem = (it)=>w(async()=>{ await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:wOf(it.name,it.reps||"10-12"),order_index:exs.length})); setPicker(null); notify("Ejercicio añadido ✓"); });
-  const add = ()=>{ if(!addName) return; w(async()=>{ const lib=Object.values(EXERCISE_LIBRARY).flat().find(x=>x[0]===addName); await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:addName,sets:lib?lib[1]:3,reps:lib?lib[2]:"10-12",rest_seconds:lib?lib[3]:90,protocol:"",notes:"",prescribed_weight:wOf(addName,lib?lib[2]:"10-12"),order_index:exs.length})); setAddName(""); notify("Ejercicio añadido ✓"); }); };
+  const addItem = (it)=>{ setPicker(null); return w(async()=>{ const {error}=await insertExRows([{session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:wOf(it.name,it.reps||"10-12"),order_index:await nextExOrder(sess.id,exs)}],{client_id:client.id,date});
+    notify(error?"No se pudo añadir el ejercicio":`${it.name} añadido ✓`,error?"err":undefined); }); };
+  const add = ()=>{ if(!addName) return; w(async()=>{ const lib=Object.values(EXERCISE_LIBRARY).flat().find(x=>x[0]===addName); const {error}=await insertExRows([{session_id:sess.id,exercise_name:addName,sets:lib?lib[1]:3,reps:lib?lib[2]:"10-12",rest_seconds:lib?lib[3]:90,protocol:"",notes:"",prescribed_weight:wOf(addName,lib?lib[2]:"10-12"),order_index:await nextExOrder(sess.id,exs)}],{client_id:client.id,date}); if(error) return notify("No se pudo añadir el ejercicio","err"); setAddName(""); notify("Ejercicio añadido ✓"); }); };
   return(
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:480,maxHeight:"90vh",overflowY:"auto"}}>
@@ -5891,10 +5911,10 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
                   <button className="btn danger" style={{padding:"6px 9px"}} disabled={saving} onClick={()=>remove(ex)}>✕</button>
                 </div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
-                  <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.sets} onBlur={e=>setField(ex,"sets",parseInt(e.target.value)||null)}/></div>
+                  <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input data-sef="sets" key={ex.id+"|s|"+(ex.sets??"")} type="number" inputMode="numeric" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.sets??""} onBlur={e=>{ const v=parseInt(e.target.value,10); if(!(v>0)){ e.target.value=ex.sets??""; return; } if(v!==Number(ex.sets)) setField(ex,"sets",v); }}/></div>
                   <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"SEGUNDOS":"REPS"}</span><input key={ex.id+"|"+(ex.reps||"")} className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.reps} placeholder={isIsoRow(ex)?"45s":""} onBlur={e=>setReps(ex,e.target.value)}/></div>
-                  <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"CARGA / LASTRE (kg)":"PESO (kg)"}</span><input type="number" inputMode="decimal" className="inp" style={{padding:"6px 8px",fontSize:12}} key={ex.id+"|"+(ex.prescribed_weight??"")} defaultValue={ex.prescribed_weight??""} placeholder={ex.load_band?"goma":isIsoRow(ex)?"PC":"—"} onBlur={e=>{ const v=e.target.value; setField(ex,"prescribed_weight",v===""?null:parseFloat(String(v).replace(",","."))); }}/></div>
-                  <div><span className="lbl" style={{fontSize:9}}>DESC. (s)</span><input type="number" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.rest_seconds??""} onBlur={e=>setField(ex,"rest_seconds",parseInt(e.target.value)||null)}/></div>
+                  <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"CARGA / LASTRE (kg)":"PESO (kg)"}</span><input type="number" inputMode="decimal" className="inp" style={{padding:"6px 8px",fontSize:12}} key={ex.id+"|"+(ex.prescribed_weight??"")} defaultValue={ex.prescribed_weight??""} placeholder={ex.load_band?"goma":isIsoRow(ex)?"PC":"—"} onBlur={e=>{ const t=String(e.target.value).trim(), v=t===""?null:parseFloat(t.replace(",",".")); if(v!=null&&isNaN(v)){ e.target.value=ex.prescribed_weight??""; return; } if(v!==(ex.prescribed_weight==null?null:Number(ex.prescribed_weight))) setField(ex,"prescribed_weight",v); }}/></div>
+                  <div><span className="lbl" style={{fontSize:9}}>DESC. (s)</span><input data-sef="rest" key={ex.id+"|r|"+(ex.rest_seconds??"")} type="number" inputMode="numeric" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.rest_seconds??""} onBlur={e=>{ const t=String(e.target.value).trim(), v=t===""?null:parseInt(t,10); if(v!=null&&(isNaN(v)||v<0)){ e.target.value=ex.rest_seconds??""; return; } if(v!==(ex.rest_seconds==null?null:Number(ex.rest_seconds))) setField(ex,"rest_seconds",v); }}/></div>
                 </div>
                 {isRmRow(ex)&&(()=>{ const rm=rmFor(rmHist,ex.exercise_name), r=repsLow(ex.reps), t=ex.rir!=null?Number(ex.rir):null, x=rmLoad(client,ex.exercise_name,ex.reps,{rir:t,main:isMainRow(ex),blk:sBlk,hist:rmHist,proto:ex.protocol}), kgS=x?x.kg:null, tt=x?x.rir:t, ptt=tt!=null?protoTarget(ex.protocol,ex.reps,tt):null, pct=r&&ptt?Math.round(pctRM(ptt.reps+ptt.rir)*100):null;
                   return <div style={{display:"flex",alignItems:"center",gap:6,marginTop:6,flexWrap:"wrap"}}>
@@ -5913,7 +5933,7 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
                   </select>
                 </div>}
                 <SetChips ex={ex} ss={supersetTag(exs,exs.indexOf(ex),e=>({name:e.exercise_name,protocol:e.protocol}))}/>
-                <input className="inp" style={{padding:"6px 8px",fontSize:12,marginTop:6}} placeholder="Nota solo de esta sesión (p. ej. hoy rango parcial)" defaultValue={ex.notes||""} onBlur={e=>setField(ex,"notes",e.target.value)}/>
+                <input data-sef="notes" key={ex.id+"|n|"+(ex.notes||"")} className="inp" style={{padding:"6px 8px",fontSize:12,marginTop:6}} placeholder="Nota solo de esta sesión (p. ej. hoy rango parcial)" defaultValue={ex.notes||""} onBlur={e=>{ if(e.target.value!==(ex.notes||"")) setField(ex,"notes",e.target.value); }}/>
                 <GestureNotes clientId={client.id} exercise={ex.exercise_name} notify={notify}/>
               </div>
             );})()
@@ -10772,6 +10792,9 @@ const LVL = [
 const lvlOf = (perWeek) => LVL.find(x=>perWeek>=x.min)||null;
 const MAP_MUSCLES = ["Pecho","Espalda","Hombro","Bíceps","Tríceps","Antebrazo","Core","Lumbar","Glúteo","Cuádriceps","Isquios","Aductores","Gemelo"];
 const MAIN_MUSCLES = ["Pecho","Espalda","Hombro","Bíceps","Tríceps","Core","Glúteo","Cuádriceps","Isquios"];
+// Series de cada músculo del mapa en unos ejercicios hechos (el principal cuenta 1 serie y los que ayudan, ½).
+const muscleSetsOf = (lg) => { const s={}, mu={}; lg.forEach(x=>{ const ms=mu[x.name]||(mu[x.name]=musclesOf(x.name).filter(m=>MAP_MUSCLES.includes(m)));
+  ms.forEach((m,i)=>{ s[m]=(s[m]||0)+x.sets*(i===0?1:.5); }); }); return s; };
 // Duración aproximada de una sesión: series × (trabajo + descanso) + calentamiento; si no hay datos, 60 min.
 const sessionMinutes = (exs) => { const d=(exs||[]).filter(exDone); if(!d.length) return 60;
   const s=d.reduce((t,e)=>t+(parseInt(e.sets)||1)*(45+(parseInt(e.rest_seconds)||90)),0); return Math.max(30,Math.min(120,Math.round(s/60+10))); };
@@ -10890,6 +10913,13 @@ const heatColor = (h) => { const v=Math.max(0,Math.min(10,Number(h)||0)); let a=
   for(let k=1;k<HEAT_STOPS.length;k++){ if(v<=HEAT_STOPS[k][0]){ a=HEAT_STOPS[k-1]; b=HEAT_STOPS[k]; break; } }
   const f=b[0]===a[0]?0:(v-a[0])/(b[0]-a[0]); return "#"+a[1].map((c,k)=>Math.round(c+(b[1][k]-c)*f).toString(16).padStart(2,"0")).join(""); };
 const heatInk = (h) => h>=6?"#ffffff":"#1c1917";
+// Centro del brillo: el color del calor, más claro (como una luz).
+const heatCore = (h) => { const n=parseInt(heatColor(h).slice(1),16), m=(v)=>Math.round(v+(255-v)*.38);
+  return "#"+[n>>16,(n>>8)&255,n&255].map(v=>m(v).toString(16).padStart(2,"0")).join(""); };
+// Tamaño del brillo de cada articulación (semiejes en unidades del muñeco): solo la zona de la
+// articulación, no un halo grande. Con más calor crece un poco y brilla más.
+const JOINT_GLOW = {cervical:[26,40],dorsal:[30,64],lumbar:[50,44],sacro:[48,30],hombro:[40,44],codo:[30,36],muneca:[26,26],mano:[32,42],cadera:[40,44],rodilla:[36,46],tobillo:[28,28],pie:[34,26]};
+const glowSize = (id,h) => { const g=JOINT_GLOW[String(id).replace(/_[di]$/,"")]||[32,32], f=.85+.04*Math.max(0,Math.min(10,h)); return [g[0]*f,g[1]*f]; };
 // La valoración más reciente de un cliente que tenga el mapa rellenado.
 const clientBodyMap = (leads,cid,exceptId) => !cid?null:(leads||[]).filter(l=>l&&l.converted_client_id===cid&&(exceptId==null||l.id!==exceptId)&&bodyEntries(bodyMapOf(l)).length)
   .sort((a,b)=>String(b.date||b.created_at||"").localeCompare(String(a.date||a.created_at||"")))[0]||null;
@@ -10909,8 +10939,60 @@ function JointFigure({k}){
   return React.useMemo(()=><g aria-hidden="true">{BODY_KL[k].map((p,pi)=>{ const mus=!!(BODY_KL_FRONT[p.s]||BODY_KL_BACK[p.s]);
     return <g key={pi}>{p.d.map((d,di)=><path key={di} d={d} fill={mus?"#353b52":"#272b38"} stroke="#11131b" strokeWidth={1.4} strokeLinejoin="round"/>)}</g>; })}</g>,[k]);
 }
-// map: {id:[{t,i,n}]} · onChange(nuevoMapa) · sex "f"|"m" · readOnly: solo ver · width: ancho máx. de cada muñeco.
-function JointMap({map,onChange,sex,readOnly,width}){
+// Silueta del muñeco, algo engordada para cerrar los huecos entre músculos: el brillo solo se ve
+// sobre el cuerpo (nunca fuera de él).
+function JointSil({k,id}){
+  return React.useMemo(()=><mask id={id}><g fill="#ffffff" stroke="#ffffff" strokeWidth={14} strokeLinejoin="round">{BODY_KL[k].flatMap(p=>p.d).map((d,i)=><path key={i} d={d}/>)}</g></mask>,[k,id]);
+}
+// Un lado del muñeco (frente o espalda) como mapa de calor de las articulaciones (molestias).
+// Con mh (calor de cada músculo, 0–10) también pinta los músculos: mode "mus" enseña los músculos
+// y "mol" las molestias, en el mismo muñeco (pasa de uno a otro con una transición).
+function heatSide({front,fem,byId,uid,width,readOnly,sel,onTap,onPick,mh,mode,msel,onMuscle}){
+  const key=(fem?"f":"m")+(front?"f":"b"), F=JOINT_FIG[key], pts=jointPts(key), gp=uid+(front?"f":"b");
+  const hot=pts.filter(([id])=>byId[id]&&byId[id].heat>0), musOn=!!mh&&mode==="mus", jOn=!musOn;
+  const mmap=front?BODY_KL_FRONT:BODY_KL_BACK, mOf=(p)=>mmap[p.s]||null, mh0=(p)=>mh&&mOf(p)?(mh[mOf(p)]||0):0;
+  const fade=(on)=>({opacity:on?1:0,visibility:on?"visible":"hidden",transition:"opacity .45s, visibility .45s"});
+  return <div key={key} style={{flex:1,minWidth:0,maxWidth:width||210}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:9.5,fontWeight:800,letterSpacing:.5,color:"#6b6b78",padding:"0 2px 3px"}}>
+        <span>{front?"DCHA":"IZQ"}</span><span style={{color:"#a3a3af",fontSize:10.5}}>{front?"FRENTE":"ESPALDA"}</span><span>{front?"IZQ":"DCHA"}</span>
+      </div>
+      <svg viewBox={F.vb} data-jview={front?"front":"back"} data-hmode={mh?mode:undefined} onClick={onTap?(e)=>onTap(e,pts):undefined} role={readOnly&&!musOn?"img":"group"} aria-label={`Muñeco ${front?"de frente":"de espaldas"}`}
+        style={{display:"block",width:"100%",height:"auto",cursor:readOnly?"default":"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent",filter:"drop-shadow(0 3px 6px rgba(0,0,0,.5))"}}>
+        <defs>{hot.length>0&&<JointSil k={key} id={gp+"sil"}/>}
+          {hot.map(([id])=>{ const h=byId[id].heat, c=heatColor(h);
+          return <radialGradient key={id} id={gp+id}><stop offset="0%" stopColor={heatCore(h)} stopOpacity={Math.min(1,.8+.02*h)}/><stop offset="42%" stopColor={c} stopOpacity={Math.min(.95,.55+.04*h)}/><stop offset="100%" stopColor={c} stopOpacity={0}/></radialGradient>; })}</defs>
+        {mh?<g data-muslayer>{BODY_KL[key].map((p,pi)=>{ const m=mOf(p), h=mh0(p), lit=musOn&&h>0, act=musOn&&!!m&&!!onMuscle;
+            return <g key={pi} data-muscle={m||undefined} data-mheat={m?heatTxt(h):undefined} onClick={act?(ev)=>{ ev.stopPropagation(); onMuscle(m); }:undefined}
+              {...(act?{role:"button",tabIndex:0,"aria-label":`${m}${h>0?"":" · sin trabajar"}`,"aria-pressed":msel===m,onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); onMuscle(m); } }}:{})}
+              style={{cursor:act?"pointer":"default"}}>
+              {p.d.map((d,di)=><path key={di} d={d} stroke="#11131b" strokeWidth={1.4} strokeLinejoin="round" style={{fill:lit?heatColor(h):(m?"#353b52":"#272b38"),transition:"fill .5s"}}/>)}</g>; })}</g>
+          :<JointFigure k={key}/>}
+        {musOn&&msel&&<g data-mussel={msel} style={{pointerEvents:"none"}}>{BODY_KL[key].filter(p=>mOf(p)===msel).flatMap(p=>p.d).map((d,i)=><path key={i} d={d} fill="none" stroke="#ffffff" strokeWidth={5} strokeLinejoin="round"/>)}</g>}
+        <g data-jlayer style={fade(jOn)}>
+        {/* Mapa de calor: se ilumina solo la articulación (su tamaño, recortado a la silueta), con el color y la fuerza de su calor. */}
+        <g mask={`url(#${gp}sil)`} style={{mixBlendMode:"screen",pointerEvents:"none"}}>{hot.map(([id,x,y])=>{ const h=byId[id].heat, [rx,ry]=glowSize(id,h);
+          return <g key={id} data-glow={id} data-heat={heatTxt(h)}><ellipse cx={x} cy={y} rx={rx} ry={ry} fill={`url(#${gp+id})`}/>
+            <ellipse cx={x} cy={y} rx={rx*.55} ry={ry*.55} fill={`url(#${gp+id})`} opacity={Math.min(.9,.2+.07*h)}/></g>; })}</g>
+        {pts.map(([id,x,y])=>{ const e=byId[id], on=sel===id; if(readOnly&&!e) return null;
+          const J=BODY_JOINTS.find(j=>j[0]===id), c=e?heatColor(e.heat):null, n=e?e.issues.length:0;
+          return <g key={id} data-joint={id} data-marked={e?"1":undefined} data-heat={e?heatTxt(e.heat):undefined}
+            {...(readOnly?{}:{role:"button",tabIndex:0,"aria-label":`${J?J[1]:id}${e?` · intensidad ${heatTxt(e.heat)} de 10${n>1?` · ${n} molestias`:""}`:""}`,"aria-pressed":on,onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); onPick&&onPick(id); } }})}>
+            {(()=>{ const [gx,gy]=glowSize(id,e?e.heat:5);
+              return <>{on&&<ellipse cx={x} cy={y} rx={Math.max(gx,30)+12} ry={Math.max(gy,30)+12} fill="none" stroke="#ffffff" strokeWidth={6}/>}
+              {e?<>{e.heat<.5&&<circle cx={x} cy={y} r={26} fill="rgba(148,163,184,.18)" stroke={c} strokeWidth={4} strokeDasharray="7 6"/>}
+                <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={heatTxt(e.heat).length>1?38:46} fontWeight={900} fill={e.heat<.5?"#cbd5e1":"#ffffff"}
+                  stroke="rgba(10,10,14,.85)" strokeWidth={10} strokeLinejoin="round" paintOrder="stroke" style={{pointerEvents:"none"}}>{heatTxt(e.heat)}</text>
+                {n>1&&<g data-count={n} style={{pointerEvents:"none"}}><circle cx={x+gx*.8+8} cy={y-gy*.8-8} r={23} fill="#f4f4f6" stroke="#0b0b0e" strokeWidth={4}/>
+                  <text x={x+gx*.8+8} y={y-gy*.8-8} textAnchor="middle" dominantBaseline="central" fontSize={30} fontWeight={900} fill="#0b0b0e">{n}</text></g>}</>
+              :<circle cx={x} cy={y} r={17} fill="rgba(11,11,14,.55)" stroke="#c4c4ce" strokeWidth={6}/>}</>; })()}
+          </g>; })}
+        </g>
+      </svg>
+    </div>;
+}
+// map: {id:[{t,i,n}]} · onChange(nuevoMapa) · sex "f"|"m" · readOnly: solo ver · width: ancho máx. de cada muñeco
+// · listOnly: solo la lista de molestias (sin el muñeco).
+function JointMap({map,onChange,sex,readOnly,width,listOnly}){
   const m=(map&&typeof map==="object")?map:{};
   const ents=bodyEntries(m), byId={}; ents.forEach(e=>{ byId[e.id]=e; });
   const [sel,setSel]=React.useState(null), [adding,setAdding]=React.useState(false), [openIss,setOpenIss]=React.useState(null), edRef=React.useRef(null);
@@ -10935,33 +11017,7 @@ function JointMap({map,onChange,sex,readOnly,width}){
     const pt=svg.createSVGPoint(); pt.x=e.clientX; pt.y=e.clientY; const p=pt.matrixTransform(ctm.inverse());
     let best=null,bd=Infinity; pts.forEach(([id,x,y])=>{ const d=Math.hypot(x-p.x,y-p.y); if(d<bd){ bd=d; best=id; } });
     if(best&&bd<150) pick(best); };
-  const fig=(front)=>{ const key=(fem?"f":"m")+(front?"f":"b"), F=JOINT_FIG[key], pts=jointPts(key), gp=uid+(front?"f":"b");
-    const hot=pts.filter(([id])=>byId[id]&&byId[id].heat>0);
-    return <div key={key} style={{flex:1,minWidth:0,maxWidth:width||210}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:9.5,fontWeight:800,letterSpacing:.5,color:"#6b6b78",padding:"0 2px 3px"}}>
-        <span>{front?"DCHA":"IZQ"}</span><span style={{color:"#a3a3af",fontSize:10.5}}>{front?"FRENTE":"ESPALDA"}</span><span>{front?"IZQ":"DCHA"}</span>
-      </div>
-      <svg viewBox={F.vb} data-jview={front?"front":"back"} onClick={(e)=>tapAt(e,pts)} role={readOnly?"img":"group"} aria-label={`Muñeco ${front?"de frente":"de espaldas"}`}
-        style={{display:"block",width:"100%",height:"auto",cursor:readOnly?"default":"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent",filter:"drop-shadow(0 3px 6px rgba(0,0,0,.5))"}}>
-        <defs>{hot.map(([id])=>{ const c=heatColor(byId[id].heat), h=byId[id].heat;
-          return <radialGradient key={id} id={gp+id}><stop offset="0%" stopColor={c} stopOpacity={Math.min(.95,.42+.055*h)}/><stop offset="38%" stopColor={c} stopOpacity={Math.min(.7,.2+.05*h)}/><stop offset="100%" stopColor={c} stopOpacity={0}/></radialGradient>; })}</defs>
-        <JointFigure k={key}/>
-        {/* Mapa de calor: un halo por articulación, más grande y vivo cuanto más intensa; los halos se suman. */}
-        <g style={{mixBlendMode:"screen",pointerEvents:"none"}}>{hot.map(([id,x,y])=>{ const h=byId[id].heat;
-          return <circle key={id} data-glow={id} data-heat={heatTxt(h)} cx={x} cy={y} r={60+11*h} fill={`url(#${gp+id})`}/>; })}</g>
-        {pts.map(([id,x,y])=>{ const e=byId[id], on=sel===id; if(readOnly&&!e) return null;
-          const J=BODY_JOINTS.find(j=>j[0]===id), c=e?heatColor(e.heat):null, n=e?e.issues.length:0;
-          return <g key={id} data-joint={id} data-marked={e?"1":undefined} data-heat={e?heatTxt(e.heat):undefined}
-            {...(readOnly?{}:{role:"button",tabIndex:0,"aria-label":`${J?J[1]:id}${e?` · intensidad ${heatTxt(e.heat)} de 10${n>1?` · ${n} molestias`:""}`:""}`,"aria-pressed":on,onKeyDown:(ev)=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(id); } }})}>
-            {on&&<circle cx={x} cy={y} r={58} fill="rgba(255,255,255,.14)" stroke="#ffffff" strokeWidth={9}/>}
-            {e?<><circle cx={x} cy={y} r={40} fill={c} stroke="#0b0b0e" strokeWidth={7}/>
-                <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={heatTxt(e.heat).length>1?38:46} fontWeight={800} fill={heatInk(e.heat)} style={{pointerEvents:"none"}}>{heatTxt(e.heat)}</text>
-                {n>1&&<g data-count={n} style={{pointerEvents:"none"}}><circle cx={x+36} cy={y-36} r={24} fill="#f4f4f6" stroke="#0b0b0e" strokeWidth={5}/>
-                  <text x={x+36} y={y-36} textAnchor="middle" dominantBaseline="central" fontSize={30} fontWeight={800} fill="#0b0b0e">{n}</text></g>}</>
-              :<circle cx={x} cy={y} r={17} fill="rgba(11,11,14,.55)" stroke="#c4c4ce" strokeWidth={6}/>}
-          </g>; })}
-      </svg>
-    </div>; };
+  const fig=(front)=>heatSide({front,fem,byId,uid,width,readOnly,sel,onTap:readOnly?null:tapAt,onPick:pick});
   // ── Ficha de la articulación elegida: una tarjeta por molestia (tipo, intensidad, nota) ──
   const J=sel?BODY_JOINTS.find(j=>j[0]===sel):null, raw=sel?bodyRaw(m[sel]):[], selE=sel?byId[sel]:null;
   const hints=sel?(BODY_HINTS[sel.replace(/_[di]$/,"")]||[]):[];
@@ -11009,9 +11065,9 @@ function JointMap({map,onChange,sex,readOnly,width}){
     <span style={{width:120,height:7,borderRadius:4,background:`linear-gradient(90deg,${[0,1,3,5,7,10].map(heatColor).join(",")})`}}/>
     <span>10</span>
   </div>;
-  return <div data-jointmap={readOnly?"ro":"edit"}>
-    <div style={{display:"flex",gap:10,justifyContent:"center"}}>{fig(true)}{fig(false)}</div>
-    {(ents.length>0||!readOnly)&&legend}
+  return <div data-jointmap={listOnly?"list":readOnly?"ro":"edit"}>
+    {!listOnly&&<div style={{display:"flex",gap:10,justifyContent:"center"}}>{fig(true)}{fig(false)}</div>}
+    {!listOnly&&(ents.length>0||!readOnly)&&legend}
     {!readOnly&&!sel&&<div style={{fontSize:11.5,color:"#7c7c88",textAlign:"center",marginTop:5}}>{ents.length?"Toca una articulación para cambiarla, añadir otra molestia o marcar otra":"Toca una articulación para apuntar qué tiene (puedes poner varias en la misma)"}</div>}
     {!readOnly&&J&&<div ref={edRef} data-jointedit={sel} style={{marginTop:8,background:"#1c1c23",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,padding:"10px 11px"}}>
       <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -11048,6 +11104,71 @@ function JointMap({map,onChange,sex,readOnly,width}){
           </div>; })}
         </div>; })}
     </div>}
+  </div>;
+}
+
+// ── RESUMEN: MAPA DE CALOR DEL CUERPO ──────────────────────────────────────
+// En el mismo muñeco: 💪 Músculos, lo que más trabaja (series del periodo: el músculo principal
+// del ejercicio cuenta 1 y los que ayudan ½; el más trabajado = 10, el resto en proporción) y
+// 🦴 Molestias, las de su última valoración (como el mapa corporal).
+const HEAT_PERS = [["4s","4 semanas",28],["3m","3 meses",91],["todo","Todo",0]];
+function BodyHeat({log,map,mapDate,sex}){
+  const uid=String(React.useId()).replace(/[^a-zA-Z0-9]/g,""), first=log.length?log[0].date:null;
+  const calc=(k)=>{ const P=HEAT_PERS.find(x=>x[0]===k)||HEAT_PERS[2], from=P[2]?addDays(TODAY,1-P[2]):first;
+    const lg=first?log.filter(x=>x.date>=from):[], sets=muscleSetsOf(lg), max=Math.max(0,...Object.values(sets));
+    const start=first&&first>from?first:from, weeks=start?Math.max(1,((new Date(TODAY+"T12:00:00")-new Date(start+"T12:00:00"))/864e5+1)/7):1;
+    const heat={}; MAP_MUSCLES.forEach(m=>{ heat[m]=sets[m]>0?1+9*sets[m]/max:0; });
+    return {k:P[0],l:P[1],sets,max,weeks,heat}; };
+  const ents=bodyEntries(map), byId={}; ents.forEach(e=>{ byId[e.id]=e; });
+  const [per,setPer]=React.useState(()=>(HEAT_PERS.find(x=>calc(x[0]).max>0)||HEAT_PERS[0])[0]);
+  const [mode,setMode]=React.useState(()=>calc("todo").max>0||!ents.length?"mus":"mol");
+  const [msel,setMsel]=React.useState(null), [all,setAll]=React.useState(false);
+  const cur=calc(per), fem=sex==="f", mus=mode==="mus";
+  const rank=MAP_MUSCLES.filter(m=>cur.sets[m]>0).sort((a,b)=>cur.sets[b]-cur.sets[a]), none=MAP_MUSCLES.filter(m=>!(cur.sets[m]>0));
+  const num=(v)=>String(Math.round(v*10)/10).replace(".",","), spw=(m)=>num((cur.sets[m]||0)/cur.weeks);
+  const inPer=cur.k==="todo"?"en total":`en ${cur.l}`;
+  const grad=(hs)=>`linear-gradient(90deg,${hs.map(heatColor).join(",")})`;
+  const pill=(on)=>({padding:"5px 12px",borderRadius:999,fontSize:11.5,fontWeight:800,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"rgba(255,122,69,.6)":"rgba(255,255,255,.1)"}`,background:on?"rgba(255,122,69,.14)":"transparent",color:on?"#ff9a6b":"#8b8b98"});
+  return <div data-bodyheat={mode}>
+    <div role="tablist" aria-label="Mapa de calor" style={{display:"flex",gap:3,background:"#0f1018",border:"1px solid rgba(255,255,255,.08)",borderRadius:12,padding:3}}>
+      {[["mus","💪 Músculos"],["mol","🦴 Molestias"]].map(([k,l])=>{ const on=mode===k;
+        return <button key={k} type="button" role="tab" aria-selected={on} data-heatmode={k} onClick={()=>{ setMode(k); setMsel(null); }}
+          style={{flex:1,padding:"8px 6px",borderRadius:9,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:800,background:on?"#272b3c":"transparent",color:on?"#f4f4f6":"#7c7c88",boxShadow:on?"0 1px 6px rgba(0,0,0,.35)":"none",transition:"background .25s, color .25s"}}>
+          {l}{k==="mol"&&ents.length>0&&<span style={{marginLeft:6,fontSize:10.5,padding:"1px 6px",borderRadius:999,background:on?"#ff1744":"rgba(255,255,255,.1)",color:"#ffffff"}}>{ents.length}</span>}</button>; })}
+    </div>
+    <div style={{minHeight:30,display:"flex",alignItems:"center",justifyContent:"center",gap:6,flexWrap:"wrap",marginTop:7}}>
+      {mus?HEAT_PERS.map(([k,l])=><button key={k} type="button" data-heatper={k} aria-pressed={per===k} onClick={()=>{ setPer(k); setAll(false); }} style={pill(per===k)}>{l}</button>)
+        :ents.length>0&&<span data-heatsrc style={{fontSize:11.5,color:"#8b8b98",fontWeight:600}}>De tu valoración{mapDate?` del ${fmtD(mapDate)}`:""}</span>}
+    </div>
+    <div style={{display:"flex",gap:10,justifyContent:"center",marginTop:6}}>
+      {[true,false].map(front=>heatSide({front,fem,byId,uid,width:165,readOnly:true,mh:cur.heat,mode,msel:mus?msel:null,onMuscle:(m)=>setMsel(x=>x===m?null:m)}))}
+    </div>
+    <div data-heatlegend style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,marginTop:6,fontSize:10,fontWeight:700,color:"#7c7c88",flexWrap:"wrap"}}>
+      {mus?<><span>Menos</span><span style={{width:84,height:7,borderRadius:4,background:grad([1,3,5,7,10])}}/><span>Más</span>
+          <span style={{display:"inline-flex",alignItems:"center",gap:4,marginLeft:4}}><span style={{width:9,height:9,borderRadius:3,background:"#353b52",border:"1px solid rgba(255,255,255,.15)"}}/>sin trabajar</span></>
+        :<><span>Intensidad</span><span>0</span><span style={{width:110,height:7,borderRadius:4,background:grad([0,1,3,5,7,10])}}/><span>10</span></>}
+    </div>
+    {mus&&msel&&<div data-musdet={msel} style={{marginTop:8,display:"flex",alignItems:"center",gap:9,background:"#1c1c23",border:"1px solid rgba(255,255,255,.1)",borderRadius:11,padding:"8px 10px"}}>
+      <span style={{width:11,height:11,borderRadius:"50%",background:cur.sets[msel]>0?heatColor(cur.heat[msel]):"#353b52",flexShrink:0}}/>
+      <span style={{flex:1,minWidth:0,fontSize:12.5,color:"#c6c6d0",lineHeight:1.35}}><b style={{color:"#f4f4f6"}}>{msel}</b> · {cur.sets[msel]>0?<>{spw(msel)} series/sem · {num(cur.sets[msel])} {inPer}{rank[0]===msel?" · el más trabajado 🔥":""}</>:`sin trabajar ${cur.k==="todo"?"todavía":inPer}`}</span>
+      <button type="button" aria-label="Cerrar" onClick={()=>setMsel(null)} style={{border:"none",background:"none",color:"#7c7c88",fontSize:15,cursor:"pointer",padding:2}}>✕</button>
+    </div>}
+    {mus?(rank.length?<div data-muslist style={{display:"flex",flexDirection:"column",gap:6,marginTop:10}}>
+        {(all?rank:rank.slice(0,5)).map((m,i)=>{ const h=cur.heat[m], c=heatColor(h), on=msel===m;
+          return <button key={m} type="button" data-musrow={m} aria-pressed={on} onClick={()=>setMsel(on?null:m)}
+            style={{display:"flex",alignItems:"center",gap:9,width:"100%",textAlign:"left",padding:"7px 10px",borderRadius:11,cursor:"pointer",fontFamily:"inherit",background:on?"#24242d":"#1c1c23",border:`1px solid ${on?c:c+"55"}`}}>
+            <span style={{width:22,height:22,borderRadius:"50%",background:c,color:heatInk(h),fontSize:11.5,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 10px ${c}aa`}}>{i+1}</span>
+            <span style={{flex:1,minWidth:0}}>
+              <span style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}}><span style={{fontSize:13,fontWeight:800,color:"#f4f4f6"}}>{m}</span><span style={{fontSize:11,fontWeight:800,color:c,whiteSpace:"nowrap"}}>{spw(m)} series/sem</span></span>
+              <span aria-hidden="true" style={{display:"block",height:5,borderRadius:3,background:"rgba(255,255,255,.07)",marginTop:4,overflow:"hidden"}}><span style={{display:"block",width:`${Math.max(4,cur.sets[m]/cur.max*100)}%`,height:"100%",borderRadius:3,background:`linear-gradient(90deg,${heatColor(1)},${c})`}}/></span>
+            </span>
+          </button>; })}
+        {rank.length>5&&<button type="button" data-musall onClick={()=>setAll(v=>!v)} style={{padding:"7px 10px",borderRadius:10,border:"1px dashed rgba(255,255,255,.18)",background:"transparent",color:"#c6c6d0",fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>{all?"Ver menos ▴":`Ver los ${rank.length} músculos ▾`}</button>}
+        {none.length>0&&<div data-musnone style={{fontSize:11.5,color:"#8b8b98",lineHeight:1.45,marginTop:2}}><b style={{color:"#a3a3af"}}>Sin trabajar {cur.k==="todo"?"todavía":inPer}:</b> {none.join(" · ")}</div>}
+      </div>
+      :<div data-musempty style={{fontSize:12.5,color:"#8b8b98",textAlign:"center",padding:"10px 6px",lineHeight:1.45}}>{first?`No hay entrenos completados ${inPer==="en total"?"todavía":`en las últimas ${cur.l}`}.`:"Cuando completes tus entrenos verás aquí qué músculos trabajas más 💪"}</div>)
+    :(ents.length?<JointMap map={map} sex={sex} readOnly listOnly/>
+      :<div data-molempty style={{fontSize:12.5,color:"#8b8b98",textAlign:"center",padding:"10px 6px"}}>Sin molestias apuntadas 💪</div>)}
   </div>;
 }
 
@@ -11102,7 +11223,7 @@ function AthleteStats({client,history,assignedSessions,assignedExercises}){
   const calc=(r)=>{ if(!r) return null; const [a,b]=r, inR=(x)=>x>=a&&x<b;
     const ss=sess.filter(x=>inR(x.date)), lg=log.filter(x=>inR(x.date));
     const days=Math.max(1,(Math.min(new Date(b+"T12:00:00"),new Date(addDays(TODAY,1)+"T12:00:00"))-new Date((a<first?first:a)+"T12:00:00"))/86400000);
-    const sets={}; lg.forEach(x=>{ const ms=musclesOf(x.name).filter(m=>MAP_MUSCLES.includes(m)); ms.forEach((m,i)=>{ sets[m]=(sets[m]||0)+x.sets*(i===0?1:.5); }); });
+    const sets=muscleSetsOf(lg);
     const weeks=Math.max(1,days/7), lv={}; MAP_MUSCLES.forEach(m=>{ lv[m]=lvlOf((sets[m]||0)/weeks); });
     return {n:ss.length,min:ss.reduce((t,x)=>t+sessionMinutes(x.exs),0),ton:Math.round(lg.reduce((t,x)=>t+(x.ton||0),0)),sets,weeks,lv}; };
   const cur=calc(range(per,0)), prev=calc(range(per,1));
@@ -12969,6 +13090,16 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
 
   // Assign session to client
   const assignSession = async(clientId, date, templateId, customExercises) => {
+    // Si ese día ya tiene un entreno, la plantilla lo sustituye. Antes se creaba otra sesión al lado
+    // y la pantalla seguía enseñando la vieja, como si los ejercicios de la plantilla no se hubieran guardado.
+    const {data:old, error:qErr} = await sb.from("assigned_sessions").select("id,status").eq("client_id",clientId).eq("date",date);
+    if(qErr) { notify("Error al asignar sesión","err"); return false; }
+    if((old||[]).some(o=>o.status==="completed"||o.status==="done")) { notify("Ese día ya tiene un entreno hecho: no se sustituye","err"); return false; }
+    for(const o of (old||[])){
+      let r = await sb.from("assigned_exercises").delete().eq("session_id",o.id);
+      if(!r.error) r = await sb.from("assigned_sessions").delete().eq("id",o.id);
+      if(r.error) { notify("No se pudo quitar la sesión que ya había ese día","err"); return false; }
+    }
     // Create assigned session
     const {data:sess, error} = await sb.from("assigned_sessions").insert({
       client_id: clientId,
@@ -12976,7 +13107,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
       date: date,
       status: "pending"
     }).select().single();
-    if(error) { notify("Error al asignar sesión","err"); return; }
+    if(error) { notify("Error al asignar sesión","err"); return false; }
 
     // Get template exercises and create assigned exercises with client weights
     const tmplExercises = templateExercises.filter(te => te.template_id === templateId)
@@ -13005,8 +13136,10 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
     });
 
     if(assigns.length > 0) {
-      await insertExRows(assigns,{client_id:clientId,date});
+      const r = await insertExRows(assigns,{client_id:clientId,date});
+      if(r.error) { notify("La sesión se creó, pero sus ejercicios no se guardaron","err"); return false; }
     }
+    return true;
   };
 
   // Update client weight
@@ -13194,7 +13327,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
                       );
                     })}
                     <button className="btn ghost" style={{fontSize:11,padding:"7px 12px",marginTop:4}} onClick={()=>{
-                      sb.from("session_templates").insert({block_id:block.id,name:"Nueva plantilla",session_type:"fullbody",protocol:"series_planas",order_index:blockTemplates.length}).then(()=>loadAll());
+                      sb.from("session_templates").insert({block_id:block.id,name:"Nueva plantilla",session_type:"fullbody",protocol:"series_planas",order_index:blockTemplates.length}).then(({error})=>{ if(error) notify("No se pudo crear la plantilla","err"); loadAll(); });
                     }}>+ Nueva plantilla</button>
                   </div>
                 )}
@@ -13239,7 +13372,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
                 onAdjust={(dates)=>onAdjust&&onAdjust(selClientObj,dates)}
                 onEditSession={(d)=>onEditSession&&onEditSession(selClientObj,d)}
                 onOpenHistory={(h)=>onOpenHistory&&onOpenHistory(selClientObj,h)}
-                onTemplate={(d)=>{ const wk=getWeekNumber(d); setShowAssignModal({date:d,clientId:selClient,block:annualBlocks.find(b=>wk>=b.start_week&&wk<=b.end_week)}); }}/>
+                onTemplate={(d)=>{ const wk=getWeekNumber(d); setShowAssignModal({date:d,clientId:selClient,block:annualBlocks.find(b=>wk>=b.start_week&&wk<=b.end_week),replaces:assignedSessions.some(a=>a.client_id===selClient&&a.date===d)}); }}/>
             </div>
             :<div style={{fontSize:13,color:"#94a3b8"}}>Elige un cliente.</div>}
         </div>
@@ -13366,11 +13499,14 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
           sessionTemplates={sessionTemplates}
           templateExercises={templateExercises}
           clientWeights={clientWeights}
+          saving={saving}
           onAssign={async(clientId,date,templateId)=>{
+            if(saving) return;
             setSaving(true);
-            await assignSession(clientId,date,templateId,null);
+            const ok = await assignSession(clientId,date,templateId,null);
             await loadAll();
             setSaving(false);
+            if(!ok) return; // el aviso de error ya salió; la ventana sigue abierta para reintentar
             setShowAssignModal(null);
             notify("Sesión asignada ✓");
           }}
@@ -13477,9 +13613,9 @@ function WeightEditor({cw, onSave}) {
 }
 
 // ── ASSIGN SESSION MODAL ───────────────────────────────────────────────────
-function AssignSessionModal({data, clients, sessionTemplates, templateExercises, clientWeights, onAssign, onClose}) {
+function AssignSessionModal({data, clients, sessionTemplates, templateExercises, clientWeights, saving, onAssign, onClose}) {
   const [selTemplate,setSelTemplate] = React.useState("");
-  const {date, clientId, block} = data;
+  const {date, clientId, block, replaces} = data;
   const blockTemplates = block ? sessionTemplates.filter(t=>t.block_id===block.id) : sessionTemplates;
   const previewExes = selTemplate ? templateExercises.filter(te=>te.template_id===selTemplate) : [];
   const cWeights = clientWeights.filter(cw=>cw.client_id===clientId);
@@ -13489,7 +13625,8 @@ function AssignSessionModal({data, clients, sessionTemplates, templateExercises,
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:4}}>Asignar sesión</h2>
-        <p style={{fontSize:12,color:"#64748b",marginBottom:16}}>{client?.name} · {new Date(date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}</p>
+        <p style={{fontSize:12,color:"#64748b",marginBottom:replaces?8:16}}>{client?.name} · {new Date(date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}</p>
+        {replaces&&<div data-asg-replaces="1" style={{fontSize:11,color:"#b45309",background:"#fff7ed",border:"1px solid #fed7aa",borderRadius:8,padding:"6px 9px",marginBottom:12}}>Ese día ya tiene un entreno: la plantilla lo sustituye.</div>}
 
         {block&&<div style={{fontSize:11,color:"#94a3b8",marginBottom:10}}>Bloque activo: <span style={{color:"#0284c7",fontWeight:700}}>{block.name}</span></div>}
 
@@ -13532,8 +13669,8 @@ function AssignSessionModal({data, clients, sessionTemplates, templateExercises,
         )}
 
         <div style={{display:"flex",gap:8}}>
-          <button className="btn sky" style={{flex:1,padding:11}} onClick={()=>selTemplate&&onAssign(clientId,date,selTemplate)} disabled={!selTemplate}>
-            Asignar sesión
+          <button className="btn sky" style={{flex:1,padding:11}} onClick={()=>selTemplate&&!saving&&onAssign(clientId,date,selTemplate)} disabled={!selTemplate||saving}>
+            {saving?"Guardando...":"Asignar sesión"}
           </button>
           <button className="btn ghost" style={{flex:1,padding:11}} onClick={onClose}>Cancelar</button>
         </div>
@@ -14572,14 +14709,16 @@ function prescribeRows(routine,{client,blk,date,clientWeights,assignedSessions,a
   });
 }
 // Inserta ejercicios; si falta la columna del RIR (docs/rir-rm.sql) los guarda sin él.
+// Devuelve {error}: null si se guardaron (con o sin las columnas opcionales).
 async function insertExRows(rows0, ctx){
-  if(!rows0.length) return;
+  if(!rows0.length) return {error:null};
   rows0=rows0.map(r=>{ const n=exRenamed(r.exercise_name); return n!==r.exercise_name?{...r,exercise_name:n}:r; });
   const a0=(ASG.list||[]).find(a=>a.id===rows0[0].session_id)||{};
   const rows=withBandMemory(rows0,(ctx&&ctx.client_id)||a0.client_id,(ctx&&ctx.date)||a0.date);
   let r=await sb.from("assigned_exercises").insert(rows);
   if(r&&r.error&&rows.some(x=>"rir" in x)) r=await sb.from("assigned_exercises").insert(rows.map(({rir,...x})=>x));
-  if(r&&r.error) await sb.from("assigned_exercises").insert(rows0.map(({rir,load_band,...x})=>x)); // sin columna de gomas
+  if(r&&r.error) r=await sb.from("assigned_exercises").insert(rows0.map(({rir,load_band,...x})=>x)); // sin columna de gomas
+  return {error:(r&&r.error)||null};
 }
 let RIR_SQL_WARNED=false;
 // Barra de RIR al ejecutar: RIR real (0-5), RM estimado de la serie y carga sugerida.
@@ -15005,15 +15144,46 @@ function baseDayRoutine(dayType, block, goal, weekNo, variant=0){
 }
 
 // ── TEMPLATE EDITOR MODAL ──────────────────────────────────────────────────
+// Campo que se escribe en local y se guarda una sola vez al salir de él (o con Intro).
+// Guardar con cada letra (escritura + recarga por pulsación) perdía letras al escribir deprisa
+// y podía dejar guardado un valor a medias. Vacío o no numérico → vuelve al valor guardado.
+function DraftInput({value, kind, allowEmpty, onSave, ...rest}){
+  const shown=(x)=>x==null||(typeof x==="number"&&isNaN(x))?"":String(x);
+  const [v,setV]=React.useState(shown(value));
+  const focus=React.useRef(false), pend=React.useRef(null), cur=React.useRef(value);
+  cur.current=value;
+  React.useEffect(()=>{ if(focus.current) return; if(pend.current!=null){ if(shown(value)!==pend.current) return; pend.current=null; } setV(shown(value)); },[value]);
+  const commit=async()=>{
+    focus.current=false;
+    const raw=v.trim(); let nv;
+    if(raw===""){ if(!allowEmpty){ setV(shown(cur.current)); return; } nv=null; }
+    else if(kind==="int"){ nv=parseInt(raw,10); if(isNaN(nv)||nv<0){ setV(shown(cur.current)); return; } }
+    else nv=raw;
+    if(shown(nv)===shown(cur.current)){ setV(shown(nv)); return; }
+    pend.current=shown(nv); setV(shown(nv));
+    const ok=await onSave(nv);
+    if(ok===false){ pend.current=null; setV(shown(cur.current)); }
+  };
+  return <input {...rest} value={v} onFocus={e=>{ focus.current=true; if(rest.onFocus) rest.onFocus(e); }} onChange={e=>setV(e.target.value)}
+    onBlur={commit} onKeyDown={e=>{ if(e.key==="Enter") e.currentTarget.blur(); }}/>;
+}
+
+const NEW_TPL_EX = {exercise_name:"",sets:3,reps:"8-10",protocol:"",rest_seconds:90,notes:"",is_main:false};
 function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
   const [saving,setSaving] = React.useState(false);
-  const [newEx,setNewEx] = React.useState({exercise_name:"",sets:3,reps:"8-10",protocol:"",rest_seconds:90,notes:"",is_main:false});
+  const [newEx,setNewEx] = React.useState(NEW_TPL_EX);
   const [showLib,setShowLib] = React.useState(false);
   const [libSearch,setLibSearch] = React.useState("");
   const [libCat,setLibCat] = React.useState("Todos");
   const [picks,setPicks] = React.useState([]); // ejercicios en cola para añadir
 
-  const w = async(fn)=>{ setSaving(true); await fn(); await loadAll(); setSaving(false); };
+  // Los guardados van en fila (uno detrás de otro): así un cambio antiguo nunca pisa a uno nuevo.
+  const queue = React.useRef(Promise.resolve());
+  const w = (fn)=>{ const run=async()=>{ setSaving(true); try{ return await fn(); } finally{ await loadAll(); setSaving(false); } };
+    const p=queue.current.then(run,run); queue.current=p.catch(()=>{}); return p; };
+  // Siguiente posición libre (mirando la base: con borrados o dos toques seguidos, exercises.length repetía posiciones).
+  const nextOrder = async()=>{ const {data}=await sb.from("template_exercises").select("order_index").eq("template_id",template.id).order("order_index",{ascending:false}).limit(1);
+    const m=Math.max(-1,...exercises.map(e=>Number(e.order_index)).filter(n=>!isNaN(n)),...((data||[]).map(r=>Number(r.order_index)).filter(n=>!isNaN(n)))); return m+1; };
   // Ordenar arrastrando (cada ejercicio, o un WOD entero con todas sus filas)
   const tSorted=exercises.slice().sort((a,b)=>(a.order_index||0)-(b.order_index||0));
   const tBlocks=wodBlocks(tSorted), tUnits=[];
@@ -15021,12 +15191,21 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
   const tBy=Object.fromEntries(tUnits.map(u=>[u.key,u]));
   const tds=useDragSort(tUnits.map(u=>u.key),(keys)=>w(async()=>{ const flat=keys.flatMap(k=>(tBy[k]||{rows:[]}).rows); for(let i=0;i<flat.length;i++) if(flat[i].order_index!==i) await sb.from("template_exercises").update({order_index:i}).eq("id",flat[i].id); notify("Orden guardado ✓"); }));
 
-  const addExercise = ()=>w(async()=>{
-    if(!newEx.exercise_name) return notify("Escribe el nombre","err");
-    await sb.from("template_exercises").insert({...newEx,template_id:template.id,order_index:exercises.length});
-    setNewEx({exercise_name:"",sets:3,reps:"8-10",protocol:"",rest_seconds:90,notes:"",is_main:false});
-    notify("Ejercicio añadido ✓");
-  });
+  const addExercise = ()=>{
+    const name=String(newEx.exercise_name||"").trim();
+    if(!name) return notify("Escribe el nombre","err");
+    const sets=parseInt(newEx.sets,10), rest=parseInt(newEx.rest_seconds,10);
+    if(!(sets>0)) return notify("Pon cuántas series","err");
+    if(saving) return;
+    return w(async()=>{
+      const row={...newEx,exercise_name:name,sets,reps:String(newEx.reps||"").trim(),rest_seconds:isNaN(rest)?null:rest,
+        protocol:newEx.protocol||template.protocol||"",template_id:template.id,order_index:await nextOrder()};
+      const {error}=await sb.from("template_exercises").insert(row);
+      if(error) return notify("No se pudo añadir el ejercicio","err");
+      setNewEx(NEW_TPL_EX);
+      notify("Ejercicio añadido ✓");
+    });
+  };
 
   // ── Relleno rápido desde biblioteca ──
   const existingNames = new Set(exercises.map(e=>String(e.exercise_name||"").toLowerCase()));
@@ -15041,26 +15220,35 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
     return p.some(x=>x.name.toLowerCase()===k) ? p.filter(x=>x.name.toLowerCase()!==k) : [...p,item];
   });
 
-  const addPicks = ()=>w(async()=>{
+  const addPicks = ()=>{
     if(!picks.length) return notify("Toca ejercicios para añadirlos","err");
-    const rows = picks.map((x,i)=>({
-      template_id:template.id, exercise_name:x.name,
-      sets:x.sets, reps:x.reps, rest_seconds:x.rest,
-      protocol:template.protocol||"", is_main:!!x.main, notes:"",
-      order_index:exercises.length+i,
-    }));
-    await sb.from("template_exercises").insert(rows);
-    notify(`${picks.length} ejercicio(s) añadidos ✓`);
-    setPicks([]);
-  });
+    if(saving) return;
+    const list=picks;
+    return w(async()=>{
+      const base=await nextOrder();
+      const rows = list.map((x,i)=>({
+        template_id:template.id, exercise_name:x.name,
+        sets:x.sets, reps:x.reps, rest_seconds:x.rest,
+        protocol:template.protocol||"", is_main:!!x.main, notes:"",
+        order_index:base+i,
+      }));
+      const {error}=await sb.from("template_exercises").insert(rows);
+      if(error) return notify("No se pudieron añadir los ejercicios","err");
+      notify(`${list.length} ejercicio(s) añadidos ✓`);
+      setPicks([]);
+    });
+  };
 
   const deleteEx = (id)=>w(async()=>{
-    await sb.from("template_exercises").delete().eq("id",id);
-    notify("Ejercicio eliminado");
+    const {error}=await sb.from("template_exercises").delete().eq("id",id);
+    notify(error?"No se pudo eliminar el ejercicio":"Ejercicio eliminado",error?"err":undefined);
   });
 
+  // Devuelve true/false: el campo vuelve a su valor si no se pudo guardar.
   const updateEx = (id,field,val)=>w(async()=>{
-    await sb.from("template_exercises").update({[field]:val}).eq("id",id);
+    const {error}=await sb.from("template_exercises").update({[field]:val}).eq("id",id);
+    if(error){ notify("No se pudo guardar el cambio","err"); return false; }
+    return true;
   });
 
   return(
@@ -15089,18 +15277,18 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
               <div style={{flex:1,minWidth:0}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
               <div style={{flex:1}}>
-                <input className="inp" style={{fontSize:13,padding:"5px 8px"}} value={ex.exercise_name}
-                  onChange={e=>updateEx(ex.id,"exercise_name",e.target.value)}/>
+                <DraftInput data-tplf="name" className="inp" style={{fontSize:13,padding:"5px 8px"}} value={ex.exercise_name}
+                  onSave={v=>updateEx(ex.id,"exercise_name",v)}/>
               </div>
               <div style={{display:"flex",gap:5,marginLeft:8}}>
-                <button style={{background:ex.is_main?"#fbf3df":"none",border:"1px solid #f5ecd0",borderRadius:6,color:ex.is_main?"#ca8a04":"#94a3b8",fontSize:10,padding:"3px 6px",cursor:"pointer"}} onClick={()=>updateEx(ex.id,"is_main",!ex.is_main)}>★</button>
-                <button className="btn danger" style={{padding:"3px 7px"}} onClick={()=>deleteEx(ex.id)}>✕</button>
+                <button style={{background:ex.is_main?"#fbf3df":"none",border:"1px solid #f5ecd0",borderRadius:6,color:ex.is_main?"#ca8a04":"#94a3b8",fontSize:10,padding:"3px 6px",cursor:"pointer"}} disabled={saving} onClick={()=>updateEx(ex.id,"is_main",!ex.is_main)}>★</button>
+                <button className="btn danger" style={{padding:"3px 7px"}} disabled={saving} onClick={()=>deleteEx(ex.id)}>✕</button>
               </div>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
-              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.sets} onChange={e=>updateEx(ex.id,"sets",parseInt(e.target.value))}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>REPS</span><input className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.reps} onChange={e=>updateEx(ex.id,"reps",e.target.value)}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.rest_seconds} onChange={e=>updateEx(ex.id,"rest_seconds",parseInt(e.target.value))}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><DraftInput data-tplf="sets" kind="int" type="number" inputMode="numeric" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.sets} onSave={v=>updateEx(ex.id,"sets",v)}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>REPS</span><DraftInput data-tplf="reps" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.reps} onSave={v=>updateEx(ex.id,"reps",v)}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><DraftInput data-tplf="rest" kind="int" allowEmpty type="number" inputMode="numeric" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.rest_seconds} onSave={v=>updateEx(ex.id,"rest_seconds",v)}/></div>
             </div>
             {ex.is_main&&<div style={{fontSize:10,color:"#ca8a04",marginTop:5}}>★ Ejercicio principal — se usará el peso base del cliente</div>}
           
@@ -15166,9 +15354,9 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             <input className="inp" placeholder="Nombre del ejercicio" value={newEx.exercise_name} onChange={e=>setNewEx(v=>({...v,exercise_name:e.target.value}))}/>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
-              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.sets} onChange={e=>setNewEx(v=>({...v,sets:parseInt(e.target.value)}))}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.sets} onChange={e=>setNewEx(v=>({...v,sets:e.target.value}))}/></div>
               <div><span className="lbl" style={{fontSize:9}}>REPS</span><input className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.reps} onChange={e=>setNewEx(v=>({...v,reps:e.target.value}))}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.rest_seconds} onChange={e=>setNewEx(v=>({...v,rest_seconds:parseInt(e.target.value)}))}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.rest_seconds} onChange={e=>setNewEx(v=>({...v,rest_seconds:e.target.value}))}/></div>
             </div>
             <input className="inp" placeholder="Notas técnicas..." value={newEx.notes} onChange={e=>setNewEx(v=>({...v,notes:e.target.value}))}/>
             <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -15422,7 +15610,7 @@ function ExerciseCard({ae, index, onComplete, saving, client, ss}) {
 }
 
 // Pantallas ya diseñadas en oscuro: el tema no las retoca.
-ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); JointFigure=noTheme(JointFigure);
+ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); BodyHeat=noTheme(BodyHeat); JointFigure=noTheme(JointFigure); JointSil=noTheme(JointSil);
 MultiSessionRequest=noTheme(MultiSessionRequest); OpenHourSheet=noTheme(OpenHourSheet); BookedCelebration=noTheme(BookedCelebration); Embers=noTheme(Embers);
 ClientSummary=noTheme(ClientSummary,(p)=>!!p.dark); AthleteTutorial=noTheme(AthleteTutorial);
 ReactDOM.render(<App/>, document.getElementById("root"));
