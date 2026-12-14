@@ -476,6 +476,33 @@ const RECOVERY_LINK = AUTH_HASH.get("type")==="recovery";
 const RECOVERY_ERR = !RECOVERY_LINK&&!!(AUTH_HASH.get("error_code")||AUTH_HASH.get("error"));
 const cleanAuthHash = () => { try{ if(location.hash) history.replaceState(null,"",location.pathname+location.search); }catch(e){} };
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// ── LISTAS COMPLETAS ──
+// Supabase entrega como mucho 1000 filas por consulta («Max rows» en Ajustes → API). Pasado ese
+// número la lista llegaba cortada sin avisar: faltaban los ejercicios del final de cada sesión
+// (justo los que se acaban de añadir), los entrenos más nuevos… Aquí se pide entera, por trozos,
+// con «id» de desempate para que el orden sea fijo y ningún trozo salte ni repita filas.
+// Nunca lanza: devuelve {data,error} como Supabase.
+const PAGE_ROWS = 1000, NO_ID_ORDER = new Set();
+async function selectAll(table, order){
+  const q=(byId)=>{ let x=sb.from(table).select("*",{count:"exact"}); (order||[]).forEach(([k,asc])=>{ x=x.order(k,{ascending:asc!==false}); }); return byId?x.order("id",{ascending:true}):x; };
+  try{
+    let byId=!NO_ID_ORDER.has(table), r=await q(byId).range(0,PAGE_ROWS-1);
+    if(r.error&&byId){ const r2=await q(false).range(0,PAGE_ROWS-1); if(!r2.error){ NO_ID_ORDER.add(table); byId=false; r=r2; } } // tabla sin «id»
+    if(r.error) return {data:null,error:r.error};
+    let rows=r.data||[]; const step=rows.length, total=typeof r.count==="number"?r.count:null;
+    if(!step||(total!=null?rows.length>=total:step<PAGE_ROWS)) return {data:rows,error:null};
+    // Un trozo que ya no existe (se borraron filas mientras tanto) llega como «416»: es un trozo vacío.
+    const gone=(x)=>x.status===416||(x.error&&x.error.code==="PGRST103");
+    if(total!=null){
+      const pages=[]; for(let from=step;from<total;from+=step) pages.push(q(byId).range(from,from+step-1));
+      const rs=await Promise.all(pages), bad=rs.find(x=>x.error&&!gone(x)); if(bad) return {data:null,error:bad.error};
+      rs.forEach(x=>{ if(!x.error) rows=rows.concat(x.data||[]); });
+    } else for(let from=step;;from+=step){ const x=await q(byId).range(from,from+step-1); if(x.error){ if(gone(x)) break; return {data:null,error:x.error}; }
+      const d=x.data||[]; rows=rows.concat(d); if(d.length<step) break; }
+    // Si algo cambió entre un trozo y otro, una fila puede llegar dos veces: se queda una.
+    const seen=new Set(); return {data:rows.filter(x=>{ if(!x||x.id==null) return true; if(seen.has(x.id)) return false; seen.add(x.id); return true; }),error:null};
+  }catch(e){ return {data:null,error:{message:String((e&&e.message)||e)}}; }
+}
 // ── ACCESO SEGURO (Supabase Auth) ──────────────────────────────────────────
 // Coach: email + contraseña. Atleta: código + contraseña propia (la cuenta usa
 // un email interno derivado del código; el atleta nunca lo ve).
@@ -878,43 +905,54 @@ function App() {
     clearTimeout(toastT.current); setToast({msg,type}); toastT.current=setTimeout(()=>setToast(null),3200);
   },[]);
 
+  // Cada recarga lleva un número: si una antigua (más lenta) termina después que otra más nueva, no
+  // pisa sus datos (antes un ejercicio recién añadido podía desaparecer hasta la siguiente recarga).
+  const loadSeq = React.useRef(0), loadShown = React.useRef(0);
   const loadAll = React.useCallback(async () => {
+    const my=++loadSeq.current;
     try {
-      const [c,s,h,p,b,f,ex,pl,cp,pr,rec,ach,ab,st,te,cw,as_,ae,wh,wl] = await Promise.all([
-        sb.from("clients").select("*").order("created_at"),
-        sb.from("sessions").select("*").order("date").order("time"),
-        sb.from("history").select("*").order("date",{ascending:false}),
-        sb.from("payments").select("*").order("paid_at",{ascending:false}),
-        sb.from("blocked_slots").select("*"),
-        sb.from("forum_posts").select("*").order("created_at",{ascending:false}),
-        sb.from("exercises").select("*").order("category").order("name"),
+      // Todas las listas completas (selectAll: sin el corte de 1000 filas de Supabase) y a la vez.
+      // Las tablas opcionales (comentarios, valoraciones, open…) solo dan error si aún no existen.
+      const [c,s,h,p,b,f,ex,pl,cp,pr,rec,ach,ab,st,te,cw,as_,ae,wh,wl,fc,lq,oq] = await Promise.all([
+        selectAll("clients",[["created_at"]]),
+        selectAll("sessions",[["date"],["time"]]),
+        selectAll("history",[["date",false]]),
+        selectAll("payments",[["paid_at",false]]),
+        selectAll("blocked_slots"),
+        selectAll("forum_posts",[["created_at",false]]),
+        selectAll("exercises",[["category"],["name"]]),
         sb.from("training_plans").select("*, plan_days(*, plan_exercises(*))").order("created_at",{ascending:false}),
-        sb.from("client_plans").select("*"),
-        sb.from("progress").select("*").order("date",{ascending:false}),
-        sb.from("personal_records").select("*").order("date",{ascending:false}),
-        sb.from("achievements").select("*").order("earned_at",{ascending:false}),
-        sb.from("annual_blocks").select("*").order("order_index"),
-        sb.from("session_templates").select("*").order("order_index"),
-        sb.from("template_exercises").select("*").order("order_index"),
-        sb.from("client_weights").select("*").order("exercise_name"),
-        sb.from("assigned_sessions").select("*").order("date"),
-        sb.from("assigned_exercises").select("*").order("order_index"),
-        sb.from("weight_history").select("*").order("changed_at",{ascending:false}),
-        sb.from("waitlist").select("*").order("created_at"),
+        selectAll("client_plans"),
+        selectAll("progress",[["date",false]]),
+        selectAll("personal_records",[["date",false]]),
+        selectAll("achievements",[["earned_at",false]]),
+        selectAll("annual_blocks",[["order_index"]]),
+        selectAll("session_templates",[["order_index"]]),
+        selectAll("template_exercises",[["order_index"]]),
+        selectAll("client_weights",[["exercise_name"]]),
+        selectAll("assigned_sessions",[["date"]]),
+        selectAll("assigned_exercises",[["order_index"]]),
+        selectAll("weight_history",[["changed_at",false]]),
+        selectAll("waitlist",[["created_at"]]),
+        selectAll("forum_comments",[["created_at"]]),
+        selectAll("leads",[["created_at",false]]),
+        selectAll("open_sessions",[["date"]]),
       ]);
-      setClients(c.data||[]); setSessions(s.data||[]); setHistory(h.data||[]);
-      setPayments(p.data||[]); setBlocked(b.data||[]); setForum(f.data||[]);
-      setExercises(ex.data||[]); setPlans(pl.data||[]); setClientPlans(cp.data||[]);
-      setProgress(pr.data||[]); setRecords(rec.data||[]); setAchievements(ach.data||[]);
-      setAnnualBlocks(ab.data||[]); setSessionTemplates(st.data||[]); setTemplateExercises(te.data||[]);
-      setClientWeights(cw.data||[]); setAssignedSessions(as_.data||[]); setAssignedExercises(ae.data||[]);
-      ASG.list=as_.data||[]; ASG.ex=ae.data||[];
-      setWeightHistory(wh.data||[]);
-      setWaitlist(wl.data||[]);
-      try { const fc=await sb.from("forum_comments").select("*").order("created_at"); FORUM_C.missing=!!fc.error; setForumComments(fc.error?[]:(fc.data||[])); } catch(e){ FORUM_C.missing=true; }
-      // Leads/valoraciones: fetch aparte para no romper si aún no existe la tabla.
-      try { const lq=await sb.from("leads").select("*").order("created_at",{ascending:false}); if(!lq.error) setLeads(lq.data||[]); } catch(e){}
-      try { const oq=await sb.from("open_sessions").select("*").order("date"); OPEN.missing=!!oq.error; OPEN.list=oq.error?[]:(oq.data||[]); setOpenSessions(OPEN.list); } catch(e){ OPEN.missing=true; }
+      if(my<loadShown.current) return {clients:c.data||[]}; // ya se enseña una recarga más nueva
+      loadShown.current=my;
+      // Si una lista falla (p. ej. un corte de red) se queda la que había, en vez de vaciar la pantalla.
+      const put=(set,r)=>{ if(r&&!r.error) set(r.data||[]); };
+      put(setClients,c); put(setSessions,s); put(setHistory,h);
+      put(setPayments,p); put(setBlocked,b); put(setForum,f);
+      put(setExercises,ex); put(setPlans,pl); put(setClientPlans,cp);
+      put(setProgress,pr); put(setRecords,rec); put(setAchievements,ach);
+      put(setAnnualBlocks,ab); put(setSessionTemplates,st); put(setTemplateExercises,te);
+      put(setClientWeights,cw); put(setAssignedSessions,as_); put(setAssignedExercises,ae);
+      if(!as_.error) ASG.list=as_.data||[]; if(!ae.error) ASG.ex=ae.data||[];
+      put(setWeightHistory,wh); put(setWaitlist,wl);
+      FORUM_C.missing=!!fc.error; put(setForumComments,fc);
+      put(setLeads,lq);
+      OPEN.missing=!!oq.error; if(!oq.error){ OPEN.list=oq.data||[]; setOpenSessions(OPEN.list); }
       if(authKind.current==="client") await loadCommunity();
       setLoading(false);
       return {clients:c.data||[]};
@@ -1434,6 +1472,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [selDays,setSelDays] = React.useState([]); // semana/mes: días seleccionados para editar a la vez
   React.useEffect(()=>{ setSelDays([]); },[schedView,view]);
   const [showValoracion,setShowValoracion] = React.useState(null); // valoración/lead a crear o editar
+  const [showPat,setShowPat] = React.useState(null); // «🦴 Patologías» de un cliente ya creado
   const [showLeads,setShowLeads] = React.useState(false); // lista de valoraciones/leads
   const [leadsClient,setLeadsClient] = React.useState(null); // filtra valoraciones de un cliente
   const [leadsSel,setLeadsSel] = React.useState(null); // valoración que se abre ya en vista previa
@@ -1663,6 +1702,19 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     if(quickView&&quickView.id===client.id) setQuickView(q=>({...q,...base,level:f.level,profile:prof}));
     notify(warn.length?`Datos guardados ✓ · falta en Supabase: ${warn.join(", ")}`:"Datos guardados ✓",warn.length?"err":undefined);
   });
+  // «🦴 Patologías» de un cliente ya creado: lesiones, condiciones médicas y su mapa corporal actual.
+  const savePatologias = (client, d) => w(async()=>{
+    const t=(v)=>String(v||"").trim();
+    const {error,profile:prof}=await patchProfile(client,(p)=>{
+      if(t(d.injuries)) p.injuries=t(d.injuries); else delete p.injuries;
+      if(t(d.medical)) p.medical=t(d.medical); else delete p.medical;
+      if(d.mapChanged){ p.body_map=bodyClean(d.map||{}); p.body_map_at=new Date().toISOString(); }
+      return p; });
+    if(error) return notify("No se pudieron guardar las patologías · ¿falta docs/ficha-cliente.sql?","err");
+    setShowPat(null);
+    if(quickView&&quickView.id===client.id) setQuickView(q=>({...q,profile:prof}));
+    notify("Patologías guardadas ✓");
+  });
   const saveNotes = (clientId, notes) => w(async()=>{
     await sb.from("clients").update({notes}).eq("id",clientId);
     notify("Notas guardadas ✓");
@@ -1863,6 +1915,13 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     let {error}=await put(data), sinFicha=false;
     if(error&&data.profile){ ({error}=await put((({profile,...r})=>r)(data))); sinFicha=!error; }
     if(error) return notify("Crea la tabla leads (docs/valoraciones.sql)","err");
+    // Mapa corporal: si es su valoración más reciente y has cambiado el mapa, pasa a ser el actual (su ficha).
+    // Una valoración antigua no pisa lo apuntado después en «🦴 Patologías».
+    const cid=data.converted_client_id||(showValoracion&&showValoracion.converted_client_id), cl=cid?allClients.find(c=>c.id===cid):null;
+    if(cl){ const bm=bodyClean(bodyMapOf(data)), was=bodyClean(bodyMapOf(showValoracion)), vd=String(data.date||TODAY).slice(0,10), at=bodyMapAt(cl);
+      const newer=(leads||[]).some(l=>l.converted_client_id===cid&&l.id!==data.id&&String(l.date||"")>vd&&bodyEntries(bodyMapOf(l)).length);
+      if(JSON.stringify(bm)!==JSON.stringify(was)&&!newer&&(!at||vd>=at.slice(0,10)))
+        await patchProfile(cl,(p)=>({...p,body_map:bm,body_map_at:new Date().toISOString()})); }
     setShowValoracion(null);
     notify(sinFicha?"Valoración guardada · para guardar también teléfono, email y el resto de la ficha ejecuta docs/valoraciones-ficha.sql":"Valoración guardada ✓",sinFicha?"err":undefined);
   });
@@ -2670,7 +2729,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
 
                         </div>
                         {isGrp(c.id,"datos")&&<div style={{margin:"-4px 0 14px"}}><ClientDataMenu client={c} leads={leads} progress={progress}
-                          onEdit={()=>setEditData(c)} onValoracion={()=>openValoracion(c)} onPhotos={()=>setShowPhotos(c)} onMeasures={()=>setShowMeasures(c)}/></div>}
+                          onEdit={()=>setEditData(c)} onValoracion={()=>openValoracion(c)} onPatologias={()=>setShowPat(c)} onPhotos={()=>setShowPhotos(c)} onMeasures={()=>setShowMeasures(c)}/></div>}
                         {isGrp(c.id,"bono")&&<div style={{margin:"-4px 0 14px"}}><ClientBonoMenu client={c} payments={payments} blocked={blocked}
                           onEdit={()=>setShowEdit(c)} onPay={()=>setShowPay(c)} onRenew={()=>renewSessions(c)} onBaja={()=>setBajaFor(c)} onDelete={()=>deleteClient(c.id)}/></div>}
                         {"auth_user_id" in c&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:c.auth_user_id?"#f0fdf4":"#fffbeb",border:`1px solid ${c.auth_user_id?"#bbf7d0":"#fde68a"}`,borderRadius:10,padding:"8px 10px",marginBottom:14}}>
@@ -2717,7 +2776,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         {/* Private notes */}
                         <div style={{marginBottom:14}}>
                           <span className="lbl">NOTAS PRIVADAS (solo tú las ves)</span>
-                          <ProfileSummary client={c} body={clientBodyMap(leads,c.id)} onBody={()=>openValoracion(c,clientBodyMap(leads,c.id))}/>
+                          <ProfileSummary client={c} body={clientBodyCur(c,leads)} onBody={()=>setShowPat(c)}/>
                           <NotesEditor initialNotes={c.notes||""} onSave={(n)=>saveNotes(c.id,n)}/>
                         </div>
                         <div style={{fontSize:10,color:"#94a3b8",fontWeight:700,marginBottom:8}}>PRÓXIMAS SESIONES</div>
@@ -3357,7 +3416,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView forumComments={forumComments} leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} onPatologias={()=>setShowPat(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions} roomCap={openAdd.time&&isWorkSlot(openAdd.date,openAdd.time)?capOf(openAdd.time):null}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -3382,7 +3441,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             <span style={{fontSize:13,fontWeight:700,flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>👁 Vista de {c.name} · así ve su app</span>
             <button className="btn" style={{background:"#fff",color:"#6d28d9",fontSize:12,padding:"6px 12px",flexShrink:0}} onClick={()=>setViewAs(null)}>✕ Cerrar</button>
           </div>
-          <ClientPortal preview openSessions={openSessions} client={c} allSessions={sessions} allHistory={history} allClients={clients} blocked={blocked} waitlist={waitlist} forum={forum} exercises={exercises} plans={plans} clientPlans={clientPlans}
+          <ClientPortal preview forumComments={forumComments} openSessions={openSessions} client={c} allSessions={sessions} allHistory={history} allClients={clients} blocked={blocked} waitlist={waitlist} forum={forum} exercises={exercises} plans={plans} clientPlans={clientPlans}
             myProgress={(progress||[]).filter(p=>p.client_id===c.id)} myRecords={(records||[]).filter(r=>r.client_id===c.id)} myAchievements={(achievements||[]).filter(a=>a.client_id===c.id)}
             myAssignedSessions={assignedSessions.filter(s=>s.client_id===c.id)} myAssignedExercises={assignedExercises} clientWeights={clientWeights.filter(w=>w.client_id===c.id)} annualBlocks={annualBlocks}
             loadAll={loadAll} notify={notify} onLogout={()=>setViewAs(null)}/>
@@ -3390,7 +3449,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {showSummary&&<ClientSummaryModal client={showSummary} leads={leads} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
       {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={(targets,loads)=>copySessionTo(histView.client,histView.date,targets,loads)} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
       {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()}
-        prevMap={clientBodyMap(leads,showValoracion.converted_client_id,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
+        prevMap={clientBodyCur(allClients.find(x=>x.id===showValoracion.converted_client_id),leads,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
+      {showPat&&<PathologiesModal key={showPat.id} client={allClients.find(c=>c.id===showPat.id)||showPat} leads={leads} saving={saving} onSave={(d)=>savePatologias(allClients.find(c=>c.id===showPat.id)||showPat,d)} onClose={()=>setShowPat(null)}/>}
       {execData&&<SessionExecModal client={execData.client} date={execData.date} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setExecData(null)}/>}
       {classExec&&<ClassExecFull start={classExec.start} date={classExec.date} time={classExec.time} sessions={sessions} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setClassExec(null)}/>}
       {assignData&&<AssignTrainingModal client={assignData.client} date={assignData.date} sessionTemplates={sessionTemplates} templateExercises={templateExercises} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} loadAll={loadAll} notify={notify} onClose={()=>setAssignData(null)}/>}
@@ -3585,8 +3645,9 @@ function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSa
             <span style={{fontSize:11,fontWeight:800,color:"#0284c7"}}>🦴 MAPA CORPORAL · MOLESTIAS Y PATOLOGÍAS</span>
             {nBody>0&&<span style={{fontSize:11,fontWeight:800,color:"#64748b",whiteSpace:"nowrap"}}>{nBody} zona{nBody!==1?"s":""}</span>}
           </div>
+          {f.converted_client_id&&<div data-bodyhint style={{fontSize:11,color:"#64748b",marginBottom:6}}>Si es su valoración más reciente, el mapa pasa a su ficha («🦴 Patologías»).</div>}
           {nPrev>0&&nBody===0&&<button type="button" data-bodycopy className="btn ghost" style={{width:"100%",padding:9,marginBottom:8,fontSize:12,fontWeight:700,color:"#7c3aed",border:"1px dashed #e0d2f5",justifyContent:"center"}}
-            onClick={()=>setBody(JSON.parse(JSON.stringify(bodyMapOf(prevMap))))}>↺ Copiar el de su valoración {prevMap.date?`del ${fmtDate(prevMap.date)}`:"anterior"} ({nPrev} zona{nPrev!==1?"s":""})</button>}
+            onClick={()=>setBody(JSON.parse(JSON.stringify(bodyMapOf(prevMap))))}>↺ Copiar el de su {prevMap.src==="ficha"?"ficha":"valoración"} {prevMap.date?`del ${fmtDate(prevMap.date)}`:"anterior"} ({nPrev} zona{nPrev!==1?"s":""})</button>}
           <JointMap map={bodyMapOf(f)} onChange={setBody} sex={sx}/>
         </div>
         <div style={{fontSize:11,fontWeight:700,color:"#0284c7",margin:"14px 0 8px"}}>PARTE PRÁCTICA · PESAJE Y TESTS</div>
@@ -4025,8 +4086,8 @@ function ClientSummary({client,history,assignedSessions,assignedExercises,progre
   // Fuerza: los 3 ejercicios que más ha hecho, contados de forma coloquial.
   const slog=strengthLog(client,assignedSessions,assignedExercises);
   const lifts=strengthByExercise(slog).sort((a,b)=>b.n-a.n).slice(0,3);
-  // Mapa de calor: músculos que más trabaja y molestias de su última valoración (el mismo muñeco).
-  const bl=clientBodyMap(leads,client.id), bmap=bodyMapOf(bl), blp=bl&&bl.profile&&typeof bl.profile==="object"?bl.profile:{};
+  // Mapa de calor: músculos que más trabaja y sus molestias actuales (ficha o última valoración), en el mismo muñeco.
+  const bl=clientBodyCur(client,leads), bmap=bodyMapOf(bl), blp=bl&&bl.src==="valoracion"&&bl.profile&&typeof bl.profile==="object"?bl.profile:{};
   const hsex=blp.sex==="mujer"?"f":blp.sex==="hombre"?"m":bodySexOf(client);
   const showHeat=Object.keys(muscleSetsOf(slog)).length>0||bodyEntries(bmap).length>0;
   // Cuerpo
@@ -4070,7 +4131,7 @@ function ClientSummary({client,history,assignedSessions,assignedExercises,progre
           ?<button type="button" className="btn ghost" style={{width:"100%",padding:9,marginTop:6,fontSize:12,fontWeight:800,color:P.ac,border:P.acBd,background:dark?"transparent":undefined}} onClick={onSeeAllStrength}>💪 Ver todos mis ejercicios y récords</button>
           :<div style={{fontSize:10,color:P.dim,marginTop:4}}>Toca un ejercicio para ver toda su evolución.</div>}
       </Card>}
-      {showHeat&&<Card icon="clients" title="Tu mapa de calor"><BodyHeat log={slog} map={bmap} mapDate={bl?(bl.date||String(bl.created_at||"").slice(0,10)):null} sex={hsex}/></Card>}
+      {showHeat&&<Card icon="clients" title="Tu mapa de calor"><BodyHeat log={slog} map={bmap} mapDate={bl?(bl.date||String(bl.created_at||"").slice(0,10)):null} mapSrc={bl&&bl.src} sex={hsex}/></Card>}
       {body.length>0&&<Card icon="check" title="Tu cuerpo">
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
           {body.map(b=><div key={b.m.k} style={{background:P.bg2,border:P.bd2,borderRadius:12,padding:"9px 10px"}}>
@@ -6052,15 +6113,19 @@ function OptionGrid({items,...attr}){
         </button>))}
     </div>);
 }
-function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPhotos,onMeasures}){
+function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPatologias,onPhotos,onMeasures}){
   const vals=(leads||[]).filter(l=>l.converted_client_id===client.id);
   const lastVal=vals.map(l=>l.date||String(l.created_at||"").slice(0,10)).filter(Boolean).sort().pop();
   const meas=(progress||[]).filter(p=>p.client_id===client.id&&p.date), lastMeas=meas.map(p=>p.date).sort().pop();
-  const bm=clientBodyMap(leads,client.id), nB=bm?bodyEntries(bodyMapOf(bm)).length:0;
-  const it=(k,ic,t,sub,fn,col)=>({k,ic,t,sub,fn,col,attr:{"data-datos":k}});
+  // Patologías: su mapa corporal actual (ficha o última valoración) y las lesiones apuntadas a mano.
+  const pf=profileOf(client), bm=clientBodyCur(client,leads), bents=bm?bodyByHeat(bodyEntries(bodyMapOf(bm))):[];
+  const patSub=bents.length?`🦴 ${bents.length} zona${bents.length!==1?"s":""}: ${bents.slice(0,3).map(e=>e.short).join(", ")}${bents.length>3?"…":""}`
+    :pf.injuries?`🩹 ${String(pf.injuries).slice(0,70)}${String(pf.injuries).length>70?"…":""}`:"Sin apuntar · lesiones, molestias y mapa corporal";
+  const it=(k,ic,t,sub,fn,col,more)=>({k,ic,t,sub,fn,col,...(more||{}),attr:{"data-datos":k}});
   return <OptionGrid data-datosmenu={client.id} items={[
     it("datos","✏️","Datos personales","Contacto, objetivo, días, dieta y notas",onEdit,"#0284c7"),
-    it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha")+(nB?` · 🦴 ${nB} zona${nB!==1?"s":""}`:""):"Sin valoración · crear una",onValoracion,"#7c3aed"),
+    it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha"):"Sin valoración · crear una",onValoracion,"#7c3aed"),
+    it("patologias","🦴","Patologías",patSub,onPatologias,"#be123c",{wide:true,bg:"#fff1f2",bd:"#fecdd3"}),
     it("fotos","📸","Fotos","Progreso: antes y después",onPhotos,"#0891b2"),
     it("medidas","📏","Medidas",meas.length?`${meas.length} registro${meas.length!==1?"s":""} · último: ${fmtDate(lastMeas)}`:"Sin medidas aún",onMeasures,"#0891b2"),
   ]}/>;
@@ -6087,7 +6152,7 @@ function ClientBonoMenu({client,payments,blocked,onEdit,onPay,onRenew,onBaja,onD
     it("eliminar","🗑","Eliminar","Borra su perfil para siempre. No se puede deshacer.",onDelete,"#dc2626",{bg:"#fef2f2",bd:"#fecaca"}),
   ]}/>;
 }
-function ClientQuickView({leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onPatologias,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   const [datosOpen,setDatosOpen]=React.useState(false); // grupo «🗂 Datos»: datos, valoración, fotos y medidas
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
@@ -6109,7 +6174,7 @@ function ClientQuickView({leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,al
           <div style={{flex:1,minWidth:0}}>
             <h2 className="mono" style={{fontSize:16,fontWeight:700}}>{client.name}</h2>
             <div style={{fontSize:11,color:"#64748b",marginTop:2}}>Bono {bonoTxt(client)} · {fmtDate(date)}</div>
-            {(()=>{ const g=gameStats(client,{history,assignedSessions,assignedExercises,progress:(progress||[]).filter(p=>p.client_id===client.id),records:(records||[]).filter(r=>r.client_id===client.id)}); return(
+            {(()=>{ const g=gameStats(client,{history,assignedSessions,assignedExercises,progress:(progress||[]).filter(p=>p.client_id===client.id),records:(records||[]).filter(r=>r.client_id===client.id),comments:forumComments}); return(
               <div data-coachgame="1" title={`${gNum(g.xp)} XP · ${g.badges.filter(b=>b.unlocked).length} logros`} style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:4,fontSize:10.5,fontWeight:800}}>
                 <span style={{padding:"2px 8px",borderRadius:20,background:g.levelColor+"22",color:"#334155",border:`1px solid ${g.levelColor}`}}>🏅 Nv {g.level} · {g.levelName}</span>
                 <span style={{padding:"2px 8px",borderRadius:20,background:"#fff7ed",color:"#c2410c",border:"1px solid #fed7aa"}}>🔥 {g.currentStreak} sem.</span>
@@ -6217,15 +6282,15 @@ function ClientQuickView({leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,al
           🙈 <b>Privado en la agenda:</b> los demás atletas lo ven como «Atleta» (sin nombre ni foto)
         </label>
 
-        <ProfileSummary client={client} compact body={clientBodyMap(leads,client.id)} onBody={onValoracion?()=>onValoracion(clientBodyMap(leads,client.id)):null}/>
+        <ProfileSummary client={client} compact body={clientBodyCur(client,leads)} onBody={onPatologias||null}/>
         {isHybrid(client)&&<HybridBox client={client} date={date} loadAll={loadAll} notify={notify}/>}
         <DietCoachBox client={client} onEdit={onEditData}/>
         <div style={{marginBottom:14}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
             <span className="lbl" style={{marginBottom:0}}>🎯 OBJETIVOS · LESIONES · NOTAS</span>
-            {(onEditData||onValoracion||onPhotos||onMeasures)&&<button type="button" data-datosbtn={client.id} aria-expanded={datosOpen} className="btn ghost" style={{fontSize:10.5,padding:"4px 10px",fontWeight:800,color:"#0284c7",border:"1px solid #bcd3ee"}} onClick={()=>setDatosOpen(o=>!o)}>🗂 Datos {datosOpen?"▴":"▾"}</button>}
+            {(onEditData||onValoracion||onPatologias||onPhotos||onMeasures)&&<button type="button" data-datosbtn={client.id} aria-expanded={datosOpen} className="btn ghost" style={{fontSize:10.5,padding:"4px 10px",fontWeight:800,color:"#0284c7",border:"1px solid #bcd3ee"}} onClick={()=>setDatosOpen(o=>!o)}>🗂 Datos {datosOpen?"▴":"▾"}</button>}
           </div>
-          {datosOpen&&<div style={{marginBottom:8}}><ClientDataMenu client={client} leads={leads} progress={progress} onEdit={onEditData} onValoracion={onValoracion} onPhotos={onPhotos} onMeasures={onMeasures}/></div>}
+          {datosOpen&&<div style={{marginBottom:8}}><ClientDataMenu client={client} leads={leads} progress={progress} onEdit={onEditData} onValoracion={onValoracion} onPatologias={onPatologias} onPhotos={onPhotos} onMeasures={onMeasures}/></div>}
           <div style={{background:"#f1f4fa",border:"1px solid #dbe2ec",borderRadius:10,padding:"11px 13px",fontSize:13,color:client.notes?"#64748b":"#94a3b8",whiteSpace:"pre-wrap",lineHeight:1.45}}>
             {client.notes||"Sin notas. Añádelas en «🗂 Datos» → «Datos personales»."}
           </div>
@@ -6870,14 +6935,17 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
   // ajusta el entreno, la pantalla se pone al día sola. Lo que se está tocando aquí
   // (últimos 4 s o con el cursor dentro) no se pisa.
   const touchedAt=React.useRef({});
+  // Ejercicios añadidos aquí que la lista cargada aún no trae (su recarga llega después): no se quitan.
+  const addedAt=React.useRef({});
   const liveSig=baseExs.map(e=>[e.id,e.done,e.actual_weight,e.actual_reps,e.load_band,e.sets_done,JSON.stringify(e.set_weights||null),e.exercise_name,e.sets,e.reps,e.protocol,e.prescribed_weight,e.rest_seconds].join("~")).join("|");
   React.useEffect(()=>{
     const base=baseExs.filter(e=>!isWodHeader(e)), now=Date.now();
     const focused=(id)=>{ const a=document.activeElement; return !!(a&&a.closest&&a.closest(`[data-exrow="${id}"]`)); };
+    base.forEach(e=>{ delete addedAt.current[e.id]; });
     setRows(rs=>{
       const byId=Object.fromEntries(base.map(e=>[e.id,e]));
-      const kept=rs.filter(r=>byId[r.id]).map(r=>{
-        if(now-(touchedAt.current[r.id]||0)<4000||focused(r.id)) return r;
+      const kept=rs.filter(r=>byId[r.id]||now-(addedAt.current[r.id]||0)<120000).map(r=>{
+        if(!byId[r.id]||now-(touchedAt.current[r.id]||0)<4000||focused(r.id)) return r;
         const e=byId[r.id], f=mkRow(e);
         return {...r,name:f.name,sets:f.sets,reps:f.reps,protocol:f.protocol,prescribed:f.prescribed,rest:f.rest,done:f.done,
           w:e.actual_weight!=null||!r.done?f.w:r.w, r:f.r, band:e.load_band||r.band, mode:e.load_band?"goma":r.mode,
@@ -6970,6 +7038,7 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
     setRows(rs=>rs.map(x=>x.id===row.id?{...x,name:it.name,prescribed:pw,w:pw!=null?pw:"",band:upd.load_band||"",mode:(upd.load_band||(isBodyweight(it.name)&&pw==null))?"goma":"kg"}:x)); notify(upd.load_band?`Ejercicio cambiado ✓ · ${bandLabel(upd.load_band)} (la de la última vez)`:"Ejercicio cambiado ✓"); };
   const addRow=async(it)=>{ if(!sess) return; const pw=cwOf(it.name,it.reps||"10-12"); const {data,error}=await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:pw,order_index:baseExs.length+rows.length})).select().single();
     if(error||!data) return notify("No se pudo añadir","err");
+    addedAt.current[data.id]=Date.now(); if(loadAll) loadAll();
     setRows(rs=>[...rs,{id:data.id,name:data.exercise_name,sets:data.sets,reps:data.reps,protocol:"",prescribed:data.prescribed_weight,w:data.prescribed_weight!=null?data.prescribed_weight:"",r:data.reps||"",band:data.load_band||"",mode:(data.load_band||(isBodyweight(it.name)&&data.prescribed_weight==null))?"goma":"kg",done:false}]); notify("Ejercicio añadido ✓"); };
   const finalizar=async()=>{
     setSaving(true);
@@ -8905,16 +8974,18 @@ function ProfileSummary({client,compact,body,onBody}){
   const p=profileOf(client), age=ageOf(p.birth_date)!=null?ageOf(p.birth_date):(parseInt(p.age)||null);
   const bits=[age!=null?`${age} años`:null,p.sex?({mujer:"Mujer",hombre:"Hombre",otro:"Otro"}[p.sex]):null,p.height_cm?`${p.height_cm} cm`:null,p.occupation||null].filter(Boolean);
   const alerts=[p.injuries?["🩹 Lesiones",p.injuries]:null,p.medical?["💊 Médico",p.medical]:null].filter(Boolean);
-  const bents=body?bodyEntries(bodyMapOf(body)):[]; // mapa corporal de su última valoración
+  const bents=body?bodyEntries(bodyMapOf(body)):[]; // su mapa corporal actual (ficha o última valoración)
   if(!bits.length&&!alerts.length&&!bents.length&&!p.goal_detail&&!p.emergency_name&&!p.experience&&!p.diet&&!p.availability) return null;
+  // Lesiones, médico y mapa corporal se tocan para abrir «🦴 Patologías» (apuntarlas a mano).
+  const tap=(extra)=>onBody?{role:"button",tabIndex:0,onClick:onBody,title:"Ver y apuntar sus patologías",
+    onKeyDown:(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onBody(); } },...extra}:extra;
+  const more=onBody&&<>{" "}<span style={{color:"#0284c7",fontWeight:700,whiteSpace:"nowrap"}}>· editar ›</span></>;
   return <div style={{background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"9px 11px",marginBottom:compact?10:14,fontSize:12,color:"#334155",lineHeight:1.45}}>
     {bits.length>0&&<div style={{fontWeight:700,color:"#0f172a"}}>{bits.join(" · ")}</div>}
-    {alerts.map(([l,v])=><div key={l} style={{marginTop:3,color:"#9a3412"}}><b>{l}:</b> {v}</div>)}
-    {bents.length>0&&<div data-bodysum={bents.length} role={onBody?"button":undefined} tabIndex={onBody?0:undefined} onClick={onBody||undefined}
-      onKeyDown={onBody?(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onBody(); } }:undefined}
-      title={onBody?"Ver el mapa corporal de su valoración":undefined} style={{marginTop:3,color:"#9a3412",cursor:onBody?"pointer":"default"}}>
+    {alerts.map(([l,v],i)=><div key={l} {...tap({"data-healthsum":l,style:{marginTop:3,color:"#9a3412",cursor:onBody?"pointer":"default"}})}><b>{l}:</b> {v}{!bents.length&&i===alerts.length-1&&more}</div>)}
+    {bents.length>0&&<div {...tap({"data-bodysum":bents.length,style:{marginTop:3,color:"#9a3412",cursor:onBody?"pointer":"default"}})}>
       <b>🦴 Mapa corporal:</b> {bodyByHeat(bents).map((e,i)=><React.Fragment key={e.id}>{i?", ":""}<span style={{whiteSpace:"nowrap"}}><span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:heatColor(e.heat),marginRight:4,verticalAlign:"middle"}}/>{e.short} <b>{heatTxt(e.heat)}</b></span></React.Fragment>)}
-      {onBody&&<>{" "}<span style={{color:"#0284c7",fontWeight:700,whiteSpace:"nowrap"}}>· ver ›</span></>}
+      {more}
     </div>}
     {p.goal_detail&&<div style={{marginTop:3}}><b>🎯 Objetivo:</b> {p.goal_detail}</div>}
     {!compact&&p.experience&&<div style={{marginTop:3}}><b>🏃 Experiencia:</b> {p.experience}</div>}
@@ -8922,6 +8993,49 @@ function ProfileSummary({client,compact,body,onBody}){
     {p.availability&&<div style={{marginTop:3}}><b>🗓️ Disponibilidad:</b> {p.availability}</div>}
     {!compact&&p.emergency_name&&<div style={{marginTop:3,color:"#64748b"}}>🆘 {p.emergency_name}{p.emergency_phone?` · ${p.emergency_phone}`:""}</div>}
   </div>;
+}
+// ── PATOLOGÍAS DE UN CLIENTE YA CREADO ───────────────────────────────────────
+// Lo mismo que en su valoración (lesiones, condiciones médicas y el mapa corporal), apuntado a mano
+// desde su ficha. Vale lo último que se apunte: aquí o en su valoración más reciente.
+function PathologiesModal({client,leads,saving,onSave,onClose}){
+  const p=profileOf(client), first=String(client.name||"").split(" ")[0]||"Cliente";
+  const [cur]=React.useState(()=>clientBodyCur(client,leads)); // de dónde parte el mapa (no cambia al recargar)
+  const [init]=React.useState(()=>JSON.stringify(bodyClean(bodyMapOf(cur))));
+  const [inj,setInj]=React.useState(String(p.injuries||"")), [med,setMed]=React.useState(String(p.medical||""));
+  const [map,setMap]=React.useState(()=>JSON.parse(JSON.stringify(bodyMapOf(cur))));
+  const n=bodyEntries(map).length, mapChanged=JSON.stringify(bodyClean(map))!==init;
+  const dirty=mapChanged||inj.trim()!==String(p.injuries||"").trim()||med.trim()!==String(p.medical||"").trim();
+  const close=()=>{ if(dirty&&!window.confirm("¿Salir sin guardar lo que has apuntado?")) return; onClose(); };
+  const sx=p.sex==="mujer"?"f":p.sex==="hombre"?"m":bodySexOf(client);
+  const had=cur&&bodyEntries(bodyMapOf(cur)).length>0;
+  const srcTxt=!had?null:cur.src==="ficha"?`Apuntado en su ficha el ${fmtDate(cur.date)}`:`Viene de su valoración${cur.date?` del ${fmtDate(cur.date)}`:""}`;
+  return(
+    <div className="ovl" onClick={close}>
+      <div className="mdl fade" data-patmodal={client.id} onClick={e=>e.stopPropagation()} style={{maxWidth:560}}>
+        <h2 className="mono" style={{fontSize:17,fontWeight:700,marginBottom:2}}>🦴 Patologías de {first}</h2>
+        <p style={{fontSize:11,color:"#64748b",lineHeight:1.4}}>Apúntalas a mano. Es lo mismo que en su valoración: vale lo último que apuntes, aquí o en una valoración nueva.</p>
+        <div style={{display:"grid",gap:8,marginTop:12}}>
+          <div><span className="lbl">🩹 LESIONES O PATOLOGÍAS</span>
+            <textarea className="inp" data-patf="injuries" rows={2} value={inj} onChange={e=>setInj(e.target.value)} placeholder="Rodilla derecha (menisco 2023), lumbalgia…" style={{resize:"vertical",fontSize:13}}/></div>
+          <div><span className="lbl">💊 MEDICACIÓN / CONDICIONES MÉDICAS</span>
+            <textarea className="inp" data-patf="medical" rows={2} value={med} onChange={e=>setMed(e.target.value)} placeholder="Hipertensión, asma, embarazo…" style={{resize:"vertical",fontSize:13}}/></div>
+        </div>
+        <div data-bodysec style={{marginTop:14}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:4}}>
+            <span style={{fontSize:11,fontWeight:800,color:"#0284c7"}}>🦴 MAPA CORPORAL · MOLESTIAS Y PATOLOGÍAS</span>
+            {n>0&&<span style={{fontSize:11,fontWeight:800,color:"#64748b",whiteSpace:"nowrap"}}>{n} zona{n!==1?"s":""}</span>}
+          </div>
+          <div data-patsrc={had?cur.src:"nuevo"} style={{fontSize:11,color:"#64748b",marginBottom:6}}>
+            {srcTxt||"Toca una articulación del muñeco para apuntar qué tiene."}{mapChanged?" · cambios sin guardar":""}</div>
+          <JointMap map={map} onChange={setMap} sex={sx}/>
+        </div>
+        <div style={{display:"flex",gap:8,marginTop:16}}>
+          <button className="btn sky" data-patsave style={{flex:2,padding:12,justifyContent:"center"}} disabled={saving||!dirty}
+            onClick={()=>onSave({injuries:inj,medical:med,map,mapChanged})}>{saving?"Guardando…":"Guardar patologías"}</button>
+          <button className="btn ghost" style={{flex:1,padding:12}} onClick={close}>Cancelar</button>
+        </div>
+      </div>
+    </div>);
 }
 function EditClientModal({client,clients,saving,lead,onValoracion,onSave,onClose}){
   const [f,setF]=React.useState(()=>({name:client.name||"",phone:client.phone||"",email:client.email||"",code:String(client.code||""),color:client.color||COLORS[0],
@@ -9679,6 +9793,79 @@ function RenewStrip({client,exp,onOpen}){
     <span style={{fontSize:16,color:"#fca5a5"}}>›</span>
   </button>;
 }
+// ── FOTO DE PERFIL DEL ATLETA ───────────────────────────────────────────────
+// Recorte cuadrado (512 px): pesa poco y sale bien en los círculos de la comunidad y las clases.
+async function squareImage(file, side=512, quality=0.85){
+  try{
+    let src, w, h, cleanup=()=>{};
+    if(window.createImageBitmap){ src=await createImageBitmap(file); w=src.width; h=src.height; cleanup=()=>{ try{src.close();}catch(e){} }; }
+    else { const url=URL.createObjectURL(file); src=await new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=url; }); w=src.naturalWidth; h=src.naturalHeight; cleanup=()=>URL.revokeObjectURL(url); }
+    const q=Math.min(w,h), out=Math.max(1,Math.round(Math.min(side,q)));
+    const c=document.createElement("canvas"); c.width=out; c.height=out;
+    c.getContext("2d").drawImage(src,(w-q)/2,(h-q)/2,q,q,0,0,out,out); cleanup();
+    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",quality));
+    return blob&&blob.size>0?blob:null;
+  }catch(e){ return null; }
+}
+// El atleta sube SU foto («avatars/<su id>.jpg») y la guarda con set_my_avatar (docs/foto-perfil.sql):
+// solo puede cambiar la suya. La ven todos: comunidad, quién va a cada clase y el coach.
+async function setMyAvatar(client, file, notify){
+  const blob=await squareImage(file);
+  if(!blob){ notify("No se pudo leer esa foto. Prueba con otra.","err"); return false; }
+  const path=`${client.id}.jpg`;
+  const up=await sb.storage.from("avatars").upload(path,blob,{upsert:true,contentType:"image/jpeg",cacheControl:"3600"});
+  if(up.error){ notify(uploadErrMsg(up.error),"err"); return false; }
+  const {data}=sb.storage.from("avatars").getPublicUrl(path), url=data&&data.publicUrl;
+  if(!url){ notify("No se pudo subir la foto","err"); return false; }
+  const r=await sb.rpc("set_my_avatar",{p_url:url+"?t="+Date.now()});
+  if(r.error){ notify(/set_my_avatar|function|schema cache|does not exist/i.test(String(r.error.message||""))?"Falta activar las fotos de perfil: avisa a tu coach":"No se pudo guardar tu foto","err"); return false; }
+  return true;
+}
+// Ventana de la foto de perfil: sale sola si no tiene (con su premio de XP) y al tocar su foto en Inicio.
+// También le recuerda el otro premio fácil: comentar por primera vez en la comunidad.
+function AvatarSheet({client,mode,comments,loadAll,notify,onGoCommunity,onClose}){
+  const [busy,setBusy]=React.useState(false), fileRef=React.useRef(null);
+  const has=!!client.avatar_url, B=(k)=>GAME_BADGES.find(b=>b.code===k)||{};
+  const commented=(comments||[]).some(c=>c&&c.client_id===client.id);
+  const pick=async(e)=>{ const f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f||busy) return;
+    setBusy(true); const ok=await setMyAvatar(client,f,notify);
+    if(ok){ await loadAll(); notify(has?"📸 Foto cambiada ✓":"📸 ¡Foto puesta! Ya te vemos todos"); setBusy(false); onClose(true); } else setBusy(false); };
+  const remove=async()=>{ if(busy||!window.confirm("¿Quitar tu foto de perfil?")) return; setBusy(true);
+    const r=await sb.rpc("set_my_avatar",{p_url:null}); setBusy(false);
+    if(r.error) return notify("No se pudo quitar la foto","err"); await loadAll(); notify("Foto quitada"); onClose(true); };
+  const close=()=>{ if(!busy) onClose(false); };
+  return <div className="ovl" onClick={close} style={{zIndex:420}}>
+    <div className="mdl fade" role="dialog" aria-label={has?"Tu foto de perfil":"Ponte foto de perfil"} data-avatarsheet={mode} onClick={e=>e.stopPropagation()}
+      style={{maxWidth:400,background:DK.bg,color:DK.tx,border:`1px solid ${DK.line}`,textAlign:"center"}}>
+      <div style={{display:"flex",justifyContent:"flex-end",marginBottom:-18}}>
+        <button type="button" aria-label="Cerrar" onClick={close} style={{border:"none",background:"transparent",color:DK.mu,fontSize:20,cursor:"pointer"}}>✕</button></div>
+      <button type="button" aria-label={has?"Cambiar foto":"Elegir foto"} disabled={busy} onClick={()=>fileRef.current&&fileRef.current.click()}
+        style={{position:"relative",width:108,height:108,margin:"0 auto 12px",display:"block",padding:0,border:"none",background:"transparent",cursor:"pointer"}}>
+        {has?<img src={client.avatar_url} alt="" style={{width:108,height:108,borderRadius:"50%",objectFit:"cover",border:`3px solid ${DK.ac2}`,display:"block"}}/>
+          :<span className="ring" style={{width:108,height:108,background:DK.card2,color:DK.tx,fontSize:34,border:`3px dashed ${DK.ac2}`}}>{ini(client.name)}</span>}
+        <span aria-hidden="true" style={{position:"absolute",right:0,bottom:2,width:36,height:36,borderRadius:"50%",background:DK.acG,display:"grid",placeItems:"center",fontSize:17,boxShadow:"0 4px 12px rgba(242,68,29,.5)"}}>📷</span>
+      </button>
+      <div style={{fontSize:19,fontWeight:900}}>{has?"Tu foto de perfil":"📸 Ponte foto de perfil"}</div>
+      <div style={{fontSize:13,color:DK.sub,lineHeight:1.45,margin:"6px 6px 12px"}}>
+        {has?"La vemos todos: en la comunidad, en quién va a cada clase y tu coach.":"Así nos vemos las caras: sale en la comunidad, en quién va a cada clase y la ve tu coach."}</div>
+      {!has&&<div data-avatarxp style={{display:"flex",alignItems:"center",gap:10,textAlign:"left",background:"rgba(251,191,36,.09)",border:"1px solid rgba(251,191,36,.35)",borderRadius:12,padding:"9px 11px",marginBottom:8}}>
+        <span style={{fontSize:24}}>{B("avatar_set").emoji}</span>
+        <span style={{flex:1,minWidth:0,fontSize:12.5,color:DK.sub,lineHeight:1.35}}><b style={{color:DK.gold}}>+{B("avatar_set").xp} XP</b> y el logro «{B("avatar_set").name}»</span></div>}
+      {!commented&&onGoCommunity&&<button type="button" data-avatarcomm onClick={()=>{ if(busy) return; onClose(false); onGoCommunity(); }}
+        style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",background:DK.card2,border:`1px solid ${DK.line}`,borderRadius:12,padding:"9px 11px",marginBottom:12,cursor:"pointer",fontFamily:"inherit",color:DK.tx}}>
+        <span style={{fontSize:22}}>{B("comment_1").emoji}</span>
+        <span style={{flex:1,minWidth:0,fontSize:12.5,color:DK.sub,lineHeight:1.35}}>Comenta por primera vez en la comunidad: <b style={{color:DK.gold}}>+{B("comment_1").xp} XP</b> y el logro «{B("comment_1").name}»</span>
+        <span style={{color:DK.ac2,fontWeight:800,fontSize:12.5,whiteSpace:"nowrap"}}>Ir ›</span></button>}
+      <input ref={fileRef} type="file" accept="image/*" data-avatarfile onChange={pick} style={{display:"none"}}/>
+      <button type="button" className="dk-pill" data-avatarpick disabled={busy} onClick={()=>fileRef.current&&fileRef.current.click()}
+        style={{width:"100%",justifyContent:"center",padding:"12px 16px",fontSize:14,border:"none",cursor:"pointer",opacity:busy?.6:1}}>{busy?"Subiendo tu foto…":has?"📷 Cambiar foto":"📷 Hacer o elegir foto"}</button>
+      <div style={{display:"flex",gap:8,justifyContent:"center",marginTop:10}}>
+        {has&&<button type="button" className="dk-ghost" data-avatarremove disabled={busy} onClick={remove}>Quitar foto</button>}
+        <button type="button" className="dk-ghost" data-avatarlater disabled={busy} onClick={close}>{mode==="ask"?"Ahora no":"Cerrar"}</button>
+      </div>
+    </div>
+  </div>;
+}
 function RenewSheet({client,history,payments,exp,onClose}){
   const pays=payments;
   const b=bonoState(client,exp), tot=parseInt(client.total_sessions)||0, urgent=b.agotado||b.caducado, left=Math.max(0,parseInt(client.sessions_left)||0);
@@ -10075,8 +10262,8 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const pd=daysUntil(client.next_payment);
   const streak=calcStreak(myHistory);
   // Gamificación: nivel, XP, rachas y logros (como KikoteLab).
-  const game=React.useMemo(()=>gameStats(client,{history:allHistory,assignedSessions:myAssignedSessions,assignedExercises:myAssignedExercises,progress:myProgress,records:myRecords}),
-    [client,allHistory,myAssignedSessions,myAssignedExercises,myProgress,myRecords]);
+  const game=React.useMemo(()=>gameStats(client,{history:allHistory,assignedSessions:myAssignedSessions,assignedExercises:myAssignedExercises,progress:myProgress,records:myRecords,comments:forumComments}),
+    [client,allHistory,myAssignedSessions,myAssignedExercises,myProgress,myRecords,forumComments]);
   const [gameEv,setGameEv]=React.useState(null);
   const gameBusy=React.useRef(false), gameSent=React.useRef(new Set());
   const nUnlocked=game.badges.filter(b=>b.unlocked).length;
@@ -10122,6 +10309,13 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const bonoExp=myPays?bonoExpiry(client,myPays,blocked,config&&config.bonoWeeks):null;
   React.useEffect(()=>{ if(preview||myPays==null) return; const b=bonoState(client,bonoExp); if(!(b.agotado||b.caducado)) return;
     try{ const k=`kk-renew-${client.id}`; if(localStorage.getItem(k)===TODAY) return; localStorage.setItem(k,TODAY); }catch(e){} setShowRenew(true); },[myPays]);
+  // Foto de perfil: si no tiene, se le pide al entrar (una vez al día, tras las otras ventanas) con su premio
+  // de XP. Y al tocar su foto en Inicio, para cambiarla o quitarla.
+  const [avatarSheet,setAvatarSheet]=React.useState(null); // "ask" | "edit"
+  const photoKey="kk-photo-ask-"+client.id;
+  React.useEffect(()=>{ if(preview||client.avatar_url) return; let last=null; try{ last=localStorage.getItem(photoKey); }catch(e){}
+    if(last===TODAY) return; const t=setTimeout(()=>setAvatarSheet(s=>s||"ask"),1500); return ()=>clearTimeout(t); },[client.id,!!client.avatar_url]);
+  const closeAvatar=(done)=>{ if(!done&&avatarSheet==="ask"){ try{ localStorage.setItem(photoKey,TODAY); }catch(e){} } setAvatarSheet(null); };
   const nextCountdown=nextSess?daysUntil(nextSess.date):null;
   const thisMonthSessions=myHistory.filter(h=>h.date&&h.date.startsWith(TODAY.slice(0,7))).length;
 
@@ -10214,9 +10408,13 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
             <a href={waLink(TRAINER_PHONE,`Hola! Soy ${client.name} 💪`)} target="_blank" rel="noreferrer" className="dk-ghost" aria-label="Escribir a tu coach por WhatsApp" title="Tu coach" style={{padding:"7px 10px",textDecoration:"none"}}>💬</a>
             <button className="dk-ghost" onClick={()=>setShowTut(true)} aria-label="Cómo funciona la app (tutorial)" title="Cómo funciona" style={{padding:"7px 11px",fontWeight:900}}>?</button>
             <button className="dk-ghost" onClick={onLogout}>{preview?"← Panel":"Salir"}</button>
-            {client.avatar_url
-              ? <img src={client.avatar_url} alt="" style={{width:32,height:32,borderRadius:"50%",objectFit:"cover",border:`2px solid ${DK.ac2}`}}/>
-              : <div className="ring" style={{width:32,height:32,background:DK.card2,color:DK.tx,fontSize:12,border:`2px solid ${DK.ac2}`}}>{ini(client.name)}</div>}
+            <button type="button" data-myavatar={client.avatar_url?"foto":"sin"} disabled={preview} onClick={()=>setAvatarSheet("edit")} aria-label={client.avatar_url?"Tu foto de perfil":"Ponte foto de perfil"}
+              style={{position:"relative",padding:0,border:"none",background:"transparent",cursor:preview?"default":"pointer",flexShrink:0,display:"block"}}>
+              {client.avatar_url
+                ? <img src={client.avatar_url} alt="" style={{width:32,height:32,borderRadius:"50%",objectFit:"cover",border:`2px solid ${DK.ac2}`,display:"block"}}/>
+                : <div className="ring" style={{width:32,height:32,background:DK.card2,color:DK.tx,fontSize:12,border:`2px solid ${DK.ac2}`}}>{ini(client.name)}</div>}
+              {!client.avatar_url&&<span aria-hidden="true" style={{position:"absolute",right:-4,bottom:-4,width:17,height:17,borderRadius:"50%",background:DK.acG,display:"grid",placeItems:"center",fontSize:9,border:`1.5px solid ${DK.bg}`}}>📷</span>}
+            </button>
           </div>
         </div>); })()}
 
@@ -10325,12 +10523,13 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
       {gameEv&&<GameCelebrate ev={gameEv} onClose={()=>setGameEv(null)}/>}
       {tab==="progreso"&&<ProgressTab key={progView||"p"} game={game} initialView={progView} client={client} history={allHistory} myProgress={myProgress} myRecords={myRecords} myAchievements={myAchievements} exercises={exercises} loadAll={loadAll} notify={notify} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises}/>}
 
-      {tab==="comunidad"&&<ForumTab client={client} forum={forum} comments={forumComments} allClients={allClients} loadAll={loadAll} notify={notify}/>}
+      {tab==="comunidad"&&<ForumTab client={client} forum={forum} comments={forumComments} allClients={allClients} loadAll={loadAll} notify={notify} onAvatar={preview?null:()=>setAvatarSheet("edit")}/>}
     </div>
     {showRenew&&<RenewSheet client={client} history={myHistory} payments={myPays} exp={bonoExp} onClose={()=>setShowRenew(false)}/>}
     {showVac&&<VacationSheet client={client} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} onClose={()=>setShowVac(false)}
       onGoTrain={(d)=>{ setShowVac(false); setPpView(d===TODAY?"hoy":"next"); go("entreno"); }}/>}
     {showTut&&<AthleteTutorial client={client} config={config} hybrid={hyb} approve={needsApproval(config)} onClose={closeTut} onGo={go}/>}
+    {avatarSheet&&!showTut&&!showRenew&&!showVac&&!gameEv&&<AvatarSheet client={client} mode={avatarSheet} comments={forumComments} loadAll={loadAll} notify={notify} onGoCommunity={()=>go("comunidad")} onClose={closeAvatar}/>}
     {/* Navegación inferior: 5 secciones, siempre a mano */}
     <nav className="portal-nav dk">
       <div className="portal-nav-in">
@@ -10459,6 +10658,7 @@ const GAME_BADGES = [
   {code:"bw_logs_1", name:"Primera medición", emoji:"📊", desc:"Tu primer registro de medidas", group:"hitos", metric:"bodyweightLogs", threshold:1, xp:80, unit:"registros"},
   {code:"bw_logs_10", name:"En la báscula", emoji:"⚖️", desc:"10 registros de medidas", group:"hitos", metric:"bodyweightLogs", threshold:10, xp:250, unit:"registros"},
   {code:"avatar_set", name:"Tu cara al frente", emoji:"📸", desc:"Foto de perfil añadida", group:"hitos", metric:"hasAvatar", threshold:1, xp:100, unit:""},
+  {code:"comment_1", name:"Rompe el hielo", emoji:"💬", desc:"Tu primer comentario en la comunidad", group:"hitos", metric:"comments", threshold:1, xp:100, unit:"comentarios"},
   {code:"open_10", name:"Por tu cuenta", emoji:"🔓", desc:"10 entrenos open hechos", group:"hitos", metric:"opens", threshold:10, xp:300, unit:"opens"},
   // — Secretos —
   {code:"hard_sets_50", name:"50 series al límite", emoji:"🥵", desc:"50 series a RPE 9 o más", group:"secretos", metric:"hardSets", threshold:50, xp:400, unit:"series", secret:true},
@@ -10481,7 +10681,7 @@ const TONNAGE_REFS = [[4,"🐈","un gato","gatos"],[25,"🎒","una maleta cargad
 const tonnageComparison = (kg) => { if(!kg||kg<4) return null; let b=TONNAGE_REFS[0]; for(const r of TONNAGE_REFS){ if(kg/r[0]>=1) b=r; else break; } const n=Math.max(1,Math.round(kg/b[0])); return {emoji:b[1],text:n===1?`≈ ${b[2]}`:`≈ ${n} ${b[3]}`}; };
 const gNum = (n) => String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,".");
 const GAME_MAIN = [["squat",/sentadilla|squat/i,/hack|b[úu]lgara|pistol|sissy|goblet|isom|wall|profunda|aire|air/i],["bench",/press de banca|press banca|bench/i,/militar|incl|isom/i],["deadlift",/peso muerto|deadlift/i,/rumano|rdl|piernas? r[íi]gidas?|isom/i],["ohp",/press militar|overhead|\bohp\b/i,/banca/i]];
-function gameStats(client, {history, assignedSessions, assignedExercises, progress, records}){
+function gameStats(client, {history, assignedSessions, assignedExercises, progress, records, comments}){
   const days=athleteSessions(client,history,assignedSessions,assignedExercises).filter(x=>x.date<=TODAY).sort((a,b)=>a.date.localeCompare(b.date));
   const sessions=days.length;
   // Semanas (lunes) con entreno, rachas y semanas en las que cumple su plan
@@ -10515,7 +10715,7 @@ function gameStats(client, {history, assignedSessions, assignedExercises, progre
   const rel=(x)=>bw>0&&x>0?Math.round(x/bw*100):0;
   const vals={sessions,streak:Math.max(currentStreak,longestStreak),perfectWeeks,maxWeekSessions,memberMonths,activeMonths,hours,sets,totalReps,tonnage:Math.round(tonnage),maxDayTonnage:Math.round(maxDayTonnage),
     prCount,e1rmSquat,e1rmBench,e1rmDeadlift,e1rmOhp,sbdTotal:e1rmSquat+e1rmBench+e1rmDeadlift,relDeadliftX100:rel(e1rmDeadlift),relBenchX100:rel(e1rmBench),
-    bodyweightLogs:(progress||[]).length,hasAvatar:client.avatar_url?1:0,opens,hardSets,early,late,comebackReturns};
+    bodyweightLogs:(progress||[]).length,hasAvatar:client.avatar_url?1:0,comments:(comments||[]).filter(c=>c&&c.client_id===client.id).length,opens,hardSets,early,late,comebackReturns};
   const badges=GAME_BADGES.map(b=>{ const v=vals[b.metric]||0; return {...b,unlocked:v>=b.threshold,progress:Math.min(v,b.threshold)}; });
   // XP: el trabajo de siempre (como KikoteLab) + mucho peso a constancia y tiempo
   const achXp=badges.filter(b=>b.unlocked).reduce((a,b)=>a+b.xp,0);
@@ -10923,6 +11123,22 @@ const glowSize = (id,h) => { const g=JOINT_GLOW[String(id).replace(/_[di]$/,"")]
 // La valoración más reciente de un cliente que tenga el mapa rellenado.
 const clientBodyMap = (leads,cid,exceptId) => !cid?null:(leads||[]).filter(l=>l&&l.converted_client_id===cid&&(exceptId==null||l.id!==exceptId)&&bodyEntries(bodyMapOf(l)).length)
   .sort((a,b)=>String(b.date||b.created_at||"").localeCompare(String(a.date||a.created_at||"")))[0]||null;
+// Mapa corporal ACTUAL de un cliente: lo último que se apuntó, en su ficha («🦴 Patologías»: profile.body_map)
+// o en su valoración más reciente. Tiene la forma de una valoración: {tests:{body_map}, date, src:"ficha"|"valoracion"}.
+const bodyMapAt = (c) => { const a=profileOf(c).body_map_at; return typeof a==="string"&&a?a:null; };
+const clientBodyCur = (c,leads,exceptId) => { if(!c) return null;
+  const v=clientBodyMap(leads,c.id,exceptId), at=bodyMapAt(c), vd=v?String(v.date||String(v.created_at||"").slice(0,10)):"";
+  if(at&&(!v||vd<=at.slice(0,10))){ const m=profileOf(c).body_map;
+    return {src:"ficha",tests:{body_map:m&&typeof m==="object"&&!Array.isArray(m)?m:{}},date:at.slice(0,10),at}; }
+  return v?{...v,src:"valoracion"}:null; };
+// Cambia la ficha (profile) de un cliente partiendo de la que hay guardada: no pisa lo cambiado en otro sitio.
+async function patchProfile(c, fn){
+  let base=profileOf(c);
+  try{ const r=await sb.from("clients").select("profile").eq("id",c.id).maybeSingle();
+    if(r&&!r.error&&r.data&&r.data.profile&&typeof r.data.profile==="object") base=r.data.profile; }catch(e){}
+  const next=fn({...base}), r=await sb.from("clients").update({profile:next}).eq("id",c.id);
+  return {error:(r&&r.error)||null,profile:next};
+}
 // Dónde cae cada articulación en el muñeco (coordenadas de su viewBox). Se da el punto de la
 // izquierda de la pantalla y el otro sale en espejo (ax − x). De frente, la izquierda de la
 // pantalla es su lado derecho; de espaldas, su izquierdo.
@@ -11112,7 +11328,7 @@ function JointMap({map,onChange,sex,readOnly,width,listOnly}){
 // del ejercicio cuenta 1 y los que ayudan ½; el más trabajado = 10, el resto en proporción) y
 // 🦴 Molestias, las de su última valoración (como el mapa corporal).
 const HEAT_PERS = [["4s","4 semanas",28],["3m","3 meses",91],["todo","Todo",0]];
-function BodyHeat({log,map,mapDate,sex}){
+function BodyHeat({log,map,mapDate,mapSrc,sex}){
   const uid=String(React.useId()).replace(/[^a-zA-Z0-9]/g,""), first=log.length?log[0].date:null;
   const calc=(k)=>{ const P=HEAT_PERS.find(x=>x[0]===k)||HEAT_PERS[2], from=P[2]?addDays(TODAY,1-P[2]):first;
     const lg=first?log.filter(x=>x.date>=from):[], sets=muscleSetsOf(lg), max=Math.max(0,...Object.values(sets));
@@ -11138,7 +11354,7 @@ function BodyHeat({log,map,mapDate,sex}){
     </div>
     <div style={{minHeight:30,display:"flex",alignItems:"center",justifyContent:"center",gap:6,flexWrap:"wrap",marginTop:7}}>
       {mus?HEAT_PERS.map(([k,l])=><button key={k} type="button" data-heatper={k} aria-pressed={per===k} onClick={()=>{ setPer(k); setAll(false); }} style={pill(per===k)}>{l}</button>)
-        :ents.length>0&&<span data-heatsrc style={{fontSize:11.5,color:"#8b8b98",fontWeight:600}}>De tu valoración{mapDate?` del ${fmtD(mapDate)}`:""}</span>}
+        :ents.length>0&&<span data-heatsrc={mapSrc||"valoracion"} style={{fontSize:11.5,color:"#8b8b98",fontWeight:600}}>{mapSrc==="ficha"?`Actualizado el ${fmtD(mapDate)}`:`De tu valoración${mapDate?` del ${fmtD(mapDate)}`:""}`}</span>}
     </div>
     <div style={{display:"flex",gap:10,justifyContent:"center",marginTop:6}}>
       {[true,false].map(front=>heatSide({front,fem,byId,uid,width:165,readOnly:true,mh:cur.heat,mode,msel:mus?msel:null,onMuscle:(m)=>setMsel(x=>x===m?null:m)}))}
@@ -12068,7 +12284,7 @@ function useForumLive(onChange){
     return ()=>{ clearTimeout(t); try{ ch&&sb.removeChannel&&sb.removeChannel(ch); }catch(e){} }; },[]);
 }
 // Comentarios de una publicación: el coach (marca COACH) y los atletas.
-function ForumComments({post, comments, me, coach, likeKey, loadAll, notify}){
+function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, members}){
   const list=(comments||[]).filter(c=>c.post_id===post.id).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
   const [all,setAll]=React.useState(false), [txt,setTxt]=React.useState(""), [busy,setBusy]=React.useState(false);
   const shown=all?list:list.slice(-2);
@@ -12082,6 +12298,10 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify}){
       {list.length>2&&!all&&<button type="button" onClick={()=>setAll(true)} style={{background:"none",border:"none",color:"#64748b",fontSize:12,fontWeight:700,cursor:"pointer",padding:"0 0 6px",fontFamily:"inherit"}}>Ver los {list.length} comentarios</button>}
       {shown.map(c=>{ const byCoach=!c.client_id, mine=coach?byCoach:c.client_id===me.id; return(
         <div key={c.id} data-comment={c.id} style={{display:"flex",gap:7,alignItems:"flex-start",marginBottom:6}}>
+          {(()=>{ const au=byCoach?null:(c.client_id===me.id?me:(members||[]).find(m=>m.id===c.client_id))||{}, col=byCoach?"#f2441d":au.color||"#94a3b8";
+            return byCoach?<div className="ring" data-comav="coach" style={{width:26,height:26,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:12,border:"1.5px solid #ff7a45",marginTop:2}}>🏋️</div>
+              :au.avatar_url?<img src={au.avatar_url} alt="" data-comav="foto" style={{width:26,height:26,borderRadius:"50%",objectFit:"cover",flexShrink:0,border:`1.5px solid ${col}`,marginTop:2}}/>
+              :<div className="ring" data-comav="ini" style={{width:26,height:26,flexShrink:0,background:col+"20",color:col,fontSize:10,border:`1.5px solid ${col}40`,marginTop:2}}>{ini(String(c.author_name||au.name||"?"))}</div>; })()}
           <div style={{flex:1,minWidth:0,background:byCoach?"rgba(242,68,29,.08)":"rgba(148,163,184,.1)",border:byCoach?"1px solid rgba(242,68,29,.3)":"1px solid transparent",borderRadius:12,padding:"6px 10px"}}>
             <div style={{fontSize:11.5,fontWeight:800,color:"#0f172a"}}>{byCoach?"Coach":String(c.author_name||"").split(" ")[0]}{byCoach&&<span style={{fontSize:8.5,fontWeight:800,color:"#fff",background:"#f2441d",borderRadius:20,padding:"0 6px",marginLeft:5}}>COACH</span>}
               <span style={{fontWeight:600,color:"#94a3b8",marginLeft:6}}>{c.created_at?new Date(c.created_at).toLocaleDateString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):""}</span></div>
@@ -12095,7 +12315,7 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify}){
       </form>
     </div>);
 }
-function ForumTab({client, forum, comments, allClients, loadAll, notify, coach}) {
+function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, onAvatar}) {
   // Coach: cuántos atletas tienen los avisos activados (les llega cada publicación al móvil).
   const [aud,setAud]=React.useState(null);
   React.useEffect(()=>{ if(!coach) return; let off=false; pushFn({action:"audience"}).then(r=>{ if(!off&&r&&r.data&&typeof r.data.athletes==="number") setAud(r.data); }); return ()=>{ off=true; }; },[coach]);
@@ -12158,6 +12378,19 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach})
   return(
     <div data-forum={coach?"coach":"atleta"}>
       {!coach&&<PushSetup athlete compact notify={notify}/>}
+      {/* Premios fáciles de XP: foto de perfil y primer comentario (desaparecen al conseguirlos) */}
+      {!coach&&(()=>{ const noPic=!client.avatar_url, noCom=!(comments||[]).some(c=>c&&c.client_id===client.id); if(!noPic&&!noCom) return null;
+        const B=(k)=>GAME_BADGES.find(b=>b.code===k)||{};
+        const row={display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:10,border:"1px solid rgba(251,191,36,.35)",background:"rgba(251,191,36,.08)",fontFamily:"inherit",fontSize:12.5,color:"#334155",lineHeight:1.35};
+        return <div className="card" data-forummissions style={{marginBottom:14,padding:"10px 12px"}}>
+          <div style={{fontSize:11,fontWeight:800,letterSpacing:.5,color:"#b45309",marginBottom:7}}>🎯 GANA XP EN LA COMUNIDAD</div>
+          <div style={{display:"grid",gap:6}}>
+            {noPic&&<button type="button" data-mission="avatar" onClick={onAvatar||undefined} disabled={!onAvatar} style={{...row,cursor:onAvatar?"pointer":"default"}}>
+              <span style={{fontSize:20}}>{B("avatar_set").emoji}</span><span style={{flex:1,minWidth:0}}>Ponte <b>foto de perfil</b> para que te veamos todos · <b style={{color:"#b45309"}}>+{B("avatar_set").xp} XP</b></span>{onAvatar&&<span style={{fontWeight:800,color:"#ea580c"}}>›</span>}</button>}
+            {noCom&&<div data-mission="comment" style={row}>
+              <span style={{fontSize:20}}>{B("comment_1").emoji}</span><span style={{flex:1,minWidth:0}}>Comenta por primera vez en cualquier publicación · <b style={{color:"#b45309"}}>+{B("comment_1").xp} XP</b></span></div>}
+          </div>
+        </div>; })()}
       {/* Post composer */}
       <div className="card" style={{marginBottom:14}}>
         <div style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:10}}>
@@ -12215,7 +12448,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach})
                     {liked?"❤️":"🤍"} <span style={{fontWeight:600}}>{post.likes||0}</span>
                   </button>
                 </div>
-                <ForumComments post={post} comments={comments} me={me} coach={coach} likeKey={likeKey} loadAll={loadAll} notify={notify}/>
+                <ForumComments post={post} comments={comments} me={me} coach={coach} likeKey={likeKey} loadAll={loadAll} notify={notify} members={allClients}/>
               </div>
             );
           })
