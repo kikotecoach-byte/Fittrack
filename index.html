@@ -871,8 +871,9 @@ function App() {
   const [adminPass, setAdminPass] = React.useState("");
   const [loginErr, setLoginErr] = React.useState("");
 
+  const toastT = React.useRef(0);
   const notify = React.useCallback((msg, type="ok") => {
-    setToast({msg,type}); setTimeout(()=>setToast(null),3200);
+    clearTimeout(toastT.current); setToast({msg,type}); toastT.current=setTimeout(()=>setToast(null),3200);
   },[]);
 
   const loadAll = React.useCallback(async () => {
