@@ -626,8 +626,8 @@ const VAL_STY = (status) => status==="cliente"
   : status==="descartado"
   ? {tag:"descartado",fg:"#64748b",bg:"#f1f5f9",bd:"#dbe2ec",chip:"#e2e8f0"}
   : {tag:"lead",fg:"#7c3aed",bg:"#f3ecfb",bd:"#e0d2f5",chip:"#e7d8f7"};
-// Una valoración está "realizada" cuando ya tiene pesaje o algún test puntuado.
-const valDone = (l) => !!(l && ((l.weight!=null&&l.weight!=="") || (l.tests&&typeof l.tests==="object"&&Object.values(l.tests).some(t=>t&&t.rating))));
+// Una valoración está "realizada" cuando ya tiene pesaje, algún test puntuado o el mapa corporal.
+const valDone = (l) => !!(l && ((l.weight!=null&&l.weight!=="") || (l.tests&&typeof l.tests==="object"&&Object.values(l.tests).some(t=>t&&t.rating)) || bodyEntries(bodyMapOf(l)).length>0));
 
 // Gomas elásticas (bandas) por color, ordenadas de más suave a más fuerte.
 // Para ejercicios de peso corporal se registra la goma en vez de kg.
@@ -1433,6 +1433,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [showValoracion,setShowValoracion] = React.useState(null); // valoración/lead a crear o editar
   const [showLeads,setShowLeads] = React.useState(false); // lista de valoraciones/leads
   const [leadsClient,setLeadsClient] = React.useState(null); // filtra valoraciones de un cliente
+  const [leadsSel,setLeadsSel] = React.useState(null); // valoración que se abre ya en vista previa
   const [showPhotos,setShowPhotos] = React.useState(null); // cliente para galería de fotos
   const [histView,setHistView] = React.useState(null); // {client,date,type} detalle de sesión del historial
   const [saving,setSaving] = React.useState(false);
@@ -1644,7 +1645,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     if(asig) return assignedExercises.filter(e=>e.session_id===asig.id&&!isWodHeader(e)).map(e=>e.exercise_name);
     const au=blockForDate(annualBlocks,date,c)?autoRoutineFor(c,date,sessions,annualBlocks):null; return au?au.routine.map(e=>e[0]):[]; };
   const leadOf = (c) => (leads||[]).filter(l=>l.converted_client_id===c.id).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0]||null;
-  const openValoracion = (c) => { setLeadsClient(c); setShowLeads(true); };
+  // pre: valoración que se abre directamente (p. ej. la del mapa corporal); los clics no cuentan.
+  const openValoracion = (c,pre) => { setLeadsClient(c); setLeadsSel(pre&&pre.id&&!pre.nativeEvent?pre:null); setShowLeads(true); };
   const saveClientData = (client, f, {codeChanged,activated}) => w(async()=>{
     const base={name:f.name.trim(),phone:f.phone.trim()||null,email:f.email.trim()||null,code:f.code,color:f.color,goal:f.goal,welcome_msg:f.welcome_msg,notes:f.notes,
       train_days:(f.train_days||[]).join(","),days_week:(f.train_days&&f.train_days.length)||client.days_week||3};
@@ -2565,7 +2567,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:22}}>
               <div><h1 className="mono" style={{fontSize:20,fontWeight:700,display:"flex",alignItems:"center",gap:10}}><Ico k="clients" size={32}/>Clientes</h1><p style={{color:"#94a3b8",fontSize:12,marginTop:3}}>{clients.length} activos{bajaClients.length?` · ${bajaClients.length} de baja`:""}{(()=>{const pend=(leads||[]).filter(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; return leads&&leads.length?` · ${leads.filter(l=>l.status!=="cliente").length} valoraciones${pend?` · ${pend} pendientes`:""}`:"";})()}</p></div>
               <div style={{display:"flex",gap:8}}>
-                <button className="btn ghost" style={{fontWeight:700,position:"relative"}} onClick={()=>setShowLeads(true)}>📋 Valoraciones{(()=>{const pend=(leads||[]).filter(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; return pend?<span style={{position:"absolute",top:-6,right:-6,minWidth:18,height:18,borderRadius:9,background:"#dc2626",color:"#fff",fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 5px"}}>{pend}</span>:null;})()}</button>
+                <button className="btn ghost" style={{fontWeight:700,position:"relative"}} onClick={()=>{setLeadsClient(null);setLeadsSel(null);setShowLeads(true);}}>📋 Valoraciones{(()=>{const pend=(leads||[]).filter(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; return pend?<span style={{position:"absolute",top:-6,right:-6,minWidth:18,height:18,borderRadius:9,background:"#dc2626",color:"#fff",fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 5px"}}>{pend}</span>:null;})()}</button>
                 <button className="btn sky" onClick={()=>setShowNC(true)}>+ Nuevo</button>
               </div>
             </div>
@@ -2712,7 +2714,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                         {/* Private notes */}
                         <div style={{marginBottom:14}}>
                           <span className="lbl">NOTAS PRIVADAS (solo tú las ves)</span>
-                          <ProfileSummary client={c}/>
+                          <ProfileSummary client={c} body={clientBodyMap(leads,c.id)} onBody={()=>openValoracion(c,clientBodyMap(leads,c.id))}/>
                           <NotesEditor initialNotes={c.notes||""} onSave={(n)=>saveNotes(c.id,n)}/>
                         </div>
                         <div style={{fontSize:10,color:"#94a3b8",fontWeight:700,marginBottom:8}}>PRÓXIMAS SESIONES</div>
@@ -3352,7 +3354,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={()=>openValoracion(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions} roomCap={openAdd.time&&isWorkSlot(openAdd.date,openAdd.time)?capOf(openAdd.time):null}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -3365,7 +3367,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         onClose={()=>setSlotMenu(null)}/>}
       {openHour&&<HoursModal date={openHour.date} dates={openHour.dates} initialScope={openHour.scope} initialVis={openHour.vis} workSlots={weekHoursOf(config,1)} baseOf={baseOf} extraOf={extraOf} privOf={(d)=>extraPrivOf(config,d)} blocked={blocked} sessions={sessions} onApply={(...a)=>{ applyHours(...a); setSelDays([]); }} onClose={()=>setOpenHour(null)}/>}
       {showPhotos&&<PhotosModal client={showPhotos} loadAll={loadAll} notify={notify} onClose={()=>setShowPhotos(null)}/>}
-      {showLeads&&<LeadsModal leads={leadsClient?leads.filter(l=>l.converted_client_id===leadsClient.id):leads} client={leadsClient} onOpen={(l)=>{setShowLeads(false);setShowValoracion(l);}} onNew={()=>{setShowLeads(false);setShowValoracion(leadsClient?{date:activeDay,name:leadsClient.name,converted_client_id:leadsClient.id,status:"cliente"}:{date:activeDay});}} onClose={()=>{setShowLeads(false);setLeadsClient(null);}}/>}
+      {showLeads&&<LeadsModal leads={leadsClient?leads.filter(l=>l.converted_client_id===leadsClient.id):leads} client={leadsClient} initial={leadsSel} onOpen={(l)=>{setShowLeads(false);setLeadsSel(null);setShowValoracion(l);}} onNew={()=>{setShowLeads(false);setLeadsSel(null);setShowValoracion(leadsClient?{date:activeDay,name:leadsClient.name,converted_client_id:leadsClient.id,status:"cliente"}:{date:activeDay});}} onClose={()=>{setShowLeads(false);setLeadsClient(null);setLeadsSel(null);}}/>}
       <ExerciseHistoryHost assignedSessions={assignedSessions} assignedExercises={assignedExercises} coach notify={notify}/>
       <ExPhotoHost coach notify={notify}/>
       {bajaFor&&<BajaModal client={bajaFor} future={futureOf(bajaFor)} saving={saving} onConfirm={(r,cancel)=>darDeBaja(bajaFor,r,cancel)} onClose={()=>setBajaFor(null)}/>}
@@ -3384,7 +3386,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         </div>); })()}
       {showSummary&&<ClientSummaryModal client={showSummary} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
       {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={(targets,loads)=>copySessionTo(histView.client,histView.date,targets,loads)} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
-      {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
+      {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()}
+        prevMap={clientBodyMap(leads,showValoracion.converted_client_id,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
       {execData&&<SessionExecModal client={execData.client} date={execData.date} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setExecData(null)}/>}
       {classExec&&<ClassExecFull start={classExec.start} date={classExec.date} time={classExec.time} sessions={sessions} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setClassExec(null)}/>}
       {assignData&&<AssignTrainingModal client={assignData.client} date={assignData.date} sessionTemplates={sessionTemplates} templateExercises={templateExercises} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} loadAll={loadAll} notify={notify} onClose={()=>setAssignData(null)}/>}
@@ -3494,7 +3497,7 @@ const MOB_TESTS = [
   ["thomas","Thomas Test"],
   ["fadir","Fadir Test"],
 ];
-function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onDelete,onClose}) {
+function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSave,onConvert,onDelete,onClose}) {
   const [f,setF]=React.useState(()=>({
     id:lead&&lead.id, name:(lead&&lead.name)||"", age:(lead&&lead.age)||"", job:(lead&&lead.job)||"",
     experience:(lead&&lead.experience)||"", diet:(lead&&lead.diet)||"", injuries:(lead&&lead.injuries)||"",
@@ -3518,8 +3521,13 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
     </div>; };
   const G=(t,children)=><div style={{marginTop:6}}><div style={{fontSize:11,fontWeight:800,color:"#0284c7",margin:"8px 0 8px"}}>{t}</div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 10px"}}>{children}</div></div>;
   const setTest=(k,field,v)=>setF(x=>({...x,tests:{...x.tests,[k]:{...(x.tests[k]||{}),[field]:v}}}));
-  const build=()=>({...f, age:f.age?parseInt(f.age):null, weight:f.weight?parseFloat(f.weight):null,
-    profile:Object.fromEntries(Object.entries(f.profile||{}).filter(([,v])=>v!=null&&String(v).trim()!==""))});
+  // Mapa corporal: articulaciones con molestias o patologías (va dentro de tests, sin columna nueva).
+  const setBody=(m)=>setF(x=>({...x,tests:{...x.tests,body_map:m}}));
+  const nBody=bodyEntries(bodyMapOf(f)).length, nPrev=prevMap?bodyEntries(bodyMapOf(prevMap)).length:0;
+  const sx=gv("sex")==="mujer"?"f":gv("sex")==="hombre"?"m":(sexHint||"m");
+  const build=()=>{ const tests={...(f.tests||{})}; if(!bodyEntries(bodyMapOf({tests})).length) delete tests.body_map;
+    return {...f, tests, age:f.age?parseInt(f.age):null, weight:f.weight?parseFloat(f.weight):null,
+      profile:Object.fromEntries(Object.entries(f.profile||{}).filter(([,v])=>v!=null&&String(v).trim()!==""))}; };
   const yaCliente=f.status==="cliente";
   const [showBono,setShowBono]=React.useState(false);
   const [bono,setBono]=React.useState(()=>({sessions:10,price:100,goal:(lead&&lead.profile&&lead.profile.goal)||"salud",days_week:3,next_payment:TODAY}));
@@ -3538,7 +3546,7 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:480,maxHeight:"92vh",overflowY:"auto"}}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:2}}>{full?"📋":"📅"} Valoración{f.name?` · ${f.name}`:""}</h2>
-        <p style={{fontSize:11,color:"#64748b",marginBottom:12}}>{yaCliente?"✅ Ya convertido en cliente":full?"Realizar la valoración — pesaje y tests.":"Agendar cita — nombre y datos personales (los tests se hacen después)."}</p>
+        <p style={{fontSize:11,color:"#64748b",marginBottom:12}}>{yaCliente?"✅ Ya convertido en cliente":full?"Realizar la valoración — mapa corporal, pesaje y tests.":"Agendar cita — nombre y datos personales (los tests se hacen después)."}</p>
         {yaCliente&&f.converted_client_id&&onGoClient&&clientName&&<button type="button" className="btn ghost" style={{width:"100%",padding:10,marginBottom:12,color:"#0f766e",border:"1px solid #b5e3da",background:"#e6f6f3",fontWeight:800,justifyContent:"center"}} onClick={()=>onGoClient(f.converted_client_id)}>🎉 Ya es cliente · ir a la ficha de {clientName.split(" ")[0]} ›</button>}
 
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,margin:"4px 0 2px"}}>
@@ -3564,11 +3572,20 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
           <div><span className="lbl">HORA</span><input className="inp" placeholder="10:00" value={f.time} onChange={e=>set("time",e.target.value)}/></div>
         </div>
 
-        {!full&&!yaCliente&&(
-          <button className="btn ghost" style={{width:"100%",padding:11,marginTop:12,color:"#0284c7",border:"1px dashed #bcd3ee"}} onClick={()=>setFull(true)}>▶ Realizar valoración ahora (pesaje y tests)</button>
+        {!full&&(
+          <button className="btn ghost" style={{width:"100%",padding:11,marginTop:12,color:"#0284c7",border:"1px dashed #bcd3ee"}} onClick={()=>setFull(true)}>▶ Realizar valoración ahora (mapa corporal, pesaje y tests)</button>
         )}
 
         {full&&<>
+        <div data-bodysec style={{marginTop:14}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:6}}>
+            <span style={{fontSize:11,fontWeight:800,color:"#0284c7"}}>🦴 MAPA CORPORAL · MOLESTIAS Y PATOLOGÍAS</span>
+            {nBody>0&&<span style={{fontSize:11,fontWeight:800,color:"#64748b",whiteSpace:"nowrap"}}>{nBody} zona{nBody!==1?"s":""}</span>}
+          </div>
+          {nPrev>0&&nBody===0&&<button type="button" data-bodycopy className="btn ghost" style={{width:"100%",padding:9,marginBottom:8,fontSize:12,fontWeight:700,color:"#7c3aed",border:"1px dashed #e0d2f5",justifyContent:"center"}}
+            onClick={()=>setBody({...bodyMapOf(prevMap)})}>↺ Copiar el de su valoración {prevMap.date?`del ${fmtDate(prevMap.date)}`:"anterior"} ({nPrev} zona{nPrev!==1?"s":""})</button>}
+          <JointMap map={bodyMapOf(f)} onChange={setBody} sex={sx}/>
+        </div>
         <div style={{fontSize:11,fontWeight:700,color:"#0284c7",margin:"14px 0 8px"}}>PARTE PRÁCTICA · PESAJE Y TESTS</div>
         <div style={{marginBottom:10}}><span className="lbl">PESAJE (kg)</span><input type="number" step="0.1" className="inp" value={f.weight} onChange={e=>set("weight",e.target.value)}/></div>
         <div style={{border:"1px solid #dbe2ec",borderRadius:10,overflow:"hidden"}}>
@@ -3628,9 +3645,9 @@ function ValoracionModal({lead,saving,clientName,onGoClient,onSave,onConvert,onD
     </div>
   );
 }
-function LeadsModal({leads,client,onOpen,onNew,onClose}) {
+function LeadsModal({leads,client,initial,onOpen,onNew,onClose}) {
   const list=(leads||[]).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
-  const [sel,setSel]=React.useState(()=>client&&list.length===1?list[0]:null); // valoración en vista previa resumida
+  const [sel,setSel]=React.useState(()=>(initial&&list.find(l=>l.id===initial.id))||(client&&list.length===1?list[0]:null)); // valoración en vista previa resumida
   const statusPill=(l)=><span style={{fontSize:10,fontWeight:700,color:l.status==="cliente"?"#16a34a":l.status==="descartado"?"#dc2626":"#0284c7",background:(l.status==="cliente"?"#16a34a":l.status==="descartado"?"#dc2626":"#0284c7")+"14",borderRadius:20,padding:"2px 9px",flexShrink:0}}>{l.status==="cliente"?"✅ Cliente":l.status==="descartado"?"Descartado":"Lead"}</span>;
   // ── Vista previa resumida de una valoración ──
   if(sel){
@@ -3641,6 +3658,7 @@ function LeadsModal({leads,client,onOpen,onNew,onClose}) {
     const RC={bien:["🟢","#16a34a","#e2f4e8"],regular:["🟡","#ca8a04","#fbf1d8"],mal:["🔴","#dc2626","#fbe6e6"]};
     const done=valDone(l);
     const lp=(l.profile&&typeof l.profile==="object")?l.profile:{};
+    const bmap=bodyMapOf(l), nB=bodyEntries(bmap).length, bsx=lp.sex==="mujer"?"f":lp.sex==="hombre"?"m":(client?bodySexOf(client):"m");
     const pfl=(k)=>{ const d=PROFILE_FIELDS.find(x=>x.k===k)||LEAD_EXTRA[k]; return d?d.l:k; };
     const extraD=Object.entries(lp).filter(([k,v])=>v!=null&&String(v).trim()!==""&&k!=="goal"&&k!=="level").map(([k,v])=>[pfl(k),k==="sex"?({mujer:"Mujer",hombre:"Hombre",otro:"Otro"}[v]||v):k==="birth_date"?`${fmtDate(v)}${ageOf(v)!=null?` (${ageOf(v)} años)`:""}`:v]);
     const datos=[["Edad",l.age],["Trabajo",l.job],["Experiencia",l.experience],["Hábitos",l.diet],["Lesiones",l.injuries],["Disponibilidad",l.availability],
@@ -3669,6 +3687,13 @@ function LeadsModal({leads,client,onOpen,onNew,onClose}) {
                 </div>
               </div>
             )}
+            {nB>0&&<div data-bodyprev>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
+                <span className="lbl" style={{marginBottom:0}}>🦴 MAPA CORPORAL</span>
+                <span style={{fontSize:12,fontWeight:700,color:"#64748b"}}>{nB} zona{nB!==1?"s":""}</span>
+              </div>
+              <JointMap map={bmap} sex={bsx} readOnly width={150}/>
+            </div>}
             <div>
               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
                 <span className="lbl" style={{marginBottom:0}}>TESTS</span>
@@ -3712,7 +3737,7 @@ function LeadsModal({leads,client,onOpen,onNew,onClose}) {
               background:l.status==="cliente"?"#e2f4e8":"#f8fafc",border:`1px solid ${l.status==="cliente"?"#c9e6d1":"#e6ebf3"}`}}>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{fontSize:14,fontWeight:700,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.name||"(sin nombre)"}</div>
-                <div style={{fontSize:11,color:"#94a3b8"}}>{l.date?fmtDate(l.date):"sin fecha"}{l.time?` · ${l.time}`:""} · {done?<span style={{color:"#16a34a",fontWeight:700}}>✓ {b}·{r}·{m}</span>:"pendiente"}</div>
+                <div style={{fontSize:11,color:"#94a3b8"}}>{l.date?fmtDate(l.date):"sin fecha"}{l.time?` · ${l.time}`:""} · {done?<span style={{color:"#16a34a",fontWeight:700}}>✓ {b}·{r}·{m}</span>:"pendiente"}{(()=>{ const nb=bodyEntries(bodyMapOf(l)).length; return nb?<span data-bodycount={nb} style={{color:"#9a3412",fontWeight:700}}> · 🦴 {nb}</span>:null; })()}</div>
               </div>
               {statusPill(l)}
               <span style={{fontSize:15,color:"#c4b0e8",flexShrink:0}}>›</span>
@@ -6011,10 +6036,11 @@ function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPhotos,onMe
   const vals=(leads||[]).filter(l=>l.converted_client_id===client.id);
   const lastVal=vals.map(l=>l.date||String(l.created_at||"").slice(0,10)).filter(Boolean).sort().pop();
   const meas=(progress||[]).filter(p=>p.client_id===client.id&&p.date), lastMeas=meas.map(p=>p.date).sort().pop();
+  const bm=clientBodyMap(leads,client.id), nB=bm?bodyEntries(bodyMapOf(bm)).length:0;
   const it=(k,ic,t,sub,fn,col)=>({k,ic,t,sub,fn,col,attr:{"data-datos":k}});
   return <OptionGrid data-datosmenu={client.id} items={[
     it("datos","✏️","Datos personales","Contacto, objetivo, días, dieta y notas",onEdit,"#0284c7"),
-    it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha"):"Sin valoración · crear una",onValoracion,"#7c3aed"),
+    it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha")+(nB?` · 🦴 ${nB} zona${nB!==1?"s":""}`:""):"Sin valoración · crear una",onValoracion,"#7c3aed"),
     it("fotos","📸","Fotos","Progreso: antes y después",onPhotos,"#0891b2"),
     it("medidas","📏","Medidas",meas.length?`${meas.length} registro${meas.length!==1?"s":""} · último: ${fmtDate(lastMeas)}`:"Sin medidas aún",onMeasures,"#0891b2"),
   ]}/>;
@@ -6171,7 +6197,7 @@ function ClientQuickView({leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,al
           🙈 <b>Privado en la agenda:</b> los demás atletas lo ven como «Atleta» (sin nombre ni foto)
         </label>
 
-        <ProfileSummary client={client} compact/>
+        <ProfileSummary client={client} compact body={clientBodyMap(leads,client.id)} onBody={onValoracion?()=>onValoracion(clientBodyMap(leads,client.id)):null}/>
         {isHybrid(client)&&<HybridBox client={client} date={date} loadAll={loadAll} notify={notify}/>}
         <DietCoachBox client={client} onEdit={onEditData}/>
         <div style={{marginBottom:14}}>
@@ -8855,14 +8881,21 @@ const leadProfile = (l) => { if(!l) return {}; const t=(v)=>v!=null&&String(v).t
 // Rellena solo lo que está vacío en la ficha (nunca pisa lo que ya escribiste).
 const mergeLeadProfile = (prof, l) => { const out={...(prof||{})}; Object.entries(leadProfile(l)).forEach(([k,v])=>{ if(out[k]==null||String(out[k]).trim()==="") out[k]=v; }); if(l&&l.id) out.lead_id=l.id; if(l&&l.date&&!out.eval_date) out.eval_date=l.date; return out; };
 // Resumen corto de la ficha (edad, altura, lesiones…) para la ficha rápida y Clientes.
-function ProfileSummary({client,compact}){
+function ProfileSummary({client,compact,body,onBody}){
   const p=profileOf(client), age=ageOf(p.birth_date)!=null?ageOf(p.birth_date):(parseInt(p.age)||null);
   const bits=[age!=null?`${age} años`:null,p.sex?({mujer:"Mujer",hombre:"Hombre",otro:"Otro"}[p.sex]):null,p.height_cm?`${p.height_cm} cm`:null,p.occupation||null].filter(Boolean);
   const alerts=[p.injuries?["🩹 Lesiones",p.injuries]:null,p.medical?["💊 Médico",p.medical]:null].filter(Boolean);
-  if(!bits.length&&!alerts.length&&!p.goal_detail&&!p.emergency_name&&!p.experience&&!p.diet&&!p.availability) return null;
+  const bents=body?bodyEntries(bodyMapOf(body)):[]; // mapa corporal de su última valoración
+  if(!bits.length&&!alerts.length&&!bents.length&&!p.goal_detail&&!p.emergency_name&&!p.experience&&!p.diet&&!p.availability) return null;
   return <div style={{background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:10,padding:"9px 11px",marginBottom:compact?10:14,fontSize:12,color:"#334155",lineHeight:1.45}}>
     {bits.length>0&&<div style={{fontWeight:700,color:"#0f172a"}}>{bits.join(" · ")}</div>}
     {alerts.map(([l,v])=><div key={l} style={{marginTop:3,color:"#9a3412"}}><b>{l}:</b> {v}</div>)}
+    {bents.length>0&&<div data-bodysum={bents.length} role={onBody?"button":undefined} tabIndex={onBody?0:undefined} onClick={onBody||undefined}
+      onKeyDown={onBody?(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onBody(); } }:undefined}
+      title={onBody?"Ver el mapa corporal de su valoración":undefined} style={{marginTop:3,color:"#9a3412",cursor:onBody?"pointer":"default"}}>
+      <b>🦴 Mapa corporal:</b> {bents.map((e,i)=><React.Fragment key={e.id}>{i?", ":""}<span style={{whiteSpace:"nowrap"}}><span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:bodyType(e.t)[2],marginRight:4,verticalAlign:"middle"}}/>{e.short}</span></React.Fragment>)}
+      {onBody&&<>{" "}<span style={{color:"#0284c7",fontWeight:700,whiteSpace:"nowrap"}}>· ver ›</span></>}
+    </div>}
     {p.goal_detail&&<div style={{marginTop:3}}><b>🎯 Objetivo:</b> {p.goal_detail}</div>}
     {!compact&&p.experience&&<div style={{marginTop:3}}><b>🏃 Experiencia:</b> {p.experience}</div>}
     {!compact&&p.diet&&<div style={{marginTop:3}}><b>🍽️ Hábitos:</b> {p.diet}</div>}
@@ -10790,6 +10823,146 @@ function BodyViewer({lv,sel,onPick,sex,height}){
         <button type="button" onClick={()=>setFs(false)} style={{marginTop:6,padding:"9px 20px",borderRadius:10,border:"1px solid rgba(255,255,255,.14)",background:"rgba(255,255,255,.06)",color:"#eef0f8",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Cerrar ✕</button>
       </div>
     </div>,document.body)}
+  </div>;
+}
+
+// ── MAPA DE ARTICULACIONES (valoración) ─────────────────────────────────────
+// En la valoración se marcan sobre el mismo muñeco (de frente y de espaldas) las
+// articulaciones con molestias o patologías: tipo + nota de cada una. Se guarda en
+// la propia valoración: leads.tests.body_map = {articulación:{t:tipo, n:nota}}.
+// [id, nombre, corto]
+const BODY_JOINTS = [
+  ["cervical","Cervical","Cervical"],["dorsal","Dorsal","Dorsal"],["lumbar","Lumbar","Lumbar"],["sacro","Sacroilíaca","Sacroilíaca"],
+  ["hombro_d","Hombro derecho","Hombro dcho."],["hombro_i","Hombro izquierdo","Hombro izq."],
+  ["codo_d","Codo derecho","Codo dcho."],["codo_i","Codo izquierdo","Codo izq."],
+  ["muneca_d","Muñeca derecha","Muñeca dcha."],["muneca_i","Muñeca izquierda","Muñeca izq."],
+  ["mano_d","Mano derecha","Mano dcha."],["mano_i","Mano izquierda","Mano izq."],
+  ["cadera_d","Cadera derecha","Cadera dcha."],["cadera_i","Cadera izquierda","Cadera izq."],
+  ["rodilla_d","Rodilla derecha","Rodilla dcha."],["rodilla_i","Rodilla izquierda","Rodilla izq."],
+  ["tobillo_d","Tobillo derecho","Tobillo dcho."],["tobillo_i","Tobillo izquierdo","Tobillo izq."],
+  ["pie_d","Pie derecho","Pie dcho."],["pie_i","Pie izquierdo","Pie izq."],
+];
+// [clave, nombre, color, color del número]
+const BODY_TYPES = [
+  ["molestia","Molestia","#facc15","#1c1917"],
+  ["dolor","Dolor","#fb923c","#1c1917"],
+  ["lesion","Lesión / patología","#f43f5e","#ffffff"],
+  ["operado","Operado","#a78bfa","#1c1917"],
+  ["antigua","Antigua · ya no molesta","#94a3b8","#1c1917"],
+];
+// Lo más habitual en cada zona, para apuntarlo con un toque.
+const BODY_HINTS = {
+  cervical:["Cervicalgia","Hernia / protrusión","Rectificación"],
+  dorsal:["Dorsalgia","Hipercifosis","Escoliosis"],
+  lumbar:["Lumbalgia","Hernia / protrusión","Ciática"],
+  sacro:["Sacroileítis","Coxis"],
+  hombro:["Tendinopatía del manguito","Pinzamiento subacromial","Luxación","Hombro congelado"],
+  codo:["Epicondilitis","Epitrocleítis","Bursitis"],
+  muneca:["Túnel carpiano","Esguince","Tendinitis de De Quervain"],
+  mano:["Artrosis / rizartrosis","Dedo en resorte"],
+  cadera:["Pinzamiento femoroacetabular","Bursitis trocantérea","Artrosis","Prótesis"],
+  rodilla:["Condromalacia rotuliana","Menisco","Ligamento cruzado","Tendinopatía rotuliana","Prótesis"],
+  tobillo:["Esguince","Inestabilidad","Tendinopatía de Aquiles"],
+  pie:["Fascitis plantar","Juanete (hallux valgus)","Metatarsalgia","Pie plano"],
+};
+const bodyType = (t) => BODY_TYPES.find(x=>x[0]===t)||BODY_TYPES[0];
+const bodyMapOf = (l) => { const m=l&&l.tests&&typeof l.tests==="object"?l.tests.body_map:null; return m&&typeof m==="object"&&!Array.isArray(m)?m:{}; };
+// Articulaciones marcadas, en orden de la cabeza a los pies: {id,name,short,t,n}.
+const bodyEntries = (m) => BODY_JOINTS.filter(([id])=>{ const e=m&&m[id]; return !!e&&typeof e==="object"&&!!(e.t||String(e.n||"").trim()); })
+  .map(([id,name,short])=>({id,name,short,t:bodyType(m[id].t)[0],n:String(m[id].n||"").trim()}));
+// La valoración más reciente de un cliente que tenga el mapa rellenado.
+const clientBodyMap = (leads,cid,exceptId) => !cid?null:(leads||[]).filter(l=>l&&l.converted_client_id===cid&&(exceptId==null||l.id!==exceptId)&&bodyEntries(bodyMapOf(l)).length)
+  .sort((a,b)=>String(b.date||b.created_at||"").localeCompare(String(a.date||a.created_at||"")))[0]||null;
+// Dónde cae cada articulación en el muñeco (coordenadas de su viewBox). Se da el punto de la
+// izquierda de la pantalla y el otro sale en espejo (ax − x). De frente, la izquierda de la
+// pantalla es su lado derecho; de espaldas, su izquierdo.
+const JOINT_FIG = {
+  mf:{vb:"40 80 648 1275",ax:728,front:true,c:{},l:{hombro:[238,336],codo:[204,503],muneca:[132,690],mano:[100,770],cadera:[290,660],rodilla:[296,1005],tobillo:[293,1238],pie:[262,1318]}},
+  mb:{vb:"760 80 648 1275",ax:2167,c:{cervical:[1083,272],dorsal:[1083,420],lumbar:[1083,575],sacro:[1083,660]},l:{hombro:[947,345],codo:[905,540],muneca:[850,690],cadera:[1000,690],rodilla:[1007,985],tobillo:[1006,1290]}},
+  ff:{vb:"-5 -5 650 1445",ax:641,front:true,c:{},l:{hombro:[200,325],codo:[165,490],muneca:[75,652],mano:[36,728],cadera:[255,625],rodilla:[265,1020],tobillo:[275,1330],pie:[248,1412]}},
+  fb:{vb:"818 -5 650 1445",ax:2285,c:{cervical:[1142,262],dorsal:[1142,400],lumbar:[1142,560],sacro:[1142,640]},l:{hombro:[1024,330],codo:[985,498],muneca:[895,650],cadera:[1045,680],rodilla:[1078,995],tobillo:[1090,1355]}},
+};
+const jointPts = (k) => { const f=JOINT_FIG[k], [a,b]=f.front?["_d","_i"]:["_i","_d"];
+  return [...Object.entries(f.c).map(([id,[x,y]])=>[id,x,y]),...Object.entries(f.l).flatMap(([j,[x,y]])=>[[j+a,x,y],[j+b,f.ax-x,y]])]; };
+// Silueta del muñeco (sin interacción): músculos algo más claros que la estructura.
+function JointFigure({k}){
+  return React.useMemo(()=><g aria-hidden="true">{BODY_KL[k].map((p,pi)=>{ const mus=!!(BODY_KL_FRONT[p.s]||BODY_KL_BACK[p.s]);
+    return <g key={pi}>{p.d.map((d,di)=><path key={di} d={d} fill={mus?"#353b52":"#272b38"} stroke="#11131b" strokeWidth={1.4} strokeLinejoin="round"/>)}</g>; })}</g>,[k]);
+}
+// map: {id:{t,n}} · onChange(nuevoMapa) · sex "f"|"m" · readOnly: solo ver · width: ancho máx. de cada muñeco.
+function JointMap({map,onChange,sex,readOnly,width}){
+  const m=(map&&typeof map==="object")?map:{};
+  const ents=bodyEntries(m), num={}; ents.forEach((e,i)=>{ num[e.id]=i+1; });
+  const [sel,setSel]=React.useState(null), edRef=React.useRef(null);
+  React.useEffect(()=>{ const el=edRef.current; if(sel&&el&&el.scrollIntoView) el.scrollIntoView({block:"nearest",behavior:"smooth"}); },[sel]);
+  const fem=sex==="f";
+  const put=(id,patch)=>{ const cur={...(m[id]||{}),...patch}, next={...m};
+    if(!cur.t&&!String(cur.n||"").trim()) delete next[id]; else next[id]=cur; onChange&&onChange(next); };
+  const clear=(id)=>{ const next={...m}; delete next[id]; onChange&&onChange(next); setSel(null); };
+  const pick=(id)=>setSel(s=>s===id?null:id);
+  // Se elige la articulación más cercana al toque: zonas grandes aunque los puntos sean pequeños.
+  const tapAt=(e,pts)=>{ if(readOnly) return; const svg=e.currentTarget, ctm=svg.getScreenCTM&&svg.getScreenCTM(); if(!ctm) return;
+    const pt=svg.createSVGPoint(); pt.x=e.clientX; pt.y=e.clientY; const p=pt.matrixTransform(ctm.inverse());
+    let best=null,bd=Infinity; pts.forEach(([id,x,y])=>{ const d=Math.hypot(x-p.x,y-p.y); if(d<bd){ bd=d; best=id; } });
+    if(best&&bd<150) pick(best); };
+  const fig=(front)=>{ const key=(fem?"f":"m")+(front?"f":"b"), F=JOINT_FIG[key], pts=jointPts(key);
+    return <div key={key} style={{flex:1,minWidth:0,maxWidth:width||210}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:9.5,fontWeight:800,letterSpacing:.5,color:"#6b6b78",padding:"0 2px 3px"}}>
+        <span>{front?"DCHA":"IZQ"}</span><span style={{color:"#a3a3af",fontSize:10.5}}>{front?"FRENTE":"ESPALDA"}</span><span>{front?"IZQ":"DCHA"}</span>
+      </div>
+      <svg viewBox={F.vb} data-jview={front?"front":"back"} onClick={(e)=>tapAt(e,pts)} role={readOnly?"img":"group"} aria-label={`Muñeco ${front?"de frente":"de espaldas"}`}
+        style={{display:"block",width:"100%",height:"auto",cursor:readOnly?"default":"pointer",touchAction:"manipulation",WebkitTapHighlightColor:"transparent",filter:"drop-shadow(0 3px 6px rgba(0,0,0,.5))"}}>
+        <JointFigure k={key}/>
+        {pts.map(([id,x,y])=>{ const n=num[id], on=sel===id; if(readOnly&&!n) return null;
+          const T=n?bodyType(m[id].t):null, J=BODY_JOINTS.find(j=>j[0]===id);
+          return <g key={id} data-joint={id} data-marked={n?"1":undefined}
+            {...(readOnly?{}:{role:"button",tabIndex:0,"aria-label":`${J?J[1]:id}${n?` · ${T[1]}`:""}`,"aria-pressed":on,onKeyDown:(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); pick(id); } }})}>
+            {on&&<circle cx={x} cy={y} r={58} fill="rgba(255,255,255,.14)" stroke="#ffffff" strokeWidth={9}/>}
+            {n?<><circle cx={x} cy={y} r={40} fill={T[2]} stroke="#0b0b0e" strokeWidth={7}/>
+                <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={n>9?40:48} fontWeight={800} fill={T[3]} style={{pointerEvents:"none"}}>{n}</text></>
+              :<circle cx={x} cy={y} r={17} fill="rgba(11,11,14,.55)" stroke="#c4c4ce" strokeWidth={6}/>}
+          </g>; })}
+      </svg>
+    </div>; };
+  const J=sel?BODY_JOINTS.find(j=>j[0]===sel):null, cur=sel&&m[sel]?m[sel]:null, curT=cur?bodyType(cur.t)[0]:null;
+  const hints=sel?(BODY_HINTS[sel.replace(/_[di]$/,"")]||[]):[], note=String((cur&&cur.n)||"");
+  const has=(h)=>note.toLowerCase().includes(h.toLowerCase());
+  const addHint=(h)=>{ if(has(h)) return; put(sel,{n:note.trim()?`${note.trim()}, ${h}`:h,...(cur&&cur.t?{}:{t:"molestia"})}); };
+  const sbtn={padding:"6px 11px",borderRadius:9,fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",border:"1px solid rgba(255,255,255,.14)",background:"rgba(255,255,255,.06)",color:"#f4f4f6",flexShrink:0};
+  return <div data-jointmap={readOnly?"ro":"edit"}>
+    <div style={{display:"flex",gap:10,justifyContent:"center"}}>{fig(true)}{fig(false)}</div>
+    {!readOnly&&!sel&&<div style={{fontSize:11.5,color:"#7c7c88",textAlign:"center",marginTop:6}}>{ents.length?"Toca un punto para cambiarlo o marca otro":"Toca una articulación para apuntar qué tiene"}</div>}
+    {!readOnly&&J&&<div ref={edRef} data-jointedit={sel} style={{marginTop:8,background:"#1c1c23",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,padding:"10px 11px"}}>
+      <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:8}}>
+        <span style={{flex:1,minWidth:0,fontSize:14,fontWeight:800,color:"#f4f4f6"}}>{num[sel]?`${num[sel]} · `:""}{J[1]}</span>
+        {cur&&<button type="button" data-jointdel onClick={()=>clear(sel)} style={{...sbtn,color:"#f87171",borderColor:"rgba(248,113,113,.35)",background:"rgba(248,113,113,.08)"}}>🗑 Quitar</button>}
+        <button type="button" data-jointok onClick={()=>setSel(null)} style={sbtn}>Listo</button>
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:5}}>{BODY_TYPES.map(T=>{ const on=curT===T[0];
+        return <button key={T[0]} type="button" data-jtype={T[0]} aria-pressed={on} onClick={()=>put(sel,{t:T[0]})}
+          style={{display:"inline-flex",alignItems:"center",gap:6,padding:"6px 10px",borderRadius:999,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
+            border:`1px solid ${on?T[2]:"rgba(255,255,255,.12)"}`,background:on?T[2]+"26":"rgba(255,255,255,.04)",color:on?T[2]:"#c4c4ce"}}>
+          <span style={{width:9,height:9,borderRadius:"50%",background:T[2],flexShrink:0}}/>{T[1]}</button>; })}</div>
+      <textarea className="inp" data-jointnote rows={2} value={note} onChange={e=>put(sel,{n:e.target.value,...(cur&&cur.t?{}:{t:"molestia"})})}
+        placeholder="¿Qué tiene? Diagnóstico, desde cuándo, cuándo le duele, qué evitar…" style={{marginTop:8,fontSize:13,resize:"vertical"}}/>
+      {hints.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:5,marginTop:7,alignItems:"center"}}>
+        <span style={{fontSize:10.5,color:"#7c7c88",fontWeight:700}}>Rápido:</span>
+        {hints.map(h=>{ const ya=has(h); return <button key={h} type="button" data-jhint={h} disabled={ya} onClick={()=>addHint(h)}
+          style={{padding:"4px 9px",borderRadius:999,fontSize:11,fontWeight:600,cursor:ya?"default":"pointer",fontFamily:"inherit",background:"transparent",
+            border:`1px dashed ${ya?"rgba(255,255,255,.08)":"rgba(255,255,255,.2)"}`,color:ya?"#5a5a65":"#c4c4ce"}}>{ya?"✓ ":"+ "}{h}</button>; })}
+      </div>}
+    </div>}
+    {ents.length>0&&<div data-jointlist style={{display:"flex",flexDirection:"column",gap:5,marginTop:8}}>
+      {ents.map((e,i)=>{ const T=bodyType(e.t), on=sel===e.id;
+        return <div key={e.id} data-jointrow={e.id} onClick={readOnly?undefined:()=>pick(e.id)}
+          style={{display:"flex",gap:9,alignItems:"flex-start",padding:"7px 9px",borderRadius:10,background:on?"#24242d":"#1c1c23",border:`1px solid ${on?T[2]:T[2]+"55"}`,cursor:readOnly?"default":"pointer"}}>
+          <span style={{width:21,height:21,borderRadius:"50%",background:T[2],color:T[3],fontSize:11.5,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1}}>{i+1}</span>
+          <div style={{minWidth:0,flex:1}}>
+            <div style={{fontSize:12.5,fontWeight:800,color:"#f4f4f6"}}>{e.name} <span style={{fontSize:11,fontWeight:700,color:T[2]}}>· {T[1]}</span></div>
+            {e.n&&<div style={{fontSize:11.5,color:"#a3a3af",lineHeight:1.35,marginTop:1,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{e.n}</div>}
+          </div>
+        </div>; })}
+    </div>}
   </div>;
 }
 
@@ -15064,7 +15237,7 @@ function ExerciseCard({ae, index, onComplete, saving, client, ss}) {
 }
 
 // Pantallas ya diseñadas en oscuro: el tema no las retoca.
-ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap);
+ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); JointFigure=noTheme(JointFigure);
 MultiSessionRequest=noTheme(MultiSessionRequest); OpenHourSheet=noTheme(OpenHourSheet); BookedCelebration=noTheme(BookedCelebration); Embers=noTheme(Embers);
 ClientSummary=noTheme(ClientSummary,(p)=>!!p.dark); AthleteTutorial=noTheme(AthleteTutorial);
 ReactDOM.render(<App/>, document.getElementById("root"));
