@@ -45,11 +45,13 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
   -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;}
 ::-webkit-scrollbar{width:3px;}
 ::-webkit-scrollbar-thumb{background:#2a2a33;border-radius:4px;}
-.fade{animation:fadeUp .25s ease both;}
+/* Las animaciones de entrada usan «backwards» (no «both»): al terminar no dejan un transform puesto, que
+   convertiría la página en el contenedor de sus ventanas (position:fixed) y las dejaría debajo de la barra inferior. */
+.fade{animation:fadeUp .25s ease backwards;}
 @keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 
 /* ─ Barrido suave al cambiar de vista + tacto en los toques ─ */
-.swipe{animation:swipeIn .3s cubic-bezier(.22,.61,.36,1) both;}
+.swipe{animation:swipeIn .3s cubic-bezier(.22,.61,.36,1) backwards;}
 .swipe.nav-next{animation-name:navNext;}.swipe.nav-prev{animation-name:navPrev;}
 @keyframes navNext{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
 @keyframes navPrev{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
@@ -65,9 +67,9 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
 @keyframes icoPop{0%{transform:perspective(240px) rotateX(0) scale(1)}35%{transform:perspective(240px) rotateX(-28deg) translateY(-5px) scale(1.18)}70%{transform:perspective(240px) rotateX(8deg) translateY(-1px) scale(1.06)}100%{transform:perspective(240px) translateY(-2px) scale(1.1)}}
 .float3d{animation:float3d 5s ease-in-out infinite;}
 @keyframes float3d{0%,100%{transform:perspective(400px) translateY(0) rotateY(-10deg)}50%{transform:perspective(400px) translateY(-8px) rotateY(10deg)}}
-.view3d{animation:view3d .42s cubic-bezier(.22,.61,.36,1) both;transform-origin:50% 0;}
+.view3d{animation:view3d .42s cubic-bezier(.22,.61,.36,1) backwards;transform-origin:50% 0;}
 @keyframes view3d{from{opacity:0;transform:perspective(1400px) rotateX(5deg) translateY(16px) scale(.985)}to{opacity:1;transform:none}}
-.ovl>.mdl.fade{animation:mdl3d .34s cubic-bezier(.22,.61,.36,1) both;transform-origin:50% 100%;}
+.ovl>.mdl.fade{animation:mdl3d .34s cubic-bezier(.22,.61,.36,1) backwards;transform-origin:50% 100%;}
 @keyframes mdl3d{from{opacity:0;transform:perspective(1200px) rotateX(10deg) translateY(24px) scale(.97)}to{opacity:1;transform:none}}
 .ovl:not(.dock){animation:ovlIn .22s ease both;}
 @keyframes ovlIn{from{opacity:0}to{opacity:1}}
@@ -205,7 +207,7 @@ html{background:#1c1c23;}body{background:#1c1c23;color:var(--text);font-family:'
   .ovl.dock{left:auto;width:440px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0;align-items:stretch;justify-content:stretch;z-index:160;}
   .ovl.dock>.mdl{max-width:none !important;width:100%;height:100%;max-height:none;border-radius:0 !important;border:none;border-left:1px solid var(--border);
     box-shadow:-10px 0 30px rgba(16,24,40,.08);padding:calc(18px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom));animation:none;}
-  .ovl.dock>.mdl.fade{animation:dock3d .34s cubic-bezier(.22,.61,.36,1) both;transform-origin:100% 50%;}
+  .ovl.dock>.mdl.fade{animation:dock3d .34s cubic-bezier(.22,.61,.36,1) backwards;transform-origin:100% 50%;}
   @keyframes dock3d{from{opacity:0;transform:perspective(1400px) rotateY(-9deg) translateX(28px)}to{opacity:1;transform:none}}
 }
 
@@ -5747,6 +5749,13 @@ function ExMoveMenu({x,y,label,idx,n,extra,onMove,onClose}){
         <span style={{width:20,textAlign:"center"}}>{a.ico}</span><span style={{minWidth:0}}>{a.label}{a.sub&&<span style={{display:"block",fontSize:11,fontWeight:600,color:"#94a3b8"}}>{a.sub}</span>}</span></button>)}
     </div></div>,document.body);
 }
+// Siguiente posición libre al final de una sesión. Mira también la base: con «exs.length», tras quitar
+// un ejercicio el nuevo repetía la posición de otro y el orden salía cambiado al recargar.
+async function nextExOrder(sessionId, local){
+  const {data}=await sb.from("assigned_exercises").select("order_index").eq("session_id",sessionId).order("order_index",{ascending:false}).limit(1);
+  const nums=[...(local||[]),...(data||[])].map(e=>Number(e.order_index)).filter(n=>!isNaN(n));
+  return Math.max(-1,...nums)+1;
+}
 // Pasa ejercicios (filas de assigned_exercises) al entreno de otro día del mismo cliente
 // (lo crea si no existe) y los pone al final. Devuelve el error, si lo hay.
 async function moveExToDay(clientId, rows, toDate, assignedSessions, assignedExercises){
@@ -5801,10 +5810,13 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
   const inLib = (name)=>Object.values(EXERCISE_LIBRARY).some(list=>list.some(x=>x[0]===name));
   const sBlk=blockForDate(annualBlocks,date,client);
   const wOf = (name,reps,rir,main,proto)=>{ const r=rmLoad(client,name,reps,{rir,main,blk:sBlk,assignedSessions,assignedExercises,proto}); if(r) return r.kg; const x=(clientWeights||[]).find(w=>w.client_id===client.id&&(w.exercise_name||"").toLowerCase()===String(name).toLowerCase()); return x?x.weight:null; };
-  const w = async(fn)=>{ setSaving(true); await fn(); await loadAll(); setSaving(false); };
+  // Los guardados van en fila: un cambio antiguo no puede llegar después y pisar a uno nuevo.
+  const queue = React.useRef(Promise.resolve());
+  const w = (fn)=>{ const run=async()=>{ setSaving(true); try{ return await fn(); } finally{ await loadAll(); setSaving(false); } };
+    const p=queue.current.then(run,run); queue.current=p.catch(()=>{}); return p; };
   const swap = (ex,name)=>{ if(!name||name===ex.exercise_name) return; w(async()=>{ await sb.from("assigned_exercises").update({exercise_name:name,prescribed_weight:wOf(name,ex.reps,ex.rir,isMainRow(ex),ex.protocol)}).eq("id",ex.id); notify("Ejercicio cambiado ✓"); }); };
-  const setField = (ex,field,val)=>w(async()=>{ await sb.from("assigned_exercises").update({[field]:val}).eq("id",ex.id); });
-  const remove = (ex)=>w(async()=>{ await sb.from("assigned_exercises").delete().eq("id",ex.id); notify("Ejercicio quitado"); });
+  const setField = (ex,field,val)=>w(async()=>{ const {error}=await sb.from("assigned_exercises").update({[field]:val}).eq("id",ex.id); if(error) notify("No se pudo guardar el cambio","err"); });
+  const remove = (ex)=>w(async()=>{ const {error}=await sb.from("assigned_exercises").delete().eq("id",ex.id); notify(error?"No se pudo quitar el ejercicio":"Ejercicio quitado",error?"err":undefined); });
   // RIR objetivo y RM estimado (series hechas + tests) para calcular la carga.
   const rmTests=useRmTests(client.id).list;
   const rmHist=React.useMemo(()=>rmHistory(client.id,assignedSessions,assignedExercises,rmTests),[client.id,assignedSessions,assignedExercises,rmTests]);
@@ -5844,8 +5856,9 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
   const toDay=(d)=>{ const u=dayFor; setDayFor(null); if(!u) return; w(async()=>{ const err=await moveExToDay(client.id,u.rows,d,assignedSessions,assignedExercises);
     notify(err?"No se pudo pasar al otro día":`${u.ex?u.ex.exercise_name:u.b.title} → ${fmtDate(d)} ✓`,err?"err":undefined); }); };
   const moveEx = (ex,dir)=>w(async()=>{ const arr=exs.slice(); const i=arr.indexOf(ex); let j=i+dir; while(j>=0&&j<arr.length&&inBlock.has(arr[j].id)) j+=dir; if(j<0||j>=arr.length) return; [arr[i],arr[j]]=[arr[j],arr[i]]; await renumber(arr); });
-  const addItem = (it)=>w(async()=>{ await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:wOf(it.name,it.reps||"10-12"),order_index:exs.length})); setPicker(null); notify("Ejercicio añadido ✓"); });
-  const add = ()=>{ if(!addName) return; w(async()=>{ const lib=Object.values(EXERCISE_LIBRARY).flat().find(x=>x[0]===addName); await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:addName,sets:lib?lib[1]:3,reps:lib?lib[2]:"10-12",rest_seconds:lib?lib[3]:90,protocol:"",notes:"",prescribed_weight:wOf(addName,lib?lib[2]:"10-12"),order_index:exs.length})); setAddName(""); notify("Ejercicio añadido ✓"); }); };
+  const addItem = (it)=>{ setPicker(null); return w(async()=>{ const {error}=await insertExRows([{session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:wOf(it.name,it.reps||"10-12"),order_index:await nextExOrder(sess.id,exs)}],{client_id:client.id,date});
+    notify(error?"No se pudo añadir el ejercicio":`${it.name} añadido ✓`,error?"err":undefined); }); };
+  const add = ()=>{ if(!addName) return; w(async()=>{ const lib=Object.values(EXERCISE_LIBRARY).flat().find(x=>x[0]===addName); const {error}=await insertExRows([{session_id:sess.id,exercise_name:addName,sets:lib?lib[1]:3,reps:lib?lib[2]:"10-12",rest_seconds:lib?lib[3]:90,protocol:"",notes:"",prescribed_weight:wOf(addName,lib?lib[2]:"10-12"),order_index:await nextExOrder(sess.id,exs)}],{client_id:client.id,date}); if(error) return notify("No se pudo añadir el ejercicio","err"); setAddName(""); notify("Ejercicio añadido ✓"); }); };
   return(
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:480,maxHeight:"90vh",overflowY:"auto"}}>
@@ -5898,10 +5911,10 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
                   <button className="btn danger" style={{padding:"6px 9px"}} disabled={saving} onClick={()=>remove(ex)}>✕</button>
                 </div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
-                  <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.sets} onBlur={e=>setField(ex,"sets",parseInt(e.target.value)||null)}/></div>
+                  <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input data-sef="sets" key={ex.id+"|s|"+(ex.sets??"")} type="number" inputMode="numeric" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.sets??""} onBlur={e=>{ const v=parseInt(e.target.value,10); if(!(v>0)){ e.target.value=ex.sets??""; return; } if(v!==Number(ex.sets)) setField(ex,"sets",v); }}/></div>
                   <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"SEGUNDOS":"REPS"}</span><input key={ex.id+"|"+(ex.reps||"")} className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.reps} placeholder={isIsoRow(ex)?"45s":""} onBlur={e=>setReps(ex,e.target.value)}/></div>
-                  <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"CARGA / LASTRE (kg)":"PESO (kg)"}</span><input type="number" inputMode="decimal" className="inp" style={{padding:"6px 8px",fontSize:12}} key={ex.id+"|"+(ex.prescribed_weight??"")} defaultValue={ex.prescribed_weight??""} placeholder={ex.load_band?"goma":isIsoRow(ex)?"PC":"—"} onBlur={e=>{ const v=e.target.value; setField(ex,"prescribed_weight",v===""?null:parseFloat(String(v).replace(",","."))); }}/></div>
-                  <div><span className="lbl" style={{fontSize:9}}>DESC. (s)</span><input type="number" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.rest_seconds??""} onBlur={e=>setField(ex,"rest_seconds",parseInt(e.target.value)||null)}/></div>
+                  <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"CARGA / LASTRE (kg)":"PESO (kg)"}</span><input type="number" inputMode="decimal" className="inp" style={{padding:"6px 8px",fontSize:12}} key={ex.id+"|"+(ex.prescribed_weight??"")} defaultValue={ex.prescribed_weight??""} placeholder={ex.load_band?"goma":isIsoRow(ex)?"PC":"—"} onBlur={e=>{ const t=String(e.target.value).trim(), v=t===""?null:parseFloat(t.replace(",",".")); if(v!=null&&isNaN(v)){ e.target.value=ex.prescribed_weight??""; return; } if(v!==(ex.prescribed_weight==null?null:Number(ex.prescribed_weight))) setField(ex,"prescribed_weight",v); }}/></div>
+                  <div><span className="lbl" style={{fontSize:9}}>DESC. (s)</span><input data-sef="rest" key={ex.id+"|r|"+(ex.rest_seconds??"")} type="number" inputMode="numeric" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.rest_seconds??""} onBlur={e=>{ const t=String(e.target.value).trim(), v=t===""?null:parseInt(t,10); if(v!=null&&(isNaN(v)||v<0)){ e.target.value=ex.rest_seconds??""; return; } if(v!==(ex.rest_seconds==null?null:Number(ex.rest_seconds))) setField(ex,"rest_seconds",v); }}/></div>
                 </div>
                 {isRmRow(ex)&&(()=>{ const rm=rmFor(rmHist,ex.exercise_name), r=repsLow(ex.reps), t=ex.rir!=null?Number(ex.rir):null, x=rmLoad(client,ex.exercise_name,ex.reps,{rir:t,main:isMainRow(ex),blk:sBlk,hist:rmHist,proto:ex.protocol}), kgS=x?x.kg:null, tt=x?x.rir:t, ptt=tt!=null?protoTarget(ex.protocol,ex.reps,tt):null, pct=r&&ptt?Math.round(pctRM(ptt.reps+ptt.rir)*100):null;
                   return <div style={{display:"flex",alignItems:"center",gap:6,marginTop:6,flexWrap:"wrap"}}>
@@ -5920,7 +5933,7 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
                   </select>
                 </div>}
                 <SetChips ex={ex} ss={supersetTag(exs,exs.indexOf(ex),e=>({name:e.exercise_name,protocol:e.protocol}))}/>
-                <input className="inp" style={{padding:"6px 8px",fontSize:12,marginTop:6}} placeholder="Nota solo de esta sesión (p. ej. hoy rango parcial)" defaultValue={ex.notes||""} onBlur={e=>setField(ex,"notes",e.target.value)}/>
+                <input data-sef="notes" key={ex.id+"|n|"+(ex.notes||"")} className="inp" style={{padding:"6px 8px",fontSize:12,marginTop:6}} placeholder="Nota solo de esta sesión (p. ej. hoy rango parcial)" defaultValue={ex.notes||""} onBlur={e=>{ if(e.target.value!==(ex.notes||"")) setField(ex,"notes",e.target.value); }}/>
                 <GestureNotes clientId={client.id} exercise={ex.exercise_name} notify={notify}/>
               </div>
             );})()
@@ -13077,6 +13090,16 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
 
   // Assign session to client
   const assignSession = async(clientId, date, templateId, customExercises) => {
+    // Si ese día ya tiene un entreno, la plantilla lo sustituye. Antes se creaba otra sesión al lado
+    // y la pantalla seguía enseñando la vieja, como si los ejercicios de la plantilla no se hubieran guardado.
+    const {data:old, error:qErr} = await sb.from("assigned_sessions").select("id,status").eq("client_id",clientId).eq("date",date);
+    if(qErr) { notify("Error al asignar sesión","err"); return false; }
+    if((old||[]).some(o=>o.status==="completed"||o.status==="done")) { notify("Ese día ya tiene un entreno hecho: no se sustituye","err"); return false; }
+    for(const o of (old||[])){
+      let r = await sb.from("assigned_exercises").delete().eq("session_id",o.id);
+      if(!r.error) r = await sb.from("assigned_sessions").delete().eq("id",o.id);
+      if(r.error) { notify("No se pudo quitar la sesión que ya había ese día","err"); return false; }
+    }
     // Create assigned session
     const {data:sess, error} = await sb.from("assigned_sessions").insert({
       client_id: clientId,
@@ -13084,7 +13107,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
       date: date,
       status: "pending"
     }).select().single();
-    if(error) { notify("Error al asignar sesión","err"); return; }
+    if(error) { notify("Error al asignar sesión","err"); return false; }
 
     // Get template exercises and create assigned exercises with client weights
     const tmplExercises = templateExercises.filter(te => te.template_id === templateId)
@@ -13113,8 +13136,10 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
     });
 
     if(assigns.length > 0) {
-      await insertExRows(assigns,{client_id:clientId,date});
+      const r = await insertExRows(assigns,{client_id:clientId,date});
+      if(r.error) { notify("La sesión se creó, pero sus ejercicios no se guardaron","err"); return false; }
     }
+    return true;
   };
 
   // Update client weight
@@ -13302,7 +13327,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
                       );
                     })}
                     <button className="btn ghost" style={{fontSize:11,padding:"7px 12px",marginTop:4}} onClick={()=>{
-                      sb.from("session_templates").insert({block_id:block.id,name:"Nueva plantilla",session_type:"fullbody",protocol:"series_planas",order_index:blockTemplates.length}).then(()=>loadAll());
+                      sb.from("session_templates").insert({block_id:block.id,name:"Nueva plantilla",session_type:"fullbody",protocol:"series_planas",order_index:blockTemplates.length}).then(({error})=>{ if(error) notify("No se pudo crear la plantilla","err"); loadAll(); });
                     }}>+ Nueva plantilla</button>
                   </div>
                 )}
@@ -13347,7 +13372,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
                 onAdjust={(dates)=>onAdjust&&onAdjust(selClientObj,dates)}
                 onEditSession={(d)=>onEditSession&&onEditSession(selClientObj,d)}
                 onOpenHistory={(h)=>onOpenHistory&&onOpenHistory(selClientObj,h)}
-                onTemplate={(d)=>{ const wk=getWeekNumber(d); setShowAssignModal({date:d,clientId:selClient,block:annualBlocks.find(b=>wk>=b.start_week&&wk<=b.end_week)}); }}/>
+                onTemplate={(d)=>{ const wk=getWeekNumber(d); setShowAssignModal({date:d,clientId:selClient,block:annualBlocks.find(b=>wk>=b.start_week&&wk<=b.end_week),replaces:assignedSessions.some(a=>a.client_id===selClient&&a.date===d)}); }}/>
             </div>
             :<div style={{fontSize:13,color:"#94a3b8"}}>Elige un cliente.</div>}
         </div>
@@ -13474,11 +13499,14 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
           sessionTemplates={sessionTemplates}
           templateExercises={templateExercises}
           clientWeights={clientWeights}
+          saving={saving}
           onAssign={async(clientId,date,templateId)=>{
+            if(saving) return;
             setSaving(true);
-            await assignSession(clientId,date,templateId,null);
+            const ok = await assignSession(clientId,date,templateId,null);
             await loadAll();
             setSaving(false);
+            if(!ok) return; // el aviso de error ya salió; la ventana sigue abierta para reintentar
             setShowAssignModal(null);
             notify("Sesión asignada ✓");
           }}
@@ -13585,9 +13613,9 @@ function WeightEditor({cw, onSave}) {
 }
 
 // ── ASSIGN SESSION MODAL ───────────────────────────────────────────────────
-function AssignSessionModal({data, clients, sessionTemplates, templateExercises, clientWeights, onAssign, onClose}) {
+function AssignSessionModal({data, clients, sessionTemplates, templateExercises, clientWeights, saving, onAssign, onClose}) {
   const [selTemplate,setSelTemplate] = React.useState("");
-  const {date, clientId, block} = data;
+  const {date, clientId, block, replaces} = data;
   const blockTemplates = block ? sessionTemplates.filter(t=>t.block_id===block.id) : sessionTemplates;
   const previewExes = selTemplate ? templateExercises.filter(te=>te.template_id===selTemplate) : [];
   const cWeights = clientWeights.filter(cw=>cw.client_id===clientId);
@@ -13597,7 +13625,8 @@ function AssignSessionModal({data, clients, sessionTemplates, templateExercises,
     <div className="ovl" onClick={onClose}>
       <div className="mdl fade" onClick={e=>e.stopPropagation()}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:4}}>Asignar sesión</h2>
-        <p style={{fontSize:12,color:"#64748b",marginBottom:16}}>{client?.name} · {new Date(date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}</p>
+        <p style={{fontSize:12,color:"#64748b",marginBottom:replaces?8:16}}>{client?.name} · {new Date(date+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}</p>
+        {replaces&&<div data-asg-replaces="1" style={{fontSize:11,color:"#b45309",background:"#fff7ed",border:"1px solid #fed7aa",borderRadius:8,padding:"6px 9px",marginBottom:12}}>Ese día ya tiene un entreno: la plantilla lo sustituye.</div>}
 
         {block&&<div style={{fontSize:11,color:"#94a3b8",marginBottom:10}}>Bloque activo: <span style={{color:"#0284c7",fontWeight:700}}>{block.name}</span></div>}
 
@@ -13640,8 +13669,8 @@ function AssignSessionModal({data, clients, sessionTemplates, templateExercises,
         )}
 
         <div style={{display:"flex",gap:8}}>
-          <button className="btn sky" style={{flex:1,padding:11}} onClick={()=>selTemplate&&onAssign(clientId,date,selTemplate)} disabled={!selTemplate}>
-            Asignar sesión
+          <button className="btn sky" style={{flex:1,padding:11}} onClick={()=>selTemplate&&!saving&&onAssign(clientId,date,selTemplate)} disabled={!selTemplate||saving}>
+            {saving?"Guardando...":"Asignar sesión"}
           </button>
           <button className="btn ghost" style={{flex:1,padding:11}} onClick={onClose}>Cancelar</button>
         </div>
@@ -14680,14 +14709,16 @@ function prescribeRows(routine,{client,blk,date,clientWeights,assignedSessions,a
   });
 }
 // Inserta ejercicios; si falta la columna del RIR (docs/rir-rm.sql) los guarda sin él.
+// Devuelve {error}: null si se guardaron (con o sin las columnas opcionales).
 async function insertExRows(rows0, ctx){
-  if(!rows0.length) return;
+  if(!rows0.length) return {error:null};
   rows0=rows0.map(r=>{ const n=exRenamed(r.exercise_name); return n!==r.exercise_name?{...r,exercise_name:n}:r; });
   const a0=(ASG.list||[]).find(a=>a.id===rows0[0].session_id)||{};
   const rows=withBandMemory(rows0,(ctx&&ctx.client_id)||a0.client_id,(ctx&&ctx.date)||a0.date);
   let r=await sb.from("assigned_exercises").insert(rows);
   if(r&&r.error&&rows.some(x=>"rir" in x)) r=await sb.from("assigned_exercises").insert(rows.map(({rir,...x})=>x));
-  if(r&&r.error) await sb.from("assigned_exercises").insert(rows0.map(({rir,load_band,...x})=>x)); // sin columna de gomas
+  if(r&&r.error) r=await sb.from("assigned_exercises").insert(rows0.map(({rir,load_band,...x})=>x)); // sin columna de gomas
+  return {error:(r&&r.error)||null};
 }
 let RIR_SQL_WARNED=false;
 // Barra de RIR al ejecutar: RIR real (0-5), RM estimado de la serie y carga sugerida.
@@ -15113,15 +15144,46 @@ function baseDayRoutine(dayType, block, goal, weekNo, variant=0){
 }
 
 // ── TEMPLATE EDITOR MODAL ──────────────────────────────────────────────────
+// Campo que se escribe en local y se guarda una sola vez al salir de él (o con Intro).
+// Guardar con cada letra (escritura + recarga por pulsación) perdía letras al escribir deprisa
+// y podía dejar guardado un valor a medias. Vacío o no numérico → vuelve al valor guardado.
+function DraftInput({value, kind, allowEmpty, onSave, ...rest}){
+  const shown=(x)=>x==null||(typeof x==="number"&&isNaN(x))?"":String(x);
+  const [v,setV]=React.useState(shown(value));
+  const focus=React.useRef(false), pend=React.useRef(null), cur=React.useRef(value);
+  cur.current=value;
+  React.useEffect(()=>{ if(focus.current) return; if(pend.current!=null){ if(shown(value)!==pend.current) return; pend.current=null; } setV(shown(value)); },[value]);
+  const commit=async()=>{
+    focus.current=false;
+    const raw=v.trim(); let nv;
+    if(raw===""){ if(!allowEmpty){ setV(shown(cur.current)); return; } nv=null; }
+    else if(kind==="int"){ nv=parseInt(raw,10); if(isNaN(nv)||nv<0){ setV(shown(cur.current)); return; } }
+    else nv=raw;
+    if(shown(nv)===shown(cur.current)){ setV(shown(nv)); return; }
+    pend.current=shown(nv); setV(shown(nv));
+    const ok=await onSave(nv);
+    if(ok===false){ pend.current=null; setV(shown(cur.current)); }
+  };
+  return <input {...rest} value={v} onFocus={e=>{ focus.current=true; if(rest.onFocus) rest.onFocus(e); }} onChange={e=>setV(e.target.value)}
+    onBlur={commit} onKeyDown={e=>{ if(e.key==="Enter") e.currentTarget.blur(); }}/>;
+}
+
+const NEW_TPL_EX = {exercise_name:"",sets:3,reps:"8-10",protocol:"",rest_seconds:90,notes:"",is_main:false};
 function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
   const [saving,setSaving] = React.useState(false);
-  const [newEx,setNewEx] = React.useState({exercise_name:"",sets:3,reps:"8-10",protocol:"",rest_seconds:90,notes:"",is_main:false});
+  const [newEx,setNewEx] = React.useState(NEW_TPL_EX);
   const [showLib,setShowLib] = React.useState(false);
   const [libSearch,setLibSearch] = React.useState("");
   const [libCat,setLibCat] = React.useState("Todos");
   const [picks,setPicks] = React.useState([]); // ejercicios en cola para añadir
 
-  const w = async(fn)=>{ setSaving(true); await fn(); await loadAll(); setSaving(false); };
+  // Los guardados van en fila (uno detrás de otro): así un cambio antiguo nunca pisa a uno nuevo.
+  const queue = React.useRef(Promise.resolve());
+  const w = (fn)=>{ const run=async()=>{ setSaving(true); try{ return await fn(); } finally{ await loadAll(); setSaving(false); } };
+    const p=queue.current.then(run,run); queue.current=p.catch(()=>{}); return p; };
+  // Siguiente posición libre (mirando la base: con borrados o dos toques seguidos, exercises.length repetía posiciones).
+  const nextOrder = async()=>{ const {data}=await sb.from("template_exercises").select("order_index").eq("template_id",template.id).order("order_index",{ascending:false}).limit(1);
+    const m=Math.max(-1,...exercises.map(e=>Number(e.order_index)).filter(n=>!isNaN(n)),...((data||[]).map(r=>Number(r.order_index)).filter(n=>!isNaN(n)))); return m+1; };
   // Ordenar arrastrando (cada ejercicio, o un WOD entero con todas sus filas)
   const tSorted=exercises.slice().sort((a,b)=>(a.order_index||0)-(b.order_index||0));
   const tBlocks=wodBlocks(tSorted), tUnits=[];
@@ -15129,12 +15191,21 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
   const tBy=Object.fromEntries(tUnits.map(u=>[u.key,u]));
   const tds=useDragSort(tUnits.map(u=>u.key),(keys)=>w(async()=>{ const flat=keys.flatMap(k=>(tBy[k]||{rows:[]}).rows); for(let i=0;i<flat.length;i++) if(flat[i].order_index!==i) await sb.from("template_exercises").update({order_index:i}).eq("id",flat[i].id); notify("Orden guardado ✓"); }));
 
-  const addExercise = ()=>w(async()=>{
-    if(!newEx.exercise_name) return notify("Escribe el nombre","err");
-    await sb.from("template_exercises").insert({...newEx,template_id:template.id,order_index:exercises.length});
-    setNewEx({exercise_name:"",sets:3,reps:"8-10",protocol:"",rest_seconds:90,notes:"",is_main:false});
-    notify("Ejercicio añadido ✓");
-  });
+  const addExercise = ()=>{
+    const name=String(newEx.exercise_name||"").trim();
+    if(!name) return notify("Escribe el nombre","err");
+    const sets=parseInt(newEx.sets,10), rest=parseInt(newEx.rest_seconds,10);
+    if(!(sets>0)) return notify("Pon cuántas series","err");
+    if(saving) return;
+    return w(async()=>{
+      const row={...newEx,exercise_name:name,sets,reps:String(newEx.reps||"").trim(),rest_seconds:isNaN(rest)?null:rest,
+        protocol:newEx.protocol||template.protocol||"",template_id:template.id,order_index:await nextOrder()};
+      const {error}=await sb.from("template_exercises").insert(row);
+      if(error) return notify("No se pudo añadir el ejercicio","err");
+      setNewEx(NEW_TPL_EX);
+      notify("Ejercicio añadido ✓");
+    });
+  };
 
   // ── Relleno rápido desde biblioteca ──
   const existingNames = new Set(exercises.map(e=>String(e.exercise_name||"").toLowerCase()));
@@ -15149,26 +15220,35 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
     return p.some(x=>x.name.toLowerCase()===k) ? p.filter(x=>x.name.toLowerCase()!==k) : [...p,item];
   });
 
-  const addPicks = ()=>w(async()=>{
+  const addPicks = ()=>{
     if(!picks.length) return notify("Toca ejercicios para añadirlos","err");
-    const rows = picks.map((x,i)=>({
-      template_id:template.id, exercise_name:x.name,
-      sets:x.sets, reps:x.reps, rest_seconds:x.rest,
-      protocol:template.protocol||"", is_main:!!x.main, notes:"",
-      order_index:exercises.length+i,
-    }));
-    await sb.from("template_exercises").insert(rows);
-    notify(`${picks.length} ejercicio(s) añadidos ✓`);
-    setPicks([]);
-  });
+    if(saving) return;
+    const list=picks;
+    return w(async()=>{
+      const base=await nextOrder();
+      const rows = list.map((x,i)=>({
+        template_id:template.id, exercise_name:x.name,
+        sets:x.sets, reps:x.reps, rest_seconds:x.rest,
+        protocol:template.protocol||"", is_main:!!x.main, notes:"",
+        order_index:base+i,
+      }));
+      const {error}=await sb.from("template_exercises").insert(rows);
+      if(error) return notify("No se pudieron añadir los ejercicios","err");
+      notify(`${list.length} ejercicio(s) añadidos ✓`);
+      setPicks([]);
+    });
+  };
 
   const deleteEx = (id)=>w(async()=>{
-    await sb.from("template_exercises").delete().eq("id",id);
-    notify("Ejercicio eliminado");
+    const {error}=await sb.from("template_exercises").delete().eq("id",id);
+    notify(error?"No se pudo eliminar el ejercicio":"Ejercicio eliminado",error?"err":undefined);
   });
 
+  // Devuelve true/false: el campo vuelve a su valor si no se pudo guardar.
   const updateEx = (id,field,val)=>w(async()=>{
-    await sb.from("template_exercises").update({[field]:val}).eq("id",id);
+    const {error}=await sb.from("template_exercises").update({[field]:val}).eq("id",id);
+    if(error){ notify("No se pudo guardar el cambio","err"); return false; }
+    return true;
   });
 
   return(
@@ -15197,18 +15277,18 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
               <div style={{flex:1,minWidth:0}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
               <div style={{flex:1}}>
-                <input className="inp" style={{fontSize:13,padding:"5px 8px"}} value={ex.exercise_name}
-                  onChange={e=>updateEx(ex.id,"exercise_name",e.target.value)}/>
+                <DraftInput data-tplf="name" className="inp" style={{fontSize:13,padding:"5px 8px"}} value={ex.exercise_name}
+                  onSave={v=>updateEx(ex.id,"exercise_name",v)}/>
               </div>
               <div style={{display:"flex",gap:5,marginLeft:8}}>
-                <button style={{background:ex.is_main?"#fbf3df":"none",border:"1px solid #f5ecd0",borderRadius:6,color:ex.is_main?"#ca8a04":"#94a3b8",fontSize:10,padding:"3px 6px",cursor:"pointer"}} onClick={()=>updateEx(ex.id,"is_main",!ex.is_main)}>★</button>
-                <button className="btn danger" style={{padding:"3px 7px"}} onClick={()=>deleteEx(ex.id)}>✕</button>
+                <button style={{background:ex.is_main?"#fbf3df":"none",border:"1px solid #f5ecd0",borderRadius:6,color:ex.is_main?"#ca8a04":"#94a3b8",fontSize:10,padding:"3px 6px",cursor:"pointer"}} disabled={saving} onClick={()=>updateEx(ex.id,"is_main",!ex.is_main)}>★</button>
+                <button className="btn danger" style={{padding:"3px 7px"}} disabled={saving} onClick={()=>deleteEx(ex.id)}>✕</button>
               </div>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
-              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.sets} onChange={e=>updateEx(ex.id,"sets",parseInt(e.target.value))}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>REPS</span><input className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.reps} onChange={e=>updateEx(ex.id,"reps",e.target.value)}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.rest_seconds} onChange={e=>updateEx(ex.id,"rest_seconds",parseInt(e.target.value))}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><DraftInput data-tplf="sets" kind="int" type="number" inputMode="numeric" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.sets} onSave={v=>updateEx(ex.id,"sets",v)}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>REPS</span><DraftInput data-tplf="reps" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.reps} onSave={v=>updateEx(ex.id,"reps",v)}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><DraftInput data-tplf="rest" kind="int" allowEmpty type="number" inputMode="numeric" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.rest_seconds} onSave={v=>updateEx(ex.id,"rest_seconds",v)}/></div>
             </div>
             {ex.is_main&&<div style={{fontSize:10,color:"#ca8a04",marginTop:5}}>★ Ejercicio principal — se usará el peso base del cliente</div>}
           
@@ -15274,9 +15354,9 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             <input className="inp" placeholder="Nombre del ejercicio" value={newEx.exercise_name} onChange={e=>setNewEx(v=>({...v,exercise_name:e.target.value}))}/>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
-              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.sets} onChange={e=>setNewEx(v=>({...v,sets:parseInt(e.target.value)}))}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.sets} onChange={e=>setNewEx(v=>({...v,sets:e.target.value}))}/></div>
               <div><span className="lbl" style={{fontSize:9}}>REPS</span><input className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.reps} onChange={e=>setNewEx(v=>({...v,reps:e.target.value}))}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.rest_seconds} onChange={e=>setNewEx(v=>({...v,rest_seconds:parseInt(e.target.value)}))}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><input type="number" className="inp" style={{padding:"5px 7px",fontSize:12}} value={newEx.rest_seconds} onChange={e=>setNewEx(v=>({...v,rest_seconds:e.target.value}))}/></div>
             </div>
             <input className="inp" placeholder="Notas técnicas..." value={newEx.notes} onChange={e=>setNewEx(v=>({...v,notes:e.target.value}))}/>
             <div style={{display:"flex",alignItems:"center",gap:8}}>
