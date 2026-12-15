@@ -1501,6 +1501,12 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [sessMenu,setSessMenu] = React.useState(null); // {sess,x,y} acciones rápidas (mantener pulsado sin mover)
   const [quickView,setQuickView] = React.useState(null);
   const [focusSlot,setFocusSlot] = React.useState(null); // {date,time} hora resaltada en la agenda
+  const [pastOpen,setPastOpen] = React.useState(false); // vista de día: desplegar las horas ya pasadas
+  const [keepPast,setKeepPast] = React.useState([]); // horas pasadas que acabas de tocar: no se pliegan hasta cambiar de día
+  const [,setNowTick] = React.useState(0);
+  React.useEffect(()=>{ setPastOpen(false); setKeepPast([]); },[activeDay]);
+  // Hoy, en la vista de día: repinta cada 30 s para mover «AHORA» y plegar las horas que van pasando.
+  React.useEffect(()=>{ if(view!=="schedule"||schedView!=="day"||activeDay!==TODAY) return; const id=setInterval(()=>setNowTick(x=>x+1),30000); return ()=>clearInterval(id); },[view,schedView,activeDay]);
   // Desde el resumen del día: ir a la agenda, a su hora (resaltada) y abrir su entreno.
   const goToPerson = (s, c) => {
     setActiveDay(s.date); setSchedView("day"); setView("schedule");
@@ -1541,6 +1547,15 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     const re=()=>sb.from("app_settings").select("config").eq("id",1).then(({data})=>{ if(data&&data[0]&&data[0].config){ const c={...DEFAULT_SCHEDULE,...withCap3(data[0].config)}; setConfig(c); setGymEquip(c); } });
     window.addEventListener("kk-cfg",re); return ()=>window.removeEventListener("kk-cfg",re);
   },[]);
+  const [coachSheet,setCoachSheet] = React.useState(false);
+  const saveCoachAvatar = async (url) => {
+    const r=await sb.from("app_settings").select("config").eq("id",1);
+    if(r.error){ notify("No se pudo guardar tu foto","err"); return false; }
+    const cfg={...((r.data&&r.data[0]&&r.data[0].config)||{})}; if(url) cfg.coachAvatar=url; else delete cfg.coachAvatar;
+    const {error}=await sb.from("app_settings").upsert({id:1,config:cfg});
+    if(error){ notify("No se pudo guardar tu foto","err"); return false; }
+    const c={...DEFAULT_SCHEDULE,...withCap3(cfg)}; setConfig(c); setGymEquip(c); return true;
+  };
   const saveConfig = (cfg, silent) => w(async()=>{
     cfg={...cfg,exEquip:EX_EQUIP,exPulley:EX_PULLEY,exMeta:EX_META,...(ROOM_LAYOUT?{roomLayout:ROOM_LAYOUT}:{})}; // el material por ejercicio se guarda aparte (saveExEquip / saveExPulley)
     setConfig(cfg); setGymEquip(cfg);
@@ -2197,6 +2212,11 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         <div style={{display:"flex",alignItems:"center",gap:8,padding:"0 6px 16px"}}>
           <Ico k="logo" size={30}/>
           <span className="brand-title" style={{fontSize:15,fontWeight:700,color:"#f4f4f6",letterSpacing:1.2,textTransform:"uppercase"}}>{GYM_NAME}</span>
+          <button type="button" data-coachme onClick={()=>setCoachSheet(true)} aria-label={coachPhoto()?"Tu foto de coach":"Pon tu foto de coach"} title="Tu foto de coach"
+            style={{position:"relative",padding:0,border:"none",background:"transparent",cursor:"pointer",display:"block",flexShrink:0,marginLeft:"auto"}}>
+            <CoachFace size={30}/>
+            {!coachPhoto()&&<span aria-hidden="true" style={{position:"absolute",right:-4,bottom:-4,width:16,height:16,borderRadius:"50%",background:"linear-gradient(135deg,#ff7a45,#f2441d)",display:"grid",placeItems:"center",fontSize:8.5,border:"1.5px solid #0b0b0e"}}>📷</span>}
+          </button>
         </div>
         {[["dashboard","home","Inicio",pendingReq.length],["schedule","agenda","Agenda"],["clients","clients","Clientes"],["programming","program","Programa"],["income","money","Finanzas"],["reminders","bell","Alertas",reminders.length],["forum","forum","Comunidad",forumNew]].map(([id,ic,l,n])=>(
           <button key={id} className={"nav"+(view===id?" on":"")} onClick={()=>setView(id)} style={{marginBottom:3}}>
@@ -2224,9 +2244,14 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
           <Ico k="logo" size={26}/>
           <span className="brand-title" style={{fontSize:14,fontWeight:700,color:"#f4f4f6",letterSpacing:1.2,textTransform:"uppercase"}}>{GYM_NAME}</span>
         </div>
-        <div style={{display:"flex",gap:8}}>
+        <div style={{display:"flex",gap:8,alignItems:"center"}}>
           <button className="btn wa" style={{fontSize:11,padding:"6px 10px",display:"inline-flex",alignItems:"center"}} onClick={()=>setShowBulkWA(true)} title="WhatsApp masivo"><Ico k="phone" size={18}/></button>
           <button className="btn ghost" style={{fontSize:11,padding:"6px 10px",display:"inline-flex",alignItems:"center"}} onClick={onLogout} title="Salir"><Ico k="door" size={18}/></button>
+          <button type="button" data-coachme onClick={()=>setCoachSheet(true)} aria-label={coachPhoto()?"Tu foto de coach":"Pon tu foto de coach"} title="Tu foto de coach"
+            style={{position:"relative",padding:0,border:"none",background:"transparent",cursor:"pointer",display:"block",flexShrink:0}}>
+            <CoachFace size={32}/>
+            {!coachPhoto()&&<span aria-hidden="true" style={{position:"absolute",right:-4,bottom:-4,width:16,height:16,borderRadius:"50%",background:"linear-gradient(135deg,#ff7a45,#f2441d)",display:"grid",placeItems:"center",fontSize:8.5,border:"1.5px solid #0b0b0e"}}>📷</span>}
+          </button>
         </div>
       </div>
 
@@ -2835,7 +2860,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                 <button key={id} className={"sb"+(schedView===id?" on":"")} onClick={()=>{ setNavDir(0); setSchedView(id); }}>{label}</button>
               ))}
             </div>
-            <div style={{fontSize:10,color:"#94a3b8",textAlign:"center",marginBottom:10}}>← desliza para cambiar de {schedView==="month"?"mes":schedView==="week"?"semana":"día"} →</div>
+            {schedView!=="day"?<div style={{fontSize:10,color:"#94a3b8",textAlign:"center",marginBottom:10}}>← desliza para cambiar de {schedView==="month"?"mes":"semana"} →</div>:<div style={{height:6}}/>}
 
             {/* Day nav */}
             {(schedView==="day"||schedView==="week")&&(
@@ -2852,54 +2877,46 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       ["🔒","Abrir / cerrar horas de este día",()=>setOpenHour({date:activeDay,scope:"day"})],
                       [blocked.some(b=>b.date===activeDay&&b.time==="ALL")?"✓":"🚫",blocked.some(b=>b.date===activeDay&&b.time==="ALL")?"Desbloquear el día":"Bloquear el día entero",()=>toggleBlockDay(activeDay)],
                       ["📋","Nueva valoración este día",()=>setShowValoracion({date:activeDay})],
+                      hybClients.length>0&&["🔓","Añadir open este día",()=>setOpenAdd({date:activeDay,time:null})],
                     ]}>{capFirst(fmtLong(activeDay))} ✎</ActMenu></div>
                 }
                 <button className="btn ghost" aria-label={schedView==="week"?"Semana siguiente":"Día siguiente"} style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>shiftPeriod(1)}>›</button>
               </div>
             )}
 
-            {/* Aviso de valoraciones pendientes (el resto de acciones, en «⋯ Más») */}
-            <div style={{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap"}}>
-              {(schedView==="day"||schedView==="week")&&(()=>{
-                const days=schedView==="week"?getWeekDays(activeDay).slice(0,5):[activeDay];
-                const pend=(leads||[]).filter(l=>days.includes(l.date)&&l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length;
-                return pend?<span style={{fontSize:11,fontWeight:800,color:"#b45309",background:"#fbf1d8",border:"1px solid #e4cd8c",borderRadius:20,padding:"6px 11px",whiteSpace:"nowrap"}}>📋 {pend} valorac. pendiente{pend>1?"s":""} {schedView==="week"?"esta semana":"hoy"}</span>:null;
-              })()}
-            </div>
+            {/* Aviso de valoraciones pendientes de la semana (en la vista de día ya salen en su hora) */}
+            {schedView==="week"&&(()=>{
+              const days=getWeekDays(activeDay).slice(0,5);
+              const pend=(leads||[]).filter(l=>days.includes(l.date)&&l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length;
+              return pend?<div style={{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap"}}><span style={{fontSize:11,fontWeight:800,color:"#b45309",background:"#fbf1d8",border:"1px solid #e4cd8c",borderRadius:20,padding:"6px 11px",whiteSpace:"nowrap"}}>📋 {pend} valorac. pendiente{pend>1?"s":""} esta semana</span></div>:null;
+            })()}
 
-            {/* Modalidad híbrida: quién viene hoy por su cuenta (no ocupa plaza de clase) */}
-            {schedView==="day"&&(()=>{ const ops=(openSessions||[]).filter(o=>o.date===activeDay).map(o=>({o,c:allClients.find(c=>c.id===o.client_id)})).filter(x=>x.c).sort((a,b)=>String(a.o.time||"99").localeCompare(String(b.o.time||"99")));
-              if(!ops.length&&!hybClients.length) return null;
-              const addBtn=<button type="button" onClick={()=>setOpenAdd({date:activeDay,time:null})} style={{marginLeft:"auto",borderRadius:20,border:"1px solid #b5e3da",background:"#fff",color:"#0f766e",fontSize:11,fontWeight:800,cursor:"pointer",padding:"3px 10px",whiteSpace:"nowrap"}}>➕ Añadir open</button>;
-              if(!ops.length) return(<div style={{marginBottom:12,display:"flex",alignItems:"center",gap:8,background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"7px 11px"}}>
-                <span style={{fontSize:11,fontWeight:800,color:"#0f766e"}}>🔓 OPEN · nadie hoy</span>{addBtn}</div>);
-              return(<div style={{marginBottom:12,background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"9px 11px"}}>
-                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><span style={{fontSize:11,fontWeight:800,color:"#0f766e"}}>🔓 OPEN · POR SU CUENTA · {ops.length}{ops.some(x=>!x.o.time)?` · ${ops.filter(x=>!x.o.time).length} sin hora`:""}</span>{addBtn}</div>
-                <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
-                  {ops.map(({o,c})=>{ const asig=assignedSessions.some(a=>a.client_id===c.id&&a.date===activeDay); return(
-                    <button key={o.id} type="button" onClick={()=>setQuickView(c)} title={asig?"Tiene su entreno preparado":"Sin entreno asignado: ábrelo para prepararlo"}
-                      style={{display:"inline-flex",alignItems:"center",gap:6,border:`1px solid ${c.color}55`,background:"#fff",borderRadius:20,padding:"4px 10px 4px 4px",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:800,color:"#0f172a"}}>
-                      <span style={{width:22,height:22,borderRadius:"50%",background:c.color,color:"#fff",fontSize:9,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{ini(c.name)}</span>
-                      {c.name.split(" ")[0]}{o.time?<span className="mono" style={{color:"#64748b",fontWeight:700}}>{o.time}</span>:null}
-                      <span style={{fontSize:11}}>{o.status==="done"?"✅":asig?"🏋️":"⚠️"}</span>
-                    </button>); })}
-                </div>
-                <div style={{fontSize:10,color:"#64748b",marginTop:6}}>🏋️ entreno preparado · ⚠️ sin entreno (toca para asignarlo) · ✅ ya entrenó · los que tienen hora salen también en su franja</div>
+            {/* Open sin hora (los que tienen hora salen en su franja; «Añadir open», en el menú de la fecha) */}
+            {schedView==="day"&&(()=>{ const ops=(openSessions||[]).filter(o=>o.date===activeDay&&!o.time).map(o=>({o,c:allClients.find(c=>c.id===o.client_id)})).filter(x=>x.c);
+              if(!ops.length) return null;
+              return(<div data-opennohour style={{marginBottom:10,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"5px 8px"}}>
+                <span style={{fontSize:11,fontWeight:800,color:"#0f766e"}}>🔓 Open sin hora</span>
+                {ops.map(({o,c})=>{ const asig=assignedSessions.some(a=>a.client_id===c.id&&a.date===activeDay); return(
+                  <button key={o.id} type="button" onClick={()=>setQuickView(c)} title={o.status==="done"?"Ya entrenó":asig?"Tiene su entreno preparado":"Sin entreno asignado: ábrelo para prepararlo"}
+                    style={{display:"inline-flex",alignItems:"center",gap:5,border:`1px solid ${c.color}55`,background:"#fff",borderRadius:20,padding:"2px 9px 2px 2px",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:800,color:"#0f172a"}}>
+                    <span style={{width:20,height:20,borderRadius:"50%",background:c.color,color:"#fff",fontSize:8,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{ini(c.name)}</span>
+                    {c.name.split(" ")[0]}<span style={{fontSize:10}}>{o.status==="done"?"✅":asig?"🏋️":"⚠️"}</span>
+                  </button>); })}
               </div>); })()}
             {/* Valoraciones del día sin hora concreta (las que tienen hora salen en su fila) */}
             {schedView==="day"&&(leads||[]).filter(l=>l.date===activeDay&&!l.time).length>0&&(
-              <div style={{marginBottom:12,display:"flex",flexDirection:"column",gap:6}}>
+              <div style={{marginBottom:10,display:"flex",flexDirection:"column",gap:5}}>
                 {(leads||[]).filter(l=>l.date===activeDay&&!l.time).map(l=>{ const vc=VAL_STY(l.status); const conv=l.status==="cliente", done=!conv&&valDone(l); return(
-                  <div key={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:10,background:done?"#e2f4e8":vc.bg,border:`1px solid ${done?"#c9e6d1":vc.bd}`,borderRadius:10,padding:"9px 12px",cursor:"pointer"}}>
-                    <span style={{fontSize:16}}>{conv?"🎉":done?"✅":"📋"}</span>
-                    <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700,color:done?"#16a34a":vc.fg}}>Valoración · {l.name||"(sin nombre)"}</div><div style={{fontSize:11,color:"#94a3b8"}}>{conv?<><span style={{color:vc.fg}}>ya es cliente</span> · sin hora</>:done?<><span style={{color:"#16a34a"}}>✓ realizada</span> · sin hora</>:<><span style={{color:vc.fg}}>●</span> {vc.tag} · sin hora · pendiente</>}</div></div>
-                    <span style={{fontSize:16,color:done?"#9ed3b0":vc.bd}}>›</span>
+                  <div key={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:8,background:done?"#e2f4e8":vc.bg,border:`1px solid ${done?"#c9e6d1":vc.bd}`,borderRadius:10,padding:"6px 10px",cursor:"pointer"}}>
+                    <span style={{fontSize:14}}>{conv?"🎉":done?"✅":"📋"}</span>
+                    <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:13,fontWeight:800,color:done?"#16a34a":vc.fg}}>{l.name||"(sin nombre)"}<span style={{fontSize:11,fontWeight:700,color:"#94a3b8"}}> · valoración sin hora{conv?" · ya es cliente":done?" · ✓ hecha":" · pendiente"}</span></span>
+                    <span style={{fontSize:14,color:done?"#9ed3b0":vc.bd}}>›</span>
                   </div>
                 );})}
               </div>
             )}
 
-            {/* DAY VIEW */}
+            {/* DAY VIEW · compacta: una línea por persona; hoy resalta la hora en curso y la siguiente */}
             {schedView==="day"&&(()=>{
               const dayOff=(blocked.some(b=>b.date===activeDay&&b.time==="ALL")&&extraOf(activeDay).length===0)||daySlots.length===0;
               if(dayOff){
@@ -2918,33 +2935,63 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                   </div>
                 );
               }
+              // Hoy: «AHORA» es la hora en curso (las clases duran 1 h) y «PRÓXIMA», la siguiente con alguien.
+              // Las horas ya pasadas sin nada pendiente (todos marcados, sin valoraciones por hacer) se pliegan arriba.
+              const isToday=activeDay===TODAY, nowHM=new Date().toTimeString().slice(0,5);
+              const endOf=(t)=>{ const [h,m]=String(t).split(":").map(Number); return String(h+1).padStart(2,"0")+":"+String(m||0).padStart(2,"0"); };
+              const minsTo=(t)=>{ const [h,m]=String(t).split(":").map(Number), [nh,nm]=nowHM.split(":").map(Number); return (h*60+(m||0))-(nh*60+nm); };
+              const sessAt=(t)=>sessions.filter(s=>s.date===activeDay&&s.time===t);
+              const valsAt=(t)=>(leads||[]).filter(l=>l.date===activeDay&&l.time===t);
+              const busyAt=(t)=>sessAt(t).length>0||valsAt(t).some(l=>l.status!=="descartado")||opensHere(activeDay,t).length>0;
+              const pendAt=(t)=>sessAt(t).some(s=>s.status!=="completed")||valsAt(t).some(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l));
+              const curT=isToday?daySlots.find(t=>t<=nowHM&&nowHM<endOf(t)):null;
+              const nextT=isToday?daySlots.find(t=>t>nowHM&&busyAt(t)):null;
+              const focusT=focusSlot&&focusSlot.date===activeDay?focusSlot.time:null;
+              const folded=isToday?daySlots.filter(t=>endOf(t)<=nowHM&&t!==focusT&&!keepPast.includes(t)&&!pendAt(t)):[];
+              const shown=pastOpen?daySlots:daySlots.filter(t=>!folded.includes(t));
+              const came=folded.reduce((n,t)=>n+sessAt(t).filter(s=>s.status==="completed").length,0);
+              const tag=(fg,bg,bd)=>({fontSize:9,fontWeight:800,color:fg,background:bg,border:`1px solid ${bd}`,borderRadius:20,padding:"0 5px",lineHeight:"15px",flexShrink:0});
               return(
                 <div key={"d"+activeDay} className={"card "+navCls} style={{padding:0,overflow:"hidden"}}>
+                  {folded.length>0&&<button type="button" data-pastfold={pastOpen?"open":"closed"} aria-expanded={pastOpen} onClick={()=>setPastOpen(v=>!v)}
+                    style={{width:"100%",display:"flex",alignItems:"center",gap:8,border:"none",borderBottom:"1px solid #e6ebf3",background:"#f8fafc",padding:"8px 12px",cursor:"pointer",fontFamily:"inherit",textAlign:"left",fontSize:12,fontWeight:700,color:"#64748b"}}>
+                    <span aria-hidden="true" style={{fontSize:10,width:10}}>{pastOpen?"▾":"▸"}</span>
+                    <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                      {pastOpen?"Ocultar las horas ya pasadas":<>{folded.length===1?"1 hora ya pasada":`${folded.length} horas ya pasadas`}{came?<span style={{color:"#16a34a"}}> · {came===1?"1 vino":`${came} vinieron`} ✓</span>:null}</>}
+                    </span>
+                    {!pastOpen&&<span style={{fontSize:11.5,fontWeight:800,color:"#0284c7"}}>Ver</span>}
+                  </button>}
                   <div>
-                    {daySlots.map((time,i)=>{
+                    {shown.map((time,i)=>{
                       const slotBlocked=isBlocked(activeDay,time);
                       const bk0=slotBlocked?blockAt(activeDay,time):null, priv=!!bk0&&bk0.k==="Clase privada";
-                      const slots=(!slotBlocked||priv)?sessions.filter(s=>s.date===activeDay&&s.time===time)
-                        .map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client):[];
-                      const slotVals=(leads||[]).filter(l=>l.date===activeDay&&l.time===time);
+                      const slots=(!slotBlocked||priv)?sessAt(time).map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client):[];
+                      const slotVals=valsAt(time);
                       const ops=opensHere(activeDay,time);
                       const cap=capOf(time), isWork=isWorkSlot(activeDay,time), isExtra=extraOf(activeDay).includes(time)&&!isBaseSlot(activeDay,time), xPriv=isWork&&isPrivExtra(activeDay,time), taken=slots.length+ops.length, full=taken>=cap; // los open también ocupan plaza
+                      const isNow=time===curT, isNext=!isNow&&time===nextT, isPast=isToday&&endOf(time)<=nowHM, focused=focusT===time, drop=dropKey===(activeDay+"|"+time);
+                      const openSlot=()=>{ if(slotBlocked&&!priv) setSlotMenu({date:activeDay,time}); else setClassView({date:activeDay,time}); };
+                      const keep=()=>setKeepPast(k=>k.includes(time)?k:[...k,time]); // al marcar, la hora no se pliega de golpe
+                      const strip=slots.length+ops.length>=2, outside=!slotBlocked&&!isWork&&slots.length===0&&slotVals.length===0&&ops.length===0;
                       return(
-                        <div key={time} data-slot="1" data-day={activeDay} data-time={time} data-blocked={slotBlocked?"1":"0"} className={dropKey===(activeDay+"|"+time)?"drag-target":""} style={{minHeight:52,display:"flex",borderBottom:i<daySlots.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",boxShadow:(focusSlot&&focusSlot.date===activeDay&&focusSlot.time===time)?"inset 0 0 0 2px #0284c7":"none",background:(focusSlot&&focusSlot.date===activeDay&&focusSlot.time===time)?"#e3f0fd":dropKey===(activeDay+"|"+time)?"#eaf1fb":slotBlocked?((blockAt(activeDay,time)||{}).bg||"#fbecec"):isWork?"transparent":"#f1f4fa"}}>
-                          <div className="mono" role="button" aria-label={`Clase de las ${time}`} onClick={()=>{ if(slotBlocked&&!priv){ setSlotMenu({date:activeDay,time}); return; } setClassView({date:activeDay,time}); }}
-                            style={{width:48,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,borderRight:"1px solid #e6ebf3",color:priv?"#7c3aed":slotBlocked?"#b56b6b":slots.length>0?"#0284c7":"#16a34a",fontSize:11,fontWeight:700,cursor:slotBlocked&&!(priv&&slots.length)?"default":"pointer"}}>
-                            {time}
+                        <div key={time} data-slot="1" data-day={activeDay} data-time={time} data-blocked={slotBlocked?"1":"0"} data-now={isNow?"1":undefined} data-next={isNext?"1":undefined} data-past={isPast?"1":undefined} className={drop?"drag-target":""}
+                          style={{minHeight:42,display:"flex",borderBottom:i<shown.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",
+                            boxShadow:focused?"inset 0 0 0 2px #0284c7":isNow?"inset 4px 0 0 #ef4444":isNext?"inset 3px 0 0 #7cc4f0":"none",
+                            background:focused?"#e3f0fd":drop?"#eaf1fb":isNow?"#fef2f2":slotBlocked?((bk0||{}).bg||"#fbecec"):isWork?"transparent":"#f1f4fa"}}>
+                          <div className="mono" role="button" aria-label={`Clase de las ${time}`} onClick={openSlot}
+                            style={{width:50,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:"4px 0",borderRight:"1px solid #e6ebf3",opacity:isPast&&!isNow?.65:1,cursor:slotBlocked&&!(priv&&slots.length)?"default":"pointer"}}>
+                            <span style={{fontSize:12.5,fontWeight:800,lineHeight:1.1,color:isNow?"#dc2626":priv?"#7c3aed":slotBlocked?"#b56b6b":slots.length>0?"#0284c7":"#16a34a"}}>{time}</span>
+                            {isNow&&<span data-nowtag style={{fontSize:8,fontWeight:900,letterSpacing:.4,color:"#fff",background:"#ef4444",borderRadius:6,padding:"1px 5px",lineHeight:1.3}}>AHORA</span>}
+                            {isNext&&<span data-nexttag style={{fontSize:8,fontWeight:900,color:"#0284c7",border:"1px solid #7cc4f0",borderRadius:6,padding:"0 4px",lineHeight:1.3,whiteSpace:"nowrap"}}>{minsTo(time)<60?`en ${minsTo(time)} min`:"PRÓXIMA"}</span>}
+                            {!slotBlocked&&isWork&&<span data-slotcount={taken} title={ops.length?`${slots.length} en clase + ${ops.length} open (ocupan plaza) de ${cap}`:`${taken} de ${cap} plazas`} style={{fontSize:9.5,fontWeight:800,lineHeight:1.1,color:full?"#ca8a04":"#16a34a"}}>{plazasTxt(slots.length,ops.length,cap)}</span>}
                           </div>
-                          <div onClick={(e)=>{ if(e.target!==e.currentTarget) return; if(slotBlocked&&!priv) setSlotMenu({date:activeDay,time}); else setClassView({date:activeDay,time}); }} style={{flex:1,minWidth:0,padding:"6px 9px",display:"flex",flexDirection:"column",gap:5,justifyContent:"center",cursor:"pointer"}}>
+                          <div onClick={(e)=>{ if(e.target===e.currentTarget) openSlot(); }} style={{flex:1,minWidth:0,padding:"4px 6px",display:"flex",flexDirection:"column",gap:4,justifyContent:"center",cursor:"pointer"}}>
                             {slotBlocked&&!priv
-                              ?(()=>{ const bi=blockAt(activeDay,time)||blockInfo(null); return(
-                                <div onClick={()=>setSlotMenu({date:activeDay,time})} style={{display:"flex",alignItems:"center",gap:9,background:bi.bg,border:`1px solid ${bi.bd}`,borderRadius:12,padding:"8px 10px",cursor:"pointer"}}>
-                                  <span style={{fontSize:18}}>{bi.ico}</span>
-                                  <div style={{flex:1,minWidth:0}}>
-                                    <span style={{color:bi.fg,fontWeight:800,fontSize:14,display:"block",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi.k}{bi.note?<span style={{fontWeight:700}}> · {bi.note}</span>:null}</span>
-                                    <span style={{fontSize:10,color:"#94a3b8",fontWeight:700}}>Hora reservada · los atletas no pueden apuntarse · toca para liberar</span>
-                                  </div>
-                                  <span style={{fontSize:16,color:bi.bd}}>›</span>
+                              ?(()=>{ const bi=bk0||blockInfo(null); return(
+                                <div onClick={()=>setSlotMenu({date:activeDay,time})} title="Hora reservada: los atletas no pueden apuntarse · toca para liberar" style={{display:"flex",alignItems:"center",gap:7,background:bi.bg,border:`1px solid ${bi.bd}`,borderRadius:10,padding:"5px 9px",cursor:"pointer"}}>
+                                  <span style={{fontSize:14}}>{bi.ico}</span>
+                                  <span style={{flex:1,minWidth:0,color:bi.fg,fontWeight:800,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi.k}{bi.note?<span style={{fontWeight:700}}> · {bi.note}</span>:null}<span style={{fontSize:10.5,fontWeight:700,color:"#94a3b8"}}> · sin reservas</span></span>
+                                  <span style={{fontSize:14,color:bi.bd}}>›</span>
                                 </div>); })()
                               :<>
                                 {priv&&<div onClick={()=>setSlotMenu({date:activeDay,time})} role="button" title="Clase privada · toca para liberar o cancelar"
@@ -2956,55 +3003,52 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                 {slots.map(s=>{
                                   const done=s.status==="completed";
                                   // 1ª sesión de su vida en el centro (para el aviso de bienvenida).
-                                  const esPrimera=sessions.filter(x=>x.client_id===s.client_id&&!x.requested&&(x.date<s.date||(x.date===s.date&&x.time<=s.time))).length===1;
+                                  const esPrimera=!sessions.some(x=>x.client_id===s.client_id&&x.id!==s.id&&!x.requested&&(x.date<s.date||(x.date===s.date&&x.time<s.time)));
                                   const pos=bonoPos(s.client,s,sessions,history); // posición dentro del bono actual
                                   const tot=parseInt(s.client.total_sessions)||0;
-                                  const esUltima=pos>=tot; // última del bono (o fuera de bono)
-                                  const sinBono=pos>tot;
+                                  const sinBono=pos>tot, esUltima=tot>0&&pos===tot; // última del bono · fuera de bono
+                                  const owed=owedOf(s.client), fn=s.client.name.split(" ")[0];
                                   // Resumen de lo que le toca (asignado o previsto automático).
                                   const asig=assignedSessions.find(a=>a.client_id===s.client_id&&a.date===activeDay);
                                   const tmpl=asig&&sessionTemplates.find(t=>t.id===asig.template_id);
                                   const nEx=asig?assignedExercises.filter(e=>e.session_id===asig.id).length:0;
                                   const au=(!asig&&blockForDate(annualBlocks,activeDay,s.client))?autoRoutineFor(s.client,activeDay,sessions,annualBlocks):null;
                                   const planLbl=asig?(((asig.day_type&&DAY_LABEL[asig.day_type])||(tmpl&&tmpl.name)||"Entreno")+(nEx?` · ${nEx} ej`:"")):(au?`${au.label} · previsto`:"Sin plan");
+                                  const bonoLbl=pos<1?"bono anterior":sinBono?`fuera de bono +${pos-tot}`:`${pos}/${tot}`;
                                   return(
-                                  <div key={s.id} style={{display:"flex",alignItems:"center",gap:10,background:done?"#e2f4e8":s.client.color+"14",border:`1px solid ${done?"#16a34a":s.client.color+"40"}`,borderRadius:12,padding:"8px 9px"}}>
-                                    <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:9,cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}} title="Mantén pulsado y arrastra para mover de hora · toca para ver ficha">
+                                  <div key={s.id} data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:6,minHeight:36,background:done?"#e2f4e8":s.client.color+"14",border:`1px solid ${done?"#16a34a":s.client.color+"40"}`,borderRadius:10,padding:"3px 4px 3px 3px"}}>
+                                    <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:7,cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}}
+                                      title={`${s.client.name} · ${capFirst(bonoPosTxt(s.client,pos))} · ${owed?`debe ${owed}`:`quedan ${s.client.sessions_left}`} · ${planLbl}\nMantén pulsado y arrastra para mover de hora · toca para ver su ficha`}>
                                       {s.client.avatar_url
-                                        ?<img src={s.client.avatar_url} style={{width:36,height:36,borderRadius:"50%",objectFit:"cover",border:`2px solid ${s.client.color}55`,flexShrink:0}}/>
-                                        :<div className="ring" style={{width:36,height:36,background:s.client.color+"30",color:s.client.color,fontSize:12,border:`2px solid ${s.client.color}55`,flexShrink:0}}>{ini(s.client.name)}</div>
-                                      }
-                                      <div style={{minWidth:0}}>
-                                        <span style={{color:done?"#16a34a":s.client.color,fontWeight:700,fontSize:14,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",display:"block"}}>
-                                          {s.client.name.split(" ")[0]}<span style={{fontSize:9,color:"#64748b"}}> ⓘ</span>
-                                          {s.requested&&<span style={{fontSize:9,fontWeight:800,color:"#c2410c",background:"#fff7ed",border:"1px solid #fdba74",borderRadius:20,padding:"1px 6px",marginLeft:6}}>⏳ por aprobar</span>}
-                                          {esPrimera&&<span style={{fontSize:9,fontWeight:700,color:"#7c3aed",background:"#f3ecfb",border:"1px solid #e0d2f5",borderRadius:20,padding:"1px 6px",marginLeft:6}}>🎉 1ª</span>}
-                                          {esUltima&&<span style={{fontSize:9,fontWeight:700,color:sinBono?"#dc2626":"#ea580c",background:sinBono?"#fbe6e6":"#fbf1d8",border:`1px solid ${sinBono?"#f2cccc":"#e4cd8c"}`,borderRadius:20,padding:"1px 6px",marginLeft:6}}>{sinBono?`🧾 fuera de bono`:"⏳ última"}</span>}
+                                        ?<img src={s.client.avatar_url} alt="" style={{width:28,height:28,borderRadius:"50%",objectFit:"cover",border:`2px solid ${s.client.color}55`,flexShrink:0}}/>
+                                        :<div className="ring" style={{width:28,height:28,background:s.client.color+"30",color:s.client.color,fontSize:10,border:`2px solid ${s.client.color}55`,flexShrink:0}}>{ini(s.client.name)}</div>}
+                                      <span style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:5,overflow:"hidden",whiteSpace:"nowrap"}}>
+                                        <span style={{flexShrink:0,maxWidth:"52%",overflow:"hidden",textOverflow:"ellipsis",fontSize:13.5,fontWeight:800,color:done?"#16a34a":s.client.color}}>{fn}</span>
+                                        {s.requested&&<span style={tag("#c2410c","#fff7ed","#fdba74")}>⏳ por aprobar</span>}
+                                        {esPrimera&&<span title="Su primera sesión en el centro" style={tag("#7c3aed","#f3ecfb","#e0d2f5")}>🎉 1ª</span>}
+                                        {esUltima&&<span title="Última sesión de su bono" style={tag("#ea580c","#fbf1d8","#e4cd8c")}>última</span>}
+                                        <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:11,fontWeight:700,color:"#94a3b8"}}>
+                                          <span style={{color:sinBono?"#be123c":"#64748b"}}>{bonoLbl}</span>{owed?<span style={{color:"#be123c"}}> · debe {owed}</span>:null}{" · "}<span style={{color:asig?"#0284c7":"#65a30d"}}>{planLbl}</span>
                                         </span>
-                                        <span style={{fontSize:10,color:sinBono?"#be123c":"#94a3b8",fontWeight:700}}>{capFirst(bonoPosTxt(s.client,pos))} · {owedOf(s.client)?`debe ${owedOf(s.client)}`:`quedan ${s.client.sessions_left}`}</span>
-                                        <span style={{fontSize:11,color:asig?"#0284c7":"#65a30d",fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",display:"block"}}>🏋️ {planLbl}</span>
-                                      </div>
+                                      </span>
                                     </div>
                                     {done
-                                      ?<button type="button" data-vino="done" onClick={()=>{ if(window.confirm(`¿Deshacer la asistencia de ${s.client.name.split(" ")[0]}? Se le devuelve la sesión del bono.`)) uncompleteSession(s); }} title="Deshacer asistencia"
-                                          style={{flexShrink:0,border:"none",background:"none",fontSize:12,fontWeight:800,color:"#16a34a",whiteSpace:"nowrap",cursor:"pointer",fontFamily:"inherit",padding:"6px 2px"}}>✓ Vino</button>
-                                      :!s.requested&&activeDay<=TODAY&&<span style={{display:"flex",flexDirection:"column",gap:4,flexShrink:0}}>
-                                        <button type="button" data-vino="1" onClick={()=>completeSession(s)} aria-label={`${s.client.name.split(" ")[0]} vino`}
-                                          style={{border:"1.5px solid #16a34a",background:"#e2f4e8",color:"#15803d",borderRadius:10,padding:"5px 9px",fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>✓ Vino</button>
-                                        <button type="button" data-novino="1" onClick={()=>{ if(window.confirm(`${s.client.name.split(" ")[0]} no vino: se borra su reserva de las ${s.time} (no descuenta del bono).`)) deleteSession(s.id); }} aria-label={`${s.client.name.split(" ")[0]} no vino`}
-                                          style={{border:"1.5px solid #dc2626",background:"#fbe6e6",color:"#b91c1c",borderRadius:10,padding:"5px 9px",fontSize:12,fontWeight:800,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>✗ No vino</button>
+                                      ?<button type="button" data-vino="done" onClick={()=>{ if(window.confirm(`¿Deshacer la asistencia de ${fn}? Se le devuelve la sesión del bono.`)){ keep(); uncompleteSession(s); } }} title="Vino · toca para deshacer" aria-label={`Deshacer la asistencia de ${fn}`}
+                                          style={{flexShrink:0,border:"none",background:"none",fontSize:12,fontWeight:800,color:"#16a34a",whiteSpace:"nowrap",cursor:"pointer",fontFamily:"inherit",padding:"6px 4px"}}>✓ Vino</button>
+                                      :!s.requested&&activeDay<=TODAY&&<span style={{display:"flex",gap:4,flexShrink:0}}>
+                                        <button type="button" data-vino="1" onClick={()=>{ keep(); completeSession(s); }} aria-label={`${fn} vino`} title="Vino"
+                                          style={{width:32,height:30,padding:0,border:"1.5px solid #16a34a",background:"#e2f4e8",color:"#15803d",borderRadius:9,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✓</button>
+                                        <button type="button" data-novino="1" onClick={()=>{ if(window.confirm(`${fn} no vino: se borra su reserva de las ${s.time} (no descuenta del bono).`)){ keep(); deleteSession(s.id); } }} aria-label={`${fn} no vino`} title="No vino"
+                                          style={{width:32,height:30,padding:0,border:"1.5px solid #dc2626",background:"#fbe6e6",color:"#b91c1c",borderRadius:9,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✗</button>
                                       </span>}
                                   </div>
                                   );
                                 })}
                                 {slotVals.map(l=>{ const vc=VAL_STY(l.status); const conv=l.status==="cliente", done=!conv&&valDone(l); return(
-                                  <div key={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:9,background:done?"#e2f4e8":vc.bg,border:`1px solid ${done?"#c9e6d1":vc.bd}`,borderRadius:12,padding:"8px 9px",cursor:"pointer"}}>
-                                    <span style={{fontSize:18}}>{conv?"🎉":done?"✅":"📋"}</span>
-                                    <div style={{flex:1,minWidth:0}}>
-                                      <span style={{color:done?"#16a34a":vc.fg,fontWeight:700,fontSize:14,display:"block",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.time?`${l.time} · `:""}Valoración · {l.name||"(sin nombre)"}</span>
-                                      <span style={{fontSize:11,color:"#94a3b8",fontWeight:600}}>{conv?<><span style={{color:vc.fg}}>ya es cliente</span> · toca para ver su valoración</>:done?<><span style={{color:"#16a34a"}}>✓ realizada</span> · toca para verla</>:<><span style={{color:vc.fg}}>●</span> {vc.tag} · pendiente de realizar</>}</span>
-                                    </div>
-                                    <span style={{fontSize:16,color:done?"#9ed3b0":vc.bd}}>›</span>
+                                  <div key={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:7,minHeight:34,background:done?"#e2f4e8":vc.bg,border:`1px solid ${done?"#c9e6d1":vc.bd}`,borderRadius:10,padding:"4px 9px",cursor:"pointer"}}>
+                                    <span style={{fontSize:14}}>{conv?"🎉":done?"✅":"📋"}</span>
+                                    <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:13,fontWeight:800,color:done?"#16a34a":vc.fg}}>{l.name||"(sin nombre)"}<span style={{fontSize:11,fontWeight:700,color:"#94a3b8"}}> · valoración{conv?" · ya es cliente":done?" ✓ hecha":" pendiente"}</span></span>
+                                    <span style={{fontSize:14,color:done?"#9ed3b0":vc.bd}}>›</span>
                                   </div>
                                 );})}
                                 {ops.length>0&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"5px 8px"}}>
@@ -3017,16 +3061,13 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                     </button>); })}
                                   {openCapOf(config)!==null&&<span style={{marginLeft:"auto",fontSize:10,fontWeight:800,color:ops.length>=openCapOf(config)?"#b45309":"#0f766e"}}>{ops.length}/{openCapOf(config)}</span>}
                                 </div>}
-                                <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                                  {slots.length+ops.length>=2&&<RoomStrip people={[...slots.map(s=>({client:s.client,exs:exNamesFor(s.client,activeDay)})),...ops.map(x=>({client:x.client,exs:exNamesFor(x.client,activeDay)}))]} units={config.equipUnits} onOpen={()=>setClassView({date:activeDay,time})}/>}
+                                {(strip||isExtra||xPriv||outside)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                                  {strip&&<RoomStrip people={[...slots.map(s=>({client:s.client,exs:exNamesFor(s.client,activeDay)})),...ops.map(x=>({client:x.client,exs:exNamesFor(x.client,activeDay)}))]} units={config.equipUnits} onOpen={()=>setClassView({date:activeDay,time})}/>}
                                   {(isExtra||xPriv)&&<button type="button" onClick={()=>toggleExtraPriv(activeDay,time)} aria-pressed={xPriv} title={xPriv?"Privada: solo tú la ves. Toca para abrirla a todos":"General: los atletas pueden reservarla. Toca para hacerla privada"}
                                     style={{fontSize:10,fontWeight:800,cursor:"pointer",fontFamily:"inherit",borderRadius:20,padding:"2px 8px",color:xPriv?"#7c3aed":"#4d7c0f",background:xPriv?"#f3ecfb":"#eef8dd",border:`1px solid ${xPriv?"#e0d2f5":"#cbe8a4"}`}}>{xPriv?"🔒 privada · solo tú":"🌍 general"} ⇄</button>}
                                   {isExtra&&slots.length===0&&<button title="Cerrar esta hora extra" onClick={()=>closeExtraHour(activeDay,time)} style={{fontSize:10,fontWeight:700,color:"#dc2626",background:"none",border:"1px solid #f2cccc",borderRadius:20,padding:"1px 8px",cursor:"pointer"}}>✕ cerrar</button>}
-                                  {!slotBlocked&&!isWork&&slots.length===0&&slotVals.length===0&&ops.length===0&&<span style={{fontSize:11,color:"#cbd5e1",cursor:"pointer"}} onClick={()=>setClassView({date:activeDay,time})}>Fuera de horario</span>}
-                                  <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>
-                                    {!slotBlocked&&isWork&&<span data-slotcount={taken} title={ops.length?`${slots.length} en clase + ${ops.length} open (ocupan plaza) de ${cap}`:undefined} style={{fontSize:10,fontWeight:700,color:full?"#ca8a04":"#16a34a",background:(full?"#ca8a04":"#16a34a")+"14",border:`1px solid ${(full?"#ca8a04":"#16a34a")}30`,borderRadius:20,padding:"2px 8px",whiteSpace:"nowrap"}}>{plazasTxt(slots.length,ops.length,cap)}</span>}
-                                  </div>
-                                </div>
+                                  {outside&&<span style={{fontSize:11,color:"#cbd5e1",cursor:"pointer"}} onClick={()=>setClassView({date:activeDay,time})}>Fuera de horario</span>}
+                                </div>}
                               </>
                             }
                           </div>
@@ -3034,8 +3075,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       );
                     })}
                   </div>
-                  <div style={{flexShrink:0,borderTop:"1px solid #e6ebf3",padding:"6px 10px",fontSize:10,color:"#94a3b8"}}>
-                    <b style={{color:"#0284c7"}}>Toca una clase</b> para apuntar, marcar asistencia, mover o eliminar · toca la fecha para editar el día · mantén pulsado un nombre y arrástralo para cambiar de hora
+                  <div style={{flexShrink:0,borderTop:"1px solid #e6ebf3",padding:"5px 10px",fontSize:10,color:"#94a3b8"}}>
+                    <b style={{color:"#0284c7"}}>Toca la hora</b> para apuntar · mantén pulsado un nombre para moverlo
                   </div>
                 </div>
               );
@@ -3437,6 +3478,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         onValoracion={()=>{const s=slotMenu;setSlotMenu(null);setShowValoracion({date:s.date,time:s.time});}}
         onBlock={(kind,note,cid,drop)=>{const s=slotMenu;setSlotMenu(null);toggleBlock(s.date,s.time,kind,note,cid,drop);}}
         onClose={()=>setSlotMenu(null)}/>}
+      {coachSheet&&<CoachAvatarSheet onSave={saveCoachAvatar} notify={notify} onClose={()=>setCoachSheet(false)}/>}
       {openHour&&<HoursModal date={openHour.date} dates={openHour.dates} initialScope={openHour.scope} initialVis={openHour.vis} workSlots={weekHoursOf(config,1)} baseOf={baseOf} extraOf={extraOf} privOf={(d)=>extraPrivOf(config,d)} blocked={blocked} sessions={sessions} onApply={(...a)=>{ applyHours(...a); setSelDays([]); }} onClose={()=>setOpenHour(null)}/>}
       {showPhotos&&<PhotosModal client={showPhotos} loadAll={loadAll} notify={notify} onClose={()=>setShowPhotos(null)}/>}
       {showLeads&&<LeadsModal leads={leadsClient?leads.filter(l=>l.converted_client_id===leadsClient.id):leads} client={leadsClient} initial={leadsSel} onOpen={(l)=>{setShowLeads(false);setLeadsSel(null);setShowValoracion(l);}} onNew={()=>{setShowLeads(false);setLeadsSel(null);setShowValoracion(leadsClient?{date:activeDay,name:leadsClient.name,converted_client_id:leadsClient.id,status:"cliente"}:{date:activeDay});}} onClose={()=>{setShowLeads(false);setLeadsClient(null);setLeadsSel(null);}}/>}
@@ -9656,7 +9698,7 @@ function DietCard({client}){
         </div>
         <div style={{fontSize:10,color:DK.dim,marginTop:6}}>Cada vaso son 250 ml · toca para marcar</div>
       </div>
-      {plan&&plan.notes&&<div style={{marginTop:12,fontSize:12,color:DK.sub,lineHeight:1.45,whiteSpace:"pre-wrap"}}><b style={{color:DK.ac2}}>📝 Tu coach:</b> {plan.notes}</div>}
+      {plan&&plan.notes&&<div style={{marginTop:12,fontSize:12,color:DK.sub,lineHeight:1.45,whiteSpace:"pre-wrap"}}>{coachPhoto()&&<img src={coachPhoto()} alt="" style={{width:18,height:18,borderRadius:"50%",objectFit:"cover",verticalAlign:"-4px",marginRight:5}}/>}<b style={{color:DK.ac2}}>{coachPhoto()?"":"📝 "}Tu coach:</b> {plan.notes}</div>}
       {has&&<div style={{display:"flex",alignItems:"center",gap:10,marginTop:14}}>
         <span style={{fontSize:11,fontWeight:800,color:DK.mu,whiteSpace:"nowrap"}}>Tu semana</span>
         <div style={{flex:1,display:"flex",gap:5}}>{days7.map(({d,v})=><div key={d} title={`${fmtD(d)}: ${Math.round(v*100)}%`} style={{flex:1,textAlign:"center"}}>
@@ -9917,6 +9959,54 @@ async function setMyAvatar(client, file, notify){
   if(r.error){ notify(/set_my_avatar|function|schema cache|does not exist/i.test(String(r.error.message||""))?"Falta activar las fotos de perfil: avisa a tu coach":"No se pudo guardar tu foto","err"); return false; }
   return true;
 }
+// ── FOTO DEL COACH ──────────────────────────────────────────────────────────
+// Se sube a «avatars/coach.jpg» y su enlace se guarda en la configuración (config.coachAvatar), que
+// leen el coach y los atletas. Sale en la comunidad (publicaciones y comentarios del coach), en el Inicio
+// del atleta (botón para escribirle) y en las notas del coach.
+const coachPhoto = () => (SCHED&&typeof SCHED.coachAvatar==="string"&&SCHED.coachAvatar)||null;
+function CoachFace({size=32,style}){ const u=coachPhoto();
+  return u?<img src={u} alt="" data-coachface="foto" style={{width:size,height:size,borderRadius:"50%",objectFit:"cover",border:"2px solid #ff7a45",flexShrink:0,display:"block",...style}}/>
+    :<div className="ring" data-coachface="sin" style={{width:size,height:size,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:Math.round(size*.45),border:"2px solid #ff7a45",...style}}>🏋️</div>; }
+async function uploadCoachPhoto(file, notify){
+  const blob=await squareImage(file);
+  if(!blob){ notify("No se pudo leer esa foto. Prueba con otra.","err"); return null; }
+  const path="coach.jpg";
+  const up=await sb.storage.from("avatars").upload(path,blob,{upsert:true,contentType:"image/jpeg",cacheControl:"3600"});
+  if(up.error){ notify(uploadErrMsg(up.error),"err"); return null; }
+  const {data}=sb.storage.from("avatars").getPublicUrl(path), url=data&&data.publicUrl;
+  if(!url){ notify("No se pudo subir la foto","err"); return null; }
+  return url+"?t="+Date.now();
+}
+function CoachAvatarSheet({onSave,notify,onClose}){
+  const [busy,setBusy]=React.useState(false), fileRef=React.useRef(null);
+  const cur=coachPhoto();
+  const pick=async(e)=>{ const f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f||busy) return;
+    setBusy(true); const url=await uploadCoachPhoto(f,notify); const ok=url?await onSave(url):false; setBusy(false);
+    if(ok){ notify(cur?"📸 Foto cambiada ✓":"📸 ¡Foto puesta! Ya te ven tus atletas"); onClose(); } };
+  const remove=async()=>{ if(busy||!window.confirm("¿Quitar tu foto de coach?")) return; setBusy(true); const ok=await onSave(null); setBusy(false);
+    if(ok){ notify("Foto quitada"); onClose(); } };
+  const close=()=>{ if(!busy) onClose(); };
+  return <div className="ovl" onClick={close} style={{zIndex:420}}>
+    <div className="mdl fade" role="dialog" aria-label="Tu foto de coach" data-coachsheet onClick={e=>e.stopPropagation()} style={{maxWidth:400,textAlign:"center"}}>
+      <div style={{display:"flex",justifyContent:"flex-end",marginBottom:-18}}>
+        <button type="button" aria-label="Cerrar" onClick={close} style={{border:"none",background:"transparent",color:"#94a3b8",fontSize:20,cursor:"pointer"}}>✕</button></div>
+      <button type="button" aria-label={cur?"Cambiar foto":"Elegir foto"} disabled={busy} onClick={()=>fileRef.current&&fileRef.current.click()}
+        style={{position:"relative",width:108,height:108,margin:"0 auto 12px",display:"block",padding:0,border:"none",background:"transparent",cursor:"pointer"}}>
+        <CoachFace size={108} style={{border:"3px solid #ff7a45"}}/>
+        <span aria-hidden="true" style={{position:"absolute",right:0,bottom:2,width:36,height:36,borderRadius:"50%",background:"linear-gradient(135deg,#ff7a45,#f2441d)",display:"grid",placeItems:"center",fontSize:17,boxShadow:"0 4px 12px rgba(242,68,29,.5)"}}>📷</span>
+      </button>
+      <div style={{fontSize:19,fontWeight:900,color:"#0f172a"}}>Tu foto de coach</div>
+      <div style={{fontSize:13,color:"#64748b",lineHeight:1.45,margin:"6px 6px 14px"}}>{cur?"La ven":"Así te ven"} tus atletas: en tus publicaciones y comentarios de la comunidad, en su Inicio (botón para escribirte) y en tus notas.</div>
+      <input ref={fileRef} type="file" accept="image/*" data-coachfile onChange={pick} style={{display:"none"}}/>
+      <button type="button" className="btn sky" data-coachpick disabled={busy} onClick={()=>fileRef.current&&fileRef.current.click()}
+        style={{width:"100%",justifyContent:"center",padding:"12px 16px",fontSize:14,opacity:busy?.6:1}}>{busy?"Subiendo tu foto…":cur?"📷 Cambiar foto":"📷 Hacer o elegir foto"}</button>
+      <div style={{display:"flex",gap:8,justifyContent:"center",marginTop:10}}>
+        {cur&&<button type="button" className="btn ghost" data-coachremove disabled={busy} onClick={remove}>Quitar foto</button>}
+        <button type="button" className="btn ghost" disabled={busy} onClick={close}>Cerrar</button>
+      </div>
+    </div>
+  </div>;
+}
 // Ventana de la foto de perfil: sale sola si no tiene (con su premio de XP) y al tocar su foto en Inicio.
 // También le recuerda el otro premio fácil: comentar por primera vez en la comunidad.
 function AvatarSheet({client,mode,comments,loadAll,notify,onGoCommunity,onClose}){
@@ -10035,7 +10125,7 @@ function VacationSheet({client,assignedSessions,assignedExercises,onGoTrain,onCl
           <div style={{fontSize:12,color:DK.mu,fontWeight:700}}>Del {fmtDate(v.from)} al {fmtDate(v.to)}</div></div>
         <button type="button" aria-label="Cerrar" onClick={onClose} style={{border:"none",background:"transparent",color:DK.mu,fontSize:20,cursor:"pointer"}}>✕</button>
       </div>
-      {v.note&&<div style={{fontSize:13,color:DK.sub,lineHeight:1.5,background:DK.card2,borderRadius:12,padding:"10px 12px",marginBottom:14,whiteSpace:"pre-wrap"}}><b style={{color:DK.ac2}}>💬 Tu coach:</b> {v.note}</div>}
+      {v.note&&<div style={{fontSize:13,color:DK.sub,lineHeight:1.5,background:DK.card2,borderRadius:12,padding:"10px 12px",marginBottom:14,whiteSpace:"pre-wrap"}}>{coachPhoto()&&<img src={coachPhoto()} alt="" style={{width:18,height:18,borderRadius:"50%",objectFit:"cover",verticalAlign:"-4px",marginRight:5}}/>}<b style={{color:DK.ac2}}>{coachPhoto()?"":"💬 "}Tu coach:</b> {v.note}</div>}
       {hs.length>0&&<div style={{marginBottom:16}}>
         <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",marginBottom:8}}>
           <span style={{fontSize:14,fontWeight:800}}>✅ Hábitos de hoy</span>
@@ -10501,7 +10591,8 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
             <div style={{fontSize:17,fontWeight:800,color:DK.tx,lineHeight:1.15,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}><span style={{fontSize:12,color:DK.mu,fontWeight:700}}>{hello}, </span>{client.name.split(" ")[0]} 👋</div>
           </div>
           <div style={{display:"flex",alignItems:"center",gap:7,flexShrink:0}}>
-            <a href={waLink(TRAINER_PHONE,`Hola! Soy ${client.name} 💪`)} target="_blank" rel="noreferrer" className="dk-ghost" aria-label="Escribir a tu coach por WhatsApp" title="Tu coach" style={{padding:"7px 10px",textDecoration:"none"}}>💬</a>
+            <a href={waLink(TRAINER_PHONE,`Hola! Soy ${client.name} 💪`)} target="_blank" rel="noreferrer" className="dk-ghost" data-coachwa={coachPhoto()?"foto":"sin"} aria-label="Escribir a tu coach por WhatsApp" title="Tu coach" style={{padding:coachPhoto()?"4px 8px 4px 4px":"7px 10px",textDecoration:"none",display:"inline-flex",alignItems:"center"}}>
+              {coachPhoto()?<span style={{position:"relative",display:"block",width:26,height:26}}><img src={coachPhoto()} alt="" style={{width:26,height:26,borderRadius:"50%",objectFit:"cover",display:"block"}}/><span aria-hidden="true" style={{position:"absolute",right:-7,bottom:-5,fontSize:11}}>💬</span></span>:"💬"}</a>
             <button className="dk-ghost" onClick={()=>setShowTut(true)} aria-label="Cómo funciona la app (tutorial)" title="Cómo funciona" style={{padding:"7px 11px",fontWeight:900}}>?</button>
             <button className="dk-ghost" onClick={onLogout}>{preview?"← Panel":"Salir"}</button>
             <button type="button" data-myavatar={client.avatar_url?"foto":"sin"} disabled={preview} onClick={()=>setAvatarSheet("edit")} aria-label={client.avatar_url?"Tu foto de perfil":"Ponte foto de perfil"}
@@ -12395,7 +12486,7 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, mem
       {shown.map(c=>{ const byCoach=!c.client_id, mine=coach?byCoach:c.client_id===me.id; return(
         <div key={c.id} data-comment={c.id} style={{display:"flex",gap:7,alignItems:"flex-start",marginBottom:6}}>
           {(()=>{ const au=byCoach?null:(c.client_id===me.id?me:(members||[]).find(m=>m.id===c.client_id))||{}, col=byCoach?"#f2441d":au.color||"#94a3b8";
-            return byCoach?<div className="ring" data-comav="coach" style={{width:26,height:26,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:12,border:"1.5px solid #ff7a45",marginTop:2}}>🏋️</div>
+            return byCoach?(coachPhoto()?<img src={coachPhoto()} alt="" data-comav="coach" style={{width:26,height:26,borderRadius:"50%",objectFit:"cover",flexShrink:0,border:"1.5px solid #ff7a45",marginTop:2}}/>:<div className="ring" data-comav="coach" style={{width:26,height:26,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:12,border:"1.5px solid #ff7a45",marginTop:2}}>🏋️</div>)
               :au.avatar_url?<img src={au.avatar_url} alt="" data-comav="foto" style={{width:26,height:26,borderRadius:"50%",objectFit:"cover",flexShrink:0,border:`1.5px solid ${col}`,marginTop:2}}/>
               :<div className="ring" data-comav="ini" style={{width:26,height:26,flexShrink:0,background:col+"20",color:col,fontSize:10,border:`1.5px solid ${col}40`,marginTop:2}}>{ini(String(c.author_name||au.name||"?"))}</div>; })()}
           <div style={{flex:1,minWidth:0,background:byCoach?"rgba(242,68,29,.08)":"rgba(148,163,184,.1)",border:byCoach?"1px solid rgba(242,68,29,.3)":"1px solid transparent",borderRadius:12,padding:"6px 10px"}}>
@@ -12415,7 +12506,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
   // Coach: cuántos atletas tienen los avisos activados (les llega cada publicación al móvil).
   const [aud,setAud]=React.useState(null);
   React.useEffect(()=>{ if(!coach) return; let off=false; pushFn({action:"audience"}).then(r=>{ if(!off&&r&&r.data&&typeof r.data.athletes==="number") setAud(r.data); }); return ()=>{ off=true; }; },[coach]);
-  const me = coach ? {id:null,name:"Coach",color:"#f2441d",avatar_url:null} : client;
+  const me = coach ? {id:null,name:"Coach",color:"#f2441d",avatar_url:coachPhoto()} : client;
   const likeKey = coach ? "coach" : client.id;
   React.useEffect(()=>{ forumMarkSeen(coach?"coach":client.id); },[(forum||[]).length,(comments||[]).length]);
   const [text, setText] = React.useState("");
@@ -12470,7 +12561,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
 
   const delPost = async(post) => { if(!window.confirm("¿Borrar esta publicación?")) return;
     const {error}=await sb.from("forum_posts").delete().eq("id",post.id); if(error) return notify("No se pudo borrar","err"); await loadAll(); notify("Publicación borrada"); };
-  const coachAv = <div className="ring" style={{width:38,height:38,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:17,border:"2px solid #ff7a45"}}>🏋️</div>;
+  const coachAv = <CoachFace size={38}/>;
   return(
     <div data-forum={coach?"coach":"atleta"}>
       {!coach&&<PushSetup athlete compact notify={notify}/>}
