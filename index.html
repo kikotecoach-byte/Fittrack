@@ -575,7 +575,7 @@ const fmtMonth = d => new Date(d+"T12:00:00").toLocaleDateString("es-ES",{month:
 // El saldo del bono puede quedar en negativo: son sesiones hechas sin bono
 // pagado, que se descuentan automáticamente del siguiente bono al renovar.
 const owedOf = c => Math.max(0, -(parseInt(c&&c.sessions_left)||0));
-// Invitados: el atleta trae invitados (0–5) a su clase y cada uno suma 1 sesión a SU bono.
+// Invitados: el atleta trae invitados (0–5) a su clase y cada uno consume 1 sesión de SU bono.
 // La reserva y su asistencia cuentan 1 + invitados en el bono, en las plazas de la hora y en
 // lo generado (docs/sesion-doble.sql).
 const guestsOf = s => Math.max(0, Math.min(5, parseInt(s&&s.guests)||0));
@@ -1824,7 +1824,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const completeSession = (sess) => w(async()=>{
     if(sess.status==="completed") return;
     const n=await countAttendance(sess);
-    notify(n>1?`✓ Vino ${guestTxt(n-1)} · ${n} sesiones de su bono`:n?"✓ Vino · sesión contada":"Ya estaba contada ✓");
+    notify(n>1?`✓ Vino ${guestTxt(n-1)} · consume ${n} sesiones de su bono`:n?"✓ Vino · sesión contada":"Ya estaba contada ✓");
   });
   // Deshacer la asistencia: devuelve el bono y quita el registro del historial.
   const uncompleteSession = (sess) => w(async()=>{
@@ -1835,7 +1835,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     if(client) await bonoAdd(client.id,unitsOf(sess));
     notify("Asistencia deshecha");
   });
-  // Invitados: el atleta viene con invitado(s) y cada uno suma 1 sesión a su bono. Si ya estaba
+  // Invitados: el atleta viene con invitado(s) y cada uno consume 1 sesión de su bono. Si ya estaba
   // marcada como hecha, se corrige también su asistencia y el bono (la base de datos lo recalcula
   // del historial).
   const setSessGuests = (sess, n) => w(async()=>{
@@ -1849,8 +1849,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       if(!h.error&&Array.isArray(h.data)&&h.data.length) await bonoAdd(sess.client_id,prev-n);
     }
     const d=Math.abs(n-prev), ses=d>1?`${d} sesiones`:"1 sesión";
-    notify(n>prev?`👥 ${d>1?`${d} invitados`:"Invitado"} de ${fn}: se suma${d>1?"n":""} ${ses} a su bono`
-      :`Invitado quitado: ${sess.status==="completed"?`a ${fn} se le devuelve${d>1?"n":""} ${ses} del bono`:`ya no se suma${d>1?"n":""} al bono de ${fn}`}`);
+    notify(n>prev?`👥 ${d>1?`${d} invitados`:"Invitado"} de ${fn}: consume${d>1?"n":""} ${ses} más de su bono`
+      :`Invitado quitado: ${sess.status==="completed"?`a ${fn} se le devuelve${d>1?"n":""} ${ses} del bono`:`ya no se descuenta${d>1?"n":""} del bono de ${fn}`}`);
   });
 
   // Registro EXPRÉS: marca asistencia (bono) y da por hechos los ejercicios del
@@ -1878,7 +1878,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const countWalkin = (client) => w(async()=>{
     // Si hoy ya tiene una reserva (aunque esté por aprobar), se cuenta esa, no una suelta.
     const bk=sessions.find(s=>s.client_id===client.id&&s.date===TODAY&&s.status!=="completed");
-    if(bk){ const n=await countAttendance(bk); return notify(n>1?`✓ Vino ${guestTxt(n-1)} · ${n} sesiones de su bono`:n?"✓ Vino · sesión contada":"Ya estaba contada ✓"); }
+    if(bk){ const n=await countAttendance(bk); return notify(n>1?`✓ Vino ${guestTxt(n-1)} · consume ${n} sesiones de su bono`:n?"✓ Vino · sesión contada":"Ya estaba contada ✓"); }
     const hoy=await sb.from("history").select("id").eq("client_id",client.id).eq("date",TODAY);
     if(hoy.data&&hoy.data.length&&!window.confirm(`${client.name.split(" ")[0]} ya tiene ${hoy.data.length} sesión contada hoy. ¿Contar otra más?`)) return;
     const now=new Date().toTimeString().slice(0,5);
@@ -3057,7 +3057,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                   return(<React.Fragment key={s.id}>
                                   <div data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:6,minHeight:36,background:done?"#e2f4e8":s.client.color+"14",border:`1px solid ${done?"#16a34a":s.client.color+"40"}`,borderRadius:10,padding:"3px 4px 3px 3px"}}>
                                     <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:7,cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}}
-                                      title={`${s.client.name}${g?` · viene ${guestTxt(g)} (+${g} a su bono)`:""} · ${capFirst(bonoPosTxt(s.client,hp))} · ${owed?`debe ${owed}`:`quedan ${s.client.sessions_left}`} · ${planLbl}\nMantén pulsado y arrastra para mover de hora · toca para ver su ficha`}>
+                                      title={`${s.client.name}${g?` · viene ${guestTxt(g)} (consume${g>1?"n":""} ${g} más de su bono)`:""} · ${capFirst(bonoPosTxt(s.client,hp))} · ${owed?`debe ${owed}`:`quedan ${s.client.sessions_left}`} · ${planLbl}\nMantén pulsado y arrastra para mover de hora · toca para ver su ficha`}>
                                       {s.client.avatar_url
                                         ?<img src={s.client.avatar_url} alt="" style={{width:28,height:28,borderRadius:"50%",objectFit:"cover",border:`2px solid ${s.client.color}55`,flexShrink:0}}/>
                                         :<div className="ring" style={{width:28,height:28,background:s.client.color+"30",color:s.client.color,fontSize:10,border:`2px solid ${s.client.color}55`,flexShrink:0}}>{ini(s.client.name)}</div>}
@@ -3083,7 +3083,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                   </div>
                                   {Array.from({length:g},(_,i)=>{ const up=hp+1+i; // número del bono que gasta este invitado
                                     return(
-                                    <div key={"inv"+i} data-guestrow={s.id} title={`Invitado de ${s.client.name}: suma 1 sesión a su bono (${bonoPosTxt(s.client,up)})`}
+                                    <div key={"inv"+i} data-guestrow={s.id} title={`Invitado de ${s.client.name}: consume 1 sesión de su bono (${bonoPosTxt(s.client,up)})`}
                                       style={{display:"flex",alignItems:"center",gap:7,minHeight:30,marginLeft:18,background:done?"#e2f4e8":s.client.color+"0d",border:`1px dashed ${done?"#16a34a":s.client.color+"66"}`,borderRadius:10,padding:"2px 4px"}}>
                                       <span aria-hidden="true" style={{width:22,height:22,borderRadius:"50%",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:12,background:s.client.color+"22",flexShrink:0}}>👥</span>
                                       <span style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:5,overflow:"hidden",whiteSpace:"nowrap"}}>
@@ -3199,7 +3199,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                               {xp&&<div title="Hora privada: solo la ves tú" style={{fontSize:weekBig?10:9,fontWeight:800,color:"#7c3aed",textAlign:"center",whiteSpace:"nowrap",overflow:"hidden"}}>🔒{weekBig?" privada":""}</div>}
                               {slotBlocked&&(()=>{ const bi=isBlkDay?null:blockAt(day,time); return <div title={bi?bi.label:"Bloqueado"} style={{fontSize:weekBig?10:9,fontWeight:800,color:bi?bi.fg:"#b56b6b",textAlign:"center",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi?`${bi.ico}${weekBig?" "+bi.k:""}`:"🚫"}</div>; })()}
                               {shownS.map(s=>{ const done=s.status==="completed"; const nm=s.client.name.split(" "); const label=withInitial&&nm[1]?`${nm[0]} ${nm[1][0]}.`:nm[0]; return(
-                                <div key={s.id} className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} title={`${s.client.name} · ${s.time}${guestsOf(s)?` · ${guestTxt(guestsOf(s))} (+${guestsOf(s)} a su bono)`:""}${done?" · ✓ hecho":""} — mantén pulsado y arrastra para mover`}
+                                <div key={s.id} className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} title={`${s.client.name} · ${s.time}${guestsOf(s)?` · ${guestTxt(guestsOf(s))} (consume${guestsOf(s)>1?"n":""} ${guestsOf(s)} más de su bono)`:""}${done?" · ✓ hecho":""} — mantén pulsado y arrastra para mover`}
                                   onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={e=>{e.stopPropagation(); if(justDragged.current)return; setQuickView(s.client);}}
                                   style={{display:"flex",alignItems:"center",gap:3,background:done?"#e7f6ec":"#fff",border:`1px solid ${done?"#bfe5cb":s.client.color+"66"}`,borderLeft:`4px solid ${done?"#16a34a":s.client.color}`,borderRadius:weekBig?8:5,
                                     padding:weekBig?"6px 6px":"3px 4px",fontSize:chipFs,lineHeight:1.15,fontWeight:800,color:done?"#166534":"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minHeight:weekBig?30:undefined,
@@ -3513,8 +3513,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         return <SessionQuickMenu sess={ss} client={c} x={sm.x} y={sm.y} onClose={()=>setSessMenu(null)} actions={[
           {ic:"👤",l:"Ver ficha",run:()=>setQuickView(c)},
           ss.status==="completed"?{ic:"↺",l:"Deshacer asistencia",run:()=>uncompleteSession(ss)}:{ic:"✓",l:"Marcar que vino",tone:"ok",run:()=>completeSession(ss)},
-          guestsOf(ss)<5&&{ic:"👥",l:guestsOf(ss)?"Añadir otro invitado":"Añadir invitado",sub:`+1 sesión al bono de ${c.name.split(" ")[0]}`,run:()=>setSessGuests(ss,guestsOf(ss)+1)},
-          guestsOf(ss)>0&&{ic:"➖",l:guestsOf(ss)>1?`Quitar un invitado (lleva ${guestsOf(ss)})`:"Quitar invitado",sub:ss.status==="completed"?"se le devuelve 1 sesión del bono":"ya no suma esa sesión a su bono",run:()=>setSessGuests(ss,guestsOf(ss)-1)},
+          guestsOf(ss)<5&&{ic:"👥",l:guestsOf(ss)?"Añadir otro invitado":"Añadir invitado",sub:`consume 1 sesión más del bono de ${c.name.split(" ")[0]}`,run:()=>setSessGuests(ss,guestsOf(ss)+1)},
+          guestsOf(ss)>0&&{ic:"➖",l:guestsOf(ss)>1?`Quitar un invitado (lleva ${guestsOf(ss)})`:"Quitar invitado",sub:ss.status==="completed"?"se le devuelve 1 sesión del bono":"esa sesión ya no se descuenta de su bono",run:()=>setSessGuests(ss,guestsOf(ss)-1)},
           ss.status!=="completed"&&{ic:"🕐",l:"Mover a otra hora…",run:()=>setMoveSess(ss)},
           {ic:"📋",l:"Copiar a otro día…",run:()=>setCopySess(ss)},
           {ic:"⏭",l:`Copiar al ${fmtDate(nx)} · ${ss.time}`,sub:nxBusy?"ya está apuntado":hasT?"con su entreno":"",off:nxBusy,run:()=>copyBooking(ss,nx,ss.time,true)},
@@ -5567,13 +5567,13 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,a
                 {(onVino||onMove||onDelete||onGuests)&&<ActMenu label={`Más de ${c.name.split(" ")[0]}`} btnStyle={{background:"none",border:"1px solid #e6ebf3",borderRadius:10,cursor:"pointer",color:"#64748b",fontSize:16,fontWeight:900,padding:"3px 9px",lineHeight:1,fontFamily:"inherit"}} items={[
                   onVino&&!done&&["✓","Vino (solo asistencia)",()=>onVino(s)],
                   onUndo&&done&&["↺","Deshacer asistencia",()=>onUndo(s)],
-                  onGuests&&g<5&&["👥",g?"Añadir otro invitado (+1 sesión a su bono)":"Añadir invitado (+1 sesión a su bono)",()=>onGuests(s,g+1)],
+                  onGuests&&g<5&&["👥",g?"Añadir otro invitado (consume 1 sesión más de su bono)":"Añadir invitado (consume 1 sesión más de su bono)",()=>onGuests(s,g+1)],
                   onGuests&&g>0&&["➖","Quitar invitado",()=>onGuests(s,g-1)],
                   onMove&&!done&&["🕐","Mover a otra hora",()=>onMove(s)],
                   onDelete&&["✕","Eliminar sesión (no cuenta en el bono)",()=>onDelete(s),{danger:true,aria:`Eliminar sesión de ${c.name.split(" ")[0]}`}],
                 ]}>⋯</ActMenu>}
               </div>
-              {Array.from({length:g},(_,i)=>{ const up=hp+1+i; return( // cada invitado suma 1 sesión al bono de quien lo trae
+              {Array.from({length:g},(_,i)=>{ const up=hp+1+i; return( // cada invitado consume 1 sesión del bono de quien lo trae
                 <div key={"inv"+i} data-guestline={s.id} style={{display:"flex",alignItems:"center",gap:8,margin:"-2px 0 10px",padding:"6px 8px",border:`1px dashed ${c.color}66`,borderRadius:10,background:c.color+"0d"}}>
                   <span aria-hidden="true" style={{fontSize:15}}>👥</span>
                   <div style={{flex:1,minWidth:0}}>
@@ -12338,7 +12338,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             <button type="button" data-openmove="1" onClick={()=>{ const d=who.d; setWho(null); setOpenPick(d); }} style={{flex:1.4,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(251,191,36,.55)",background:"rgba(251,191,36,.14)",color:"#fcd34d",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🕐 Cambiar la hora del open</button>
             <button type="button" data-openrm="1" disabled={saving} onClick={()=>{ const d=who.d; setWho(null); removeOpen(d); }} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Quitar</button>
           </div>}
-          {m&&guestsOf(m)>0&&<div data-doblenote="1" style={{fontSize:11.5,fontWeight:800,color:"#7dd3fc",background:"rgba(56,189,248,.12)",border:"1px solid rgba(56,189,248,.35)",borderRadius:10,padding:"6px 9px",marginTop:8}}>👥 Vienes {guestTxt(guestsOf(m))}: cuenta{guestsOf(m)>1?"n":""} {guestsOf(m)} sesi{guestsOf(m)>1?"ones":"ón"} más de tu bono ({unitsOf(m)} en total)</div>}
+          {m&&guestsOf(m)>0&&<div data-doblenote="1" style={{fontSize:11.5,fontWeight:800,color:"#7dd3fc",background:"rgba(56,189,248,.12)",border:"1px solid rgba(56,189,248,.35)",borderRadius:10,padding:"6px 9px",marginTop:8}}>👥 Vienes {guestTxt(guestsOf(m))}: consume{guestsOf(m)>1?"n":""} {guestsOf(m)} sesi{guestsOf(m)>1?"ones":"ón"} más de tu bono ({unitsOf(m)} en total)</div>}
           {m&&m.status!=="completed"&&(canMove(m)
             ?guestsOf(m)>0?<><div style={{display:"flex",gap:6,marginTop:8}}>
               <button type="button" data-cancel="1" disabled={saving} onClick={()=>cancelMine(m)} style={{flex:1,padding:"9px 10px",borderRadius:12,border:"1px solid rgba(255,255,255,.25)",background:"transparent",color:"#fca5a5",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✕ Anular</button>
