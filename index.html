@@ -640,7 +640,7 @@ const sessionName = (h, assignedSessions, sessionTemplates) => {
   return asigName(a,sessionTemplates) || h.type || "Sesión";
 };
 const capFirst = (t) => String(t||"").charAt(0).toUpperCase()+String(t||"").slice(1);
-const bonoPosTxt = (client,pos,u=1) => { const tot=parseInt(client.total_sessions)||0; return pos<1?"de un bono anterior":pos>tot?`fuera de bono (+${Math.min(u,pos-tot)})`:u>1&&pos-u+1>=1?`sesiones ${pos-u+1} y ${pos} de ${tot} del bono`:`sesión ${pos}/${tot} del bono`; };
+const bonoPosTxt = (client,pos,u=1) => { const tot=parseInt(client.total_sessions)||0; return pos<1?"de un bono anterior":pos>tot?`fuera de bono (+${pos-tot})`:u>1&&pos-u+1>=1?`sesiones ${pos-u+1} y ${pos} de ${tot} del bono`:`sesión ${pos}/${tot} del bono`; };
 const statusOf = c => isFree(c)?"active":c.sessions_left<0?"owed":c.sessions_left<=0?"expired":c.sessions_left<=2?"alert":"active";
 const statusColor = s => s==="active"?"#16a34a":s==="alert"?"#ca8a04":s==="owed"?"#be123c":"#dc2626";
 const statusLabel = s => s==="active"?"Activo":s==="alert"?"Pocas sesiones":s==="owed"?"Debe sesiones":"Sin sesiones";
@@ -3045,7 +3045,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                   const au=(!asig&&blockForDate(annualBlocks,activeDay,s.client))?autoRoutineFor(s.client,activeDay,sessions,annualBlocks):null;
                                   const planLbl=asig?(((asig.day_type&&DAY_LABEL[asig.day_type])||(tmpl&&tmpl.name)||"Entreno")+(nEx?` · ${nEx} ej`:"")):(au?`${au.label} · previsto`:"Sin plan");
                                   const u=unitsOf(s); // sesión doble: cuenta 1 + invitados
-                                  const bonoLbl=pos<1?"bono anterior":sinBono?`fuera de bono +${Math.min(u,pos-tot)}`:`${bonoNumTxt(pos,u)}/${tot}`;
+                                  const bonoLbl=pos<1?"bono anterior":sinBono?`fuera de bono +${pos-tot}`:`${bonoNumTxt(pos,u)}/${tot}`;
                                   return(
                                   <div key={s.id} data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:6,minHeight:36,background:done?"#e2f4e8":s.client.color+"14",border:`1px solid ${done?"#16a34a":s.client.color+"40"}`,borderRadius:10,padding:"3px 4px 3px 3px"}}>
                                     <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:7,cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}}
@@ -11999,13 +11999,15 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   React.useEffect(()=>{ if(!focus) return; setWk(mondayOfDate(focus.d)); setWho({d:focus.d,t:focus.t}); setPicked([]); setMoving(null); onFocusDone&&onFocusDone(); },[focus]);
   // Quién va a una clase: nombre de pila + inicial y foto (lo mismo que se ve en la comunidad).
   // Tu sesión doble: tu invitado también sale y ocupa plaza.
+  // Orden: tú, tu invitado, los demás y al final los invitados de otros.
+  const seatRank=(p)=>p.me?0:p.guest&&p.own?1:p.guest?3:2;
   const peopleAt=(d,t)=>allSessions.filter(s=>s.date===d&&s.time===t).flatMap(s=>{ const me=s.client_id===client.id, c=(allClients||[]).find(x=>x.id===s.client_id)||{};
     const rg=!me&&!c.name&&s.first_name==="Invitado"; // invitado de otra persona (slot_roster, docs/sesion-doble.sql)
     const nm=me?"Tú":rg?"Invitado":(c.name?(String(c.name).split(" ")[0]+(String(c.name).split(" ")[1]?" "+String(c.name).split(" ")[1][0]+".":"")):(s.first_name||"Alguien"));
     const g=me?guestsOf(s):0;
     return [{id:s.client_id,me,guest:rg,name:nm,color:c.color||s.color||"#94a3b8",avatar:c.avatar_url||s.avatar_url||null,pending:!!s.requested},
-      ...Array.from({length:g},(_,i)=>({id:s.client_id+"-inv"+i,me:false,guest:true,name:g>1?`Tu invitado ${i+1}`:"Tu invitado",color:"#94a3b8",avatar:null,pending:!!s.requested}))]; })
-    .sort((a,b)=>(b.me-a.me)||a.name.localeCompare(b.name));
+      ...Array.from({length:g},(_,i)=>({id:s.client_id+"-inv"+i,me:false,guest:true,own:true,name:g>1?`Tu invitado ${i+1}`:"Tu invitado",color:"#94a3b8",avatar:null,pending:!!s.requested}))]; })
+    .sort((a,b)=>(seatRank(a)-seatRank(b))||a.name.localeCompare(b.name));
   // Open a esa hora: van por su cuenta, pero salen en el calendario y ocupan plaza (los de todos y los tuyos).
   // Quien tiene la agenda privada llega con otro id y sale como «Atleta».
   const opensAll=[...(allOpens||[]).filter(o=>o.client_id!==client.id),...(opens||[])];
