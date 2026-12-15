@@ -693,10 +693,19 @@ const sameBand = (a,b) => bandNorm(bandKeys(a))===bandNorm(bandKeys(b));
 // Un ejercicio es isométrico si lleva el protocolo, su nombre lo indica o se
 // prescribe por tiempo (p. ej. "45s"). Fuera de los WOD.
 const ISO_RE = /isom[eé]tric|wall sit|colgado pasivo|dead hang|\bhold\b|plancha|hollow|copenhagen|squeeze/i;
-const isIsoRow = (e) => { if(!e) return false; const p=e.protocol||"", n=exBase(e.exercise_name||e.name||""), r=String(e.reps||"");
+const ISO_NOT_RE = /burpee|mountain|comba|sprint|carrera|bici|assault|remo erg|skierg|jumping|salto|battle|cuerdas/i;
+const isSecReps = (r) => /^\s*\d+(\s*-\s*\d+)?\s*(s|seg|")(\s*\/\s*lado)?\s*$/i.test(String(r||""));
+// Formato elegido en la ficha del ejercicio: true isométrico, false repeticiones, null automático.
+const exIsoPref = (n) => { const m=exMetaOf(n); return m&&typeof m.iso==="boolean"?m.iso:null; };
+// «pref» = formato de su ficha. Con «repeticiones» el nombre ya no lo hace isométrico, pero una fila
+// marcada como isométrica o prescrita por segundos lo sigue siendo (lo hecho no cambia de tipo).
+const isoOf = (e, pref) => { if(!e) return false; const p=e.protocol||"", n=exBase(e.exercise_name||e.name||"");
   if(["amrap","emom","for_time","chipper","tabata","intervalos"].includes(p)) return false;
-  if(p!=="isometrico"&&/burpee|mountain|comba|sprint|carrera|bici|assault|remo erg|skierg|jumping|salto|battle|cuerdas/i.test(n)) return false;
-  return p==="isometrico" || ISO_RE.test(n) || /^\s*\d+(\s*-\s*\d+)?\s*(s|seg|")(\s*\/\s*lado)?\s*$/i.test(r); };
+  if(p==="isometrico") return true;
+  if(ISO_NOT_RE.test(n)) return false;
+  if(isSecReps(e.reps)) return true;
+  return pref!==false && ISO_RE.test(n); };
+const isIsoRow = (e) => isoOf(e, e?exIsoPref(e.exercise_name||e.name||""):null);
 // Segundos de una prescripción o registro ("45s", "30-45s", "45/45/40" → media).
 const secsOf = (t) => { const nums=String(t||"").match(/\d+(?:[.,]\d+)?/g); if(!nums) return null; const v=nums.map(x=>parseFloat(x.replace(",","."))); if(/-/.test(String(t))&&v.length===2) return Math.round((v[0]+v[1])/2); return Math.round(v.reduce((a,b)=>a+b,0)/v.length); };
 // Patología orientativa por ejercicio (para la evolución de readaptación).
@@ -765,7 +774,7 @@ const readSafeInsets = () => { try{ const d=document.createElement("div");
 // los días open, en la tabla open_sessions (docs/hibrido.sql).
 const OPEN = {list:[], missing:false};
 // Entrenos asignados (para que la rotación de días tenga en cuenta lo ya hecho, también en los open).
-const ASG = {list:[], ex:[]};
+const ASG = {list:[], ex:[], tpl:[], reload:null}; // tpl = ejercicios de plantillas · reload = recargar todo
 const isHybrid = (c) => profileOf(c).plan_type==="hibrido";
 const openPerWeek = (c) => { const n=parseInt(profileOf(c).open_per_week,10); return n>0?n:null; }; // null = sin límite
 const opensOf = (c, list) => ((list||OPEN.list)||[]).filter(o=>c&&o.client_id===c.id);
@@ -948,7 +957,7 @@ function App() {
       put(setProgress,pr); put(setRecords,rec); put(setAchievements,ach);
       put(setAnnualBlocks,ab); put(setSessionTemplates,st); put(setTemplateExercises,te);
       put(setClientWeights,cw); put(setAssignedSessions,as_); put(setAssignedExercises,ae);
-      if(!as_.error) ASG.list=as_.data||[]; if(!ae.error) ASG.ex=ae.data||[];
+      if(!as_.error) ASG.list=as_.data||[]; if(!ae.error) ASG.ex=ae.data||[]; if(!te.error) ASG.tpl=te.data||[];
       put(setWeightHistory,wh); put(setWaitlist,wl);
       FORUM_C.missing=!!fc.error; put(setForumComments,fc);
       put(setLeads,lq);
@@ -1123,6 +1132,7 @@ function App() {
     return ()=>{ clearTimeout(t); clearInterval(iv); document.removeEventListener("visibilitychange",back); window.removeEventListener("online",back); try{ ch&&sb.removeChannel&&sb.removeChannel(ch); }catch(e){} }; },[mode]);
   const clientWeightsEff = React.useMemo(()=>effectiveWeights(clientWeights,assignedSessions,assignedExercises),[clientWeights,assignedSessions,assignedExercises]);
   React.useEffect(()=>{ ASG.list=assignedSessions||[]; ASG.ex=assignedExercises||[]; },[assignedSessions,assignedExercises]);
+  React.useEffect(()=>{ ASG.tpl=templateExercises||[]; ASG.reload=loadAll; },[templateExercises]);
   // Atleta con sesión segura: sus reservas + el aforo de los demás (sin datos privados).
   const portalSessions = React.useMemo(()=>{
     if(mode!=="client"||!loggedClient||!roster) return sessions;
@@ -5889,8 +5899,14 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
     w(async()=>{ await sb.from("assigned_exercises").update({protocol:v,...(x&&Number(ex.prescribed_weight)!==x.kg?{prescribed_weight:x.kg}:{})}).eq("id",ex.id); notify(`Método: ${PROTO_PICK[v]} ✓`); }); };
   const setRir=(ex,v)=>w(async()=>{ const extra=reload(ex,ex.reps,v); const {error}=await sb.from("assigned_exercises").update({rir:v,...extra}).eq("id",ex.id); if(error) notify("Para guardar el RIR ejecuta docs/rir-rm.sql en Supabase","err"); });
   // Isométrico: se prescribe por segundos (y se registra tiempo, carga y dolor al ejecutarlo).
-  const toggleIso = (ex)=>w(async()=>{ const on=ex.protocol==="isometrico"; const upd=on?{protocol:""}:{protocol:"isometrico",...(secsOf(ex.reps)!=null&&/s|seg/i.test(String(ex.reps))?{}:{reps:"30s"})};
-    await sb.from("assigned_exercises").update(upd).eq("id",ex.id); notify(on?"Ya no es isométrico":"Isométrico ⏸️ (por segundos) ✓"); });
+  // Al quitarlo vuelve a las repeticiones de su ficha. Si lo es por su nombre, se cambia en su ficha.
+  const [ficha,setFicha]=React.useState(null); // ficha del ejercicio abierta
+  const toggleIso = (ex)=>{ const sw=isoSwitch(ex);
+    if(sw.locked){ if(window.confirm(isoLockMsg(ex.exercise_name))) setFicha(ex.exercise_name); return; }
+    w(async()=>{ const extra=sw.on?{}:reload(ex,sw.patch.reps,ex.rir);
+      const {error}=await sb.from("assigned_exercises").update({...sw.patch,...extra,...(ex.done?{}:{actual_reps:null})}).eq("id",ex.id);
+      if(error) return notify("No se pudo guardar el cambio","err");
+      notify(sw.on?`⏸️ Isométrico · ${sw.patch.reps} ✓`:`🔁 Por repeticiones · ${sw.patch.reps} ✓`); }); };
   // ── WOD: bloques metabólicos editables y orden de ejercicios ──
   const blocks = wodBlocks(exs);
   const inBlock = new Set(blocks.flatMap(b=>b.rows.map(r=>r.id)));
@@ -5967,10 +5983,13 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
                     <span style={{display:"flex",alignItems:"center",gap:6}}><span style={{flex:1,minWidth:0,fontSize:13,fontWeight:700,color:"#0f172a"}}>{ex.exercise_name}</span><span style={{fontSize:11,color:"#0284c7",fontWeight:700,flexShrink:0}}>🔄 Cambiar</span></span>
                     <span style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",marginTop:3}}><MuscleTags name={ex.exercise_name}/><CxTag name={ex.exercise_name}/><span style={{fontSize:10,color:"#64748b"}}>{equipTxt(ex.exercise_name)||""}</span>{isIsoRow(ex)&&<span style={{fontSize:9,fontWeight:800,color:"#0369a1"}}>⏸️ ISO{isoHint(ex.exercise_name)?` · 🩹 ${isoHint(ex.exercise_name)}`:""}</span>}</span>
                   </button>
-                  <button className="btn ghost" title="Cargas y evolución de este ejercicio" onClick={()=>openExHistory(client,ex.exercise_name)} style={{padding:"6px 8px",fontSize:12}}>📈</button>
-                  <button className="btn ghost" title={ex.protocol==="isometrico"?"Quitar isométrico":"Hacer isométrico (por segundos)"} disabled={saving} onClick={()=>toggleIso(ex)} style={{padding:"6px 8px",fontSize:12,fontWeight:800,...(ex.protocol==="isometrico"?{background:"#e0ecfb",border:"1px solid #93c5fd",color:"#0369a1"}:{})}}>⏸️</button>
-                  <button className="btn danger" style={{padding:"6px 9px"}} disabled={saving} onClick={()=>remove(ex)}>✕</button>
+                  <button className="btn danger" style={{padding:"6px 9px"}} title="Quitar de la sesión" disabled={saving} onClick={()=>remove(ex)}>✕</button>
                 </div>
+                {(()=>{ const iso=isIsoRow(ex); return <div data-exacts={ex.id} style={{display:"flex",gap:6,alignItems:"center",marginBottom:6,flexWrap:"wrap"}}>
+                  <button className="btn ghost" title="Cargas y evolución de este ejercicio" onClick={()=>openExHistory(client,ex.exercise_name)} style={{padding:"6px 8px",fontSize:12}}>📈</button>
+                  <button className="btn ghost" data-isotoggle={ex.id} aria-pressed={iso} title={iso?"Pasar a repeticiones":"Pasar a isométrico (por segundos)"} disabled={saving} onClick={()=>toggleIso(ex)} style={{padding:"6px 9px",fontSize:11.5,fontWeight:800,...(iso?{background:"#e0ecfb",border:"1px solid #93c5fd",color:"#0369a1"}:{})}}>⏸️ Isométrico</button>
+                  <button className="btn ghost" data-exficha={ex.exercise_name} title="Ficha del ejercicio: formato, series por defecto, técnica… y aplicarlo a todos sus entrenos" onClick={()=>setFicha(ex.exercise_name)} style={{padding:"6px 9px",fontSize:11.5,fontWeight:800}}>✏️ Ficha</button>
+                </div>; })()}
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
                   <div><span className="lbl" style={{fontSize:9}}>SERIES</span><input data-sef="sets" key={ex.id+"|s|"+(ex.sets??"")} type="number" inputMode="numeric" className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.sets??""} onBlur={e=>{ const v=parseInt(e.target.value,10); if(!(v>0)){ e.target.value=ex.sets??""; return; } if(v!==Number(ex.sets)) setField(ex,"sets",v); }}/></div>
                   <div><span className="lbl" style={{fontSize:9}}>{isIsoRow(ex)?"SEGUNDOS":"REPS"}</span><input key={ex.id+"|"+(ex.reps||"")} className="inp" style={{padding:"6px 8px",fontSize:12}} defaultValue={ex.reps} placeholder={isIsoRow(ex)?"45s":""} onBlur={e=>setReps(ex,e.target.value)}/></div>
@@ -6040,6 +6059,7 @@ function SessionEditModal({client,date,assignedSessions,assignedExercises,client
       {timerWod&&<WodTimer wod={timerWod} onClose={()=>setTimerWod(null)}/>}
       {picker&&<ExercisePicker title={picker.mode==="swap"?"🔄 Cambiar ejercicio":"＋ Añadir ejercicio"} current={picker.mode==="swap"?picker.ex.exercise_name:null} loadAll={loadAll} notify={notify}
         onPick={(it)=>{ if(picker.mode==="swap"){ const ex=picker.ex; setPicker(null); swap(ex,it.name); } else addItem(it); }} onClose={()=>setPicker(null)}/>}
+      {ficha&&<ExerciseEditor name={ficha} notify={notify} loadAll={loadAll} onRenamed={setFicha} onClose={()=>setFicha(null)}/>}
     </div>
   );
 }
@@ -6829,7 +6849,7 @@ function ClientGestureNotes({client}){
 // segundos y kg/goma, pero no el dolor ni el tipo de carga (avisa una vez).
 let ISO_SQL_WARNED = false;
 const painColor = (p) => p==null?"#94a3b8":p<=3?"#15803d":p<=6?"#b45309":"#b91c1c";
-function IsoLogger({ex,clientId,client,clientWeights,notify,onDone,onSwap}){
+function IsoLogger({ex,clientId,client,clientWeights,notify,onDone,onSwap,onIso}){
   const init=()=>{ const hasKg=ex.actual_weight!=null||ex.prescribed_weight!=null;
     const mode=ex.load_type||(ex.load_band?"goma":(hasKg?(isBodyweight(ex.exercise_name)?"pckg":"kg"):"pc"));
     const s0=secsOf(ex.actual_reps), s1=secsOf(ex.reps);
@@ -6872,7 +6892,7 @@ function IsoLogger({ex,clientId,client,clientWeights,notify,onDone,onSwap}){
       <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:8}}>
         <ExPhoto name={ex.exercise_name} size={96} onClick={()=>openExPhoto(ex.exercise_name,ex)}/>
         <div style={{minWidth:0,flex:1}}>
-          <div style={{fontWeight:700,fontSize:13,color:"#0f172a"}}>{client?<ExName client={client} name={ex.exercise_name}/>:ex.exercise_name} {onSwap&&<button onClick={onSwap} title="Cambiar ejercicio" style={{border:"none",background:"none",color:"#0284c7",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>🔄</button>}</div>
+          <div style={{fontWeight:700,fontSize:13,color:"#0f172a"}}>{client?<ExName client={client} name={ex.exercise_name}/>:ex.exercise_name} {onSwap&&<button onClick={onSwap} title="Cambiar ejercicio" style={{border:"none",background:"none",color:"#0284c7",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>🔄</button>}{onIso&&<button type="button" data-isotoggle={ex.id} aria-pressed="true" onClick={onIso} title="Pasar a repeticiones" aria-label={`Pasar ${ex.exercise_name} a repeticiones`} style={{border:"1px solid #93c5fd",background:"#e0ecfb",color:"#0369a1",borderRadius:8,cursor:"pointer",fontSize:11,fontWeight:800,padding:"1px 6px",marginLeft:3,fontFamily:"inherit"}}>⏸️ ISO</button>}</div>
           <div style={{display:"flex",gap:5,alignItems:"center",flexWrap:"wrap",marginTop:3}}>
             <span style={{fontSize:9,fontWeight:800,color:"#0369a1",background:"#e0ecfb",border:"1px solid #bcd3ee",borderRadius:20,padding:"1px 7px"}}>⏸️ ISOMÉTRICO</span>
             {hint&&<span style={{fontSize:9,fontWeight:700,color:"#7c3aed",background:"#f3ecfb",border:"1px solid #e0d2f5",borderRadius:20,padding:"1px 7px"}}>🩹 {hint}</span>}
@@ -7033,13 +7053,23 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
   };
 
   const [picker,setPicker]=React.useState(null); // {mode:"swap",row} | {mode:"add"}
+  // ⏸️ En mitad del entreno: pasar un ejercicio a isométrico (por segundos) o devolverlo a repeticiones.
+  const [ficha,setFicha]=React.useState(null);
+  const isoRow=async(row)=>{ const sw=isoSwitch({exercise_name:row.name,reps:row.reps,protocol:row.protocol});
+    if(sw.locked){ if(window.confirm(isoLockMsg(row.name))) setFicha(row.name); return; }
+    touchedAt.current[row.id]=Date.now();
+    const {error}=await sb.from("assigned_exercises").update({...sw.patch,...(row.done?{}:{actual_reps:null})}).eq("id",row.id);
+    if(error) return notify("No se pudo cambiar el formato","err");
+    setRows(rs=>rs.map(x=>x.id===row.id?{...x,protocol:sw.patch.protocol,reps:sw.patch.reps,r:x.done?x.r:sw.patch.reps}:x));
+    if(loadAll) loadAll();
+    notify(sw.on?`⏸️ ${row.name}: isométrico · ${sw.patch.reps}`:`🔁 ${row.name}: por repeticiones · ${sw.patch.reps}`); };
   const cwOf=(name,reps,rir,proto)=>{ const r=rmLoad(client,name,reps,{rir,hist:rmHist,proto}); if(r) return r.kg; const x=(clientWeights||[]).find(w=>w.client_id===client.id&&(w.exercise_name||"").toLowerCase()===String(name).toLowerCase()); return x?x.weight:null; };
   const swapRow=async(row,it)=>{ const upd=bandSwap({exercise_name:it.name,prescribed_weight:cwOf(it.name,row.reps,(baseExs.find(e=>e.id===row.id)||{}).rir,row.protocol),actual_weight:null,load_band:null},client.id,date), pw=upd.prescribed_weight; const {error}=await sb.from("assigned_exercises").update(upd).eq("id",row.id); if(error) return notify("No se pudo cambiar","err");
     setRows(rs=>rs.map(x=>x.id===row.id?{...x,name:it.name,prescribed:pw,w:pw!=null?pw:"",band:upd.load_band||"",mode:(upd.load_band||(isBodyweight(it.name)&&pw==null))?"goma":"kg"}:x)); notify(upd.load_band?`Ejercicio cambiado ✓ · ${bandLabel(upd.load_band)} (la de la última vez)`:"Ejercicio cambiado ✓"); };
-  const addRow=async(it)=>{ if(!sess) return; const pw=cwOf(it.name,it.reps||"10-12"); const {data,error}=await sb.from("assigned_exercises").insert(bandRow({session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:pw,order_index:baseExs.length+rows.length})).select().single();
+  const addRow=async(it)=>{ if(!sess) return; const pw=cwOf(it.name,it.reps||"10-12"); const {data,error}=await sb.from("assigned_exercises").insert(bandRow(isoByFicha({session_id:sess.id,exercise_name:it.name,sets:parseInt(it.sets)||3,reps:it.reps||"10-12",rest_seconds:parseInt(it.rest)||90,protocol:isIsoRow({exercise_name:it.name,reps:it.reps})?"isometrico":"",notes:it.notes||"",prescribed_weight:pw,order_index:baseExs.length+rows.length}))).select().single();
     if(error||!data) return notify("No se pudo añadir","err");
     addedAt.current[data.id]=Date.now(); if(loadAll) loadAll();
-    setRows(rs=>[...rs,{id:data.id,name:data.exercise_name,sets:data.sets,reps:data.reps,protocol:"",prescribed:data.prescribed_weight,w:data.prescribed_weight!=null?data.prescribed_weight:"",r:data.reps||"",band:data.load_band||"",mode:(data.load_band||(isBodyweight(it.name)&&data.prescribed_weight==null))?"goma":"kg",done:false}]); notify("Ejercicio añadido ✓"); };
+    setRows(rs=>[...rs,{id:data.id,name:data.exercise_name,sets:data.sets,reps:data.reps,protocol:data.protocol||"",rest:data.rest_seconds,prescribed:data.prescribed_weight,w:data.prescribed_weight!=null?data.prescribed_weight:"",r:data.reps||"",band:data.load_band||"",mode:(data.load_band||(isBodyweight(it.name)&&data.prescribed_weight==null))?"goma":"kg",done:false}]); notify("Ejercicio añadido ✓"); };
   const finalizar=async()=>{
     setSaving(true);
     if(sess) await sb.from("assigned_sessions").update({status:"done"}).eq("id",sess.id);
@@ -7062,7 +7092,7 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
   useExecShell(shell);
   const salir=onClose, fsRef=React.useRef(null);
   // Esc sale (si no hay un menú o selector abierto encima).
-  const subOpen=!!(mvMenu||dayFor||picker||timerWod);
+  const subOpen=!!(mvMenu||dayFor||picker||timerWod||ficha);
   React.useEffect(()=>{ onProgress&&onProgress(client.id,rows.filter(r=>r.done).length,rows.length); },[rows]);
   React.useEffect(()=>{ if(subOpen||!active) return; const k=(e)=>{ if(e.key==="Escape"&&!document.querySelector('[role="menu"]')&&!(fsRef.current&&fsRef.current.querySelector('.ovl'))) salir(); }; window.addEventListener("keydown",k); return ()=>window.removeEventListener("keydown",k); },[subOpen,active]);
   const pct=rows.length?Math.round(hechos/rows.length*100):0;
@@ -7120,14 +7150,14 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
           :<div style={{display:"flex",flexDirection:"column",gap:10}}>
             {rows.map(row=>isIsoRow({exercise_name:row.name,reps:row.reps,protocol:row.protocol})
               ?<div key={row.id+"|"+row.name} style={{display:"flex",gap:6}}>{grip(row)}<div style={{flex:1,minWidth:0}}><IsoLogger ex={{...(baseExs.find(e=>e.id===row.id)||{}),id:row.id,exercise_name:row.name,sets:row.sets,reps:row.reps,protocol:row.protocol}} clientId={client.id} client={client} clientWeights={clientWeights} notify={notify}
-                  onDone={(d)=>setField(row.id,"done",d)} onSwap={()=>setPicker({mode:"swap",row})}/></div></div>
+                  onDone={(d)=>setField(row.id,"done",d)} onSwap={()=>setPicker({mode:"swap",row})} onIso={()=>isoRow(row)}/></div></div>
               :(
               <div key={row.id} data-exrow={row.id} style={{background:row.done?"#eef8dd":"#f8fafc",border:`1px solid ${row.done?"#cbe8a4":"#e6ebf3"}`,borderRadius:12,padding:"10px 12px"}}>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:8}}>
                   {grip(row)}
                   <ExPhoto name={row.name} size={96} onClick={()=>openExPhoto(row.name,{...(baseExs.find(e=>e.id===row.id)||{}),sets:row.sets,reps:row.reps,protocol:row.protocol,prescribed_weight:row.mode==="goma"?null:row.prescribed,load_band:row.mode==="goma"?row.band:null,rest_seconds:row.rest})}/>
                   <div style={{minWidth:0,flex:1}}>
-                    <div style={{fontWeight:700,fontSize:13,color:"#0f172a"}}><ExName client={client} name={row.name}/> <button onClick={()=>setPicker({mode:"swap",row})} title="Cambiar ejercicio" style={{border:"none",background:"none",color:"#0284c7",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>🔄</button><button type="button" data-rmex={row.id} onClick={()=>removeRow(row)} title="Quitar de esta sesión" aria-label={`Quitar ${row.name} de esta sesión`} style={{border:"none",background:"none",color:"#dc2626",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>🗑</button></div>
+                    <div style={{fontWeight:700,fontSize:13,color:"#0f172a"}}><ExName client={client} name={row.name}/> <button onClick={()=>setPicker({mode:"swap",row})} title="Cambiar ejercicio" style={{border:"none",background:"none",color:"#0284c7",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>🔄</button><button type="button" data-isotoggle={row.id} aria-pressed="false" onClick={()=>isoRow(row)} title="Pasar a isométrico (por segundos)" aria-label={`Pasar ${row.name} a isométrico`} style={{border:"none",background:"none",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>⏸️</button><button type="button" data-rmex={row.id} onClick={()=>removeRow(row)} title="Quitar de esta sesión" aria-label={`Quitar ${row.name} de esta sesión`} style={{border:"none",background:"none",color:"#dc2626",cursor:"pointer",fontSize:12,fontWeight:700,padding:"0 2px"}}>🗑</button></div>
                   </div>
                   <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4}}>
                     <RestButton secs={row.rest} label={row.name} style={{padding:"3px 9px",fontSize:11,borderRadius:20}}/>
@@ -7173,6 +7203,7 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
       {timerWod&&<WodTimer wod={timerWod} onClose={()=>setTimerWod(null)} onSave={async(res)=>{ const r=timerWod.header||timerWod.rows[0]; const {error}=await sb.from("assigned_exercises").update({actual_reps:res,done:true,done_at:new Date().toISOString()}).eq("id",r.id); notify(error?"No se pudo guardar el resultado":"Resultado del WOD guardado ✓",error?"err":undefined); await loadAll(); }}/>}
       {picker&&<ExercisePicker title={picker.mode==="swap"?"🔄 Cambiar ejercicio":"＋ Añadir ejercicio"} current={picker.mode==="swap"?picker.row.name:null} loadAll={loadAll} notify={notify}
         onPick={async(it)=>{ const p=picker; setPicker(null); if(p.mode==="swap") await swapRow(p.row,it); else await addRow(it); }} onClose={()=>setPicker(null)}/>}
+      {ficha&&<ExerciseEditor name={ficha} notify={notify} loadAll={loadAll} onRenamed={setFicha} onClose={()=>setFicha(null)}/>}
     </div>
   );
 }
@@ -8015,8 +8046,16 @@ function ExerciseEditor({name,notify,onClose,onRenamed,loadAll}){
   const [cur,setCur]=React.useState(name); // si se renombra, la ficha sigue abierta con el nombre nuevo
   const mt=exMetaOf(cur)||{}, own=CUSTOM_EX[exKey(cur)], cat0=exerciseCatalog().find(x=>x.name===cur)||{};
   const [nm,setNm]=React.useState(cur), [mus,setMus]=React.useState(()=>musclesOf(cur).slice()), [cat,setCat]=React.useState(()=>patternOf(cur)||""), [cx,setCx]=React.useState(()=>complexityOf(cur));
-  const [sets,setSets]=React.useState(String(cat0.sets||3)), [reps,setReps]=React.useState(String(cat0.reps||"10-12")), [rest,setRest]=React.useState(String(cat0.rest||60));
+  const [sets,setSets]=React.useState(String(cat0.sets||mt.sets||3)), [reps,setReps]=React.useState(String(cat0.reps||mt.reps||"10-12")), [rest,setRest]=React.useState(String(cat0.rest||mt.rest||60));
   const [desc,setDesc]=React.useState(mt.desc||(own&&own.desc)||""), [busy,setBusy]=React.useState(false);
+  const reloadAll=loadAll||ASG.reload;
+  // Formato: «auto» = según su nombre (plancha, wall sit, hold…) · «iso» = isométrico por segundos · «reps» = repeticiones.
+  const [fmt,setFmt]=React.useState(()=>mt.iso===true?"iso":mt.iso===false?"reps":"auto");
+  const libRow=Object.values(EXERCISE_LIBRARY).flat().find(x=>x[0]===exBase(cur));
+  const autoIso=isoOf({exercise_name:cur,reps:libRow?libRow[2]:""},null), isoSel=fmt==="auto"?autoIso:fmt==="iso";
+  const pickFmt=(f)=>{ setFmt(f); const iso=f==="auto"?autoIso:f==="iso"; if(iso&&!isSecReps(reps)) setReps("30s"); else if(!iso&&isSecReps(reps)) setReps(repsFor(cur)); };
+  // «30» o «30-45» en un isométrico son segundos.
+  const repsVal=()=>{ const t=reps.trim(); return isoSel&&/^\d+(\s*-\s*\d+)?$/.test(t)?t+"s":t; };
   const imgs=exMediaOf(cur).filter(m=>m.kind==="image");
   const chip=(on,txt,onClick,key)=><button key={key||txt} type="button" aria-pressed={on} onClick={onClick} style={{fontSize:12,fontWeight:700,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#334155"}}>{txt}</button>;
   const H=({t})=><div style={{fontSize:12,fontWeight:800,color:"#64748b",letterSpacing:.4,margin:"14px 0 6px"}}>{t}</div>;
@@ -8026,9 +8065,44 @@ function ExerciseEditor({name,notify,onClose,onRenamed,loadAll}){
     if(r.error) return notify&&notify(r.error,"err");
     const tot=Object.values(r.count||{}).reduce((a,b)=>a+(b||0),0); setCur(n); onRenamed&&onRenamed(n); loadAll&&loadAll();
     notify&&notify(`Nombre cambiado ✓${tot?` · actualizado en ${tot} registro${tot>1?"s":""}`:""}`); };
-  const save=async()=>{ setBusy(true);
-    const r=await saveExMeta(cur,{muscles:mus,cat:cat||null,cx:cx||null,sets:parseInt(sets)||null,reps:reps.trim()||null,rest:parseInt(rest)||null,desc:desc.trim()||null}); setBusy(false);
-    if(r.error) return notify&&notify("No se pudo guardar: "+r.error,"err"); notify&&notify(`${cur} guardado ✓`); };
+  const saveFicha=async()=>{ const before=exIsoPref(cur), rv=repsVal(); if(rv!==reps) setReps(rv);
+    const r=await saveExMeta(cur,{muscles:mus,cat:cat||null,cx:cx||null,sets:parseInt(sets)||null,reps:rv||null,rest:parseInt(rest)||null,desc:desc.trim()||null,iso:fmt==="auto"?null:fmt==="iso"});
+    if(r.error){ notify&&notify("No se pudo guardar: "+r.error,"err"); return false; }
+    if(exIsoPref(cur)!==before&&reloadAll) reloadAll(); // cambia cómo se ven sus filas (isométrico o no)
+    return true; };
+  const save=async()=>{ setBusy(true); const ok=await saveFicha(); setBusy(false); if(ok) notify&&notify(`${cur} guardado ✓`); };
+  // ── Aplicar a lo ya creado: entrenos pendientes (de hoy en adelante y sin hacer) y plantillas.
+  // Lo hecho y lo de días pasados no se toca; los kg de cada cliente tampoco.
+  const [pick,setPick]=React.useState({fmt:true,sets:false,reps:false,rest:false});
+  const pend=React.useMemo(()=>{ const k=exKey(cur), byId=new Map((ASG.list||[]).map(a=>[a.id,a]));
+    const ok=(e)=>exKey(e.exercise_name)===k&&!isWodHeader(e)&&!META_PROTOS.includes(e.protocol);
+    const rows=(ASG.ex||[]).filter(e=>{ if(e.done||!ok(e)) return false; const a=byId.get(e.session_id); return !!a&&a.date>=TODAY&&a.status!=="done"&&a.status!=="completed"; });
+    const tpl=(ASG.tpl||[]).filter(ok);
+    return {rows,tpl,clients:new Set(rows.map(e=>byId.get(e.session_id).client_id)).size,tpls:new Set(tpl.map(e=>e.template_id)).size}; },[cur,ASG.ex,ASG.list,ASG.tpl,busy]);
+  const togPick=(k)=>setPick(p=>{ const on=!p[k], n={...p,[k]:on}; if(k==="reps"&&on) n.fmt=true; if(k==="fmt"&&!on) n.reps=false; return n; });
+  const applyAll=async()=>{ const n=pend.rows.length, m=pend.tpl.length; if(!n&&!m) return;
+    const rv=repsVal(), setsN=parseInt(sets)||null, restN=parseInt(rest), iso=isoSel;
+    const what=[pick.fmt&&(iso?"formato isométrico (por segundos)":"formato por repeticiones"),pick.sets&&setsN&&`${setsN} series`,pick.reps&&rv&&(iso?`${rv}`:`${rv} reps`),pick.rest&&!isNaN(restN)&&`${restN} s de descanso`].filter(Boolean);
+    if(!what.length) return notify&&notify("Elige qué quieres cambiar","err");
+    if(!window.confirm(`¿Poner ${what.join(", ")} a «${cur}» en ${n} entreno${n!==1?"s":""} pendiente${n!==1?"s":""} y en ${pend.tpls} plantilla${pend.tpls!==1?"s":""}?\n\nLos entrenos ya hechos o de días pasados no se tocan.`)) return;
+    setBusy(true);
+    if(!(await saveFicha())){ setBusy(false); return; }
+    const secs=isSecReps(rv)?rv:"30s", nreps=!isSecReps(rv)&&repsLow(rv)!=null?rv:repsFor(cur);
+    const patchOf=(r)=>{ const p={};
+      if(pick.fmt){ if(iso&&!isIsoRow(r)) p.protocol="isometrico"; if(!iso&&r.protocol==="isometrico") p.protocol="";
+        const was=r.protocol==="isometrico"||isSecReps(r.reps), nr=pick.reps&&rv?rv:iso?(isSecReps(r.reps)?r.reps:secs):(was?nreps:r.reps);
+        if(String(r.reps||"")!==String(nr||"")) p.reps=nr; }
+      if(pick.sets&&setsN&&Number(r.sets)!==setsN) p.sets=setsN;
+      if(pick.rest&&!isNaN(restN)&&Number(r.rest_seconds)!==restN) p.rest_seconds=restN;
+      return p; };
+    const groups=new Map(), put=(tb,r)=>{ const p=patchOf(r); if(!Object.keys(p).length) return; const key=tb+"|"+JSON.stringify(p); if(!groups.has(key)) groups.set(key,{tb,p,ids:[]}); groups.get(key).ids.push(r.id); };
+    pend.rows.forEach(r=>put("assigned_exercises",r)); pend.tpl.forEach(r=>put("template_exercises",r));
+    let nA=0, nT=0, err=null;
+    for(const g of groups.values()){ for(let i=0;i<g.ids.length&&!err;i+=100){ const r=await sb.from(g.tb).update(g.p).in("id",g.ids.slice(i,i+100)).select("id");
+      if(r.error){ err=r.error; break; } const c=(r.data||[]).length; if(g.tb==="assigned_exercises") nA+=c; else nT+=c; } if(err) break; }
+    if(reloadAll) await reloadAll(); setBusy(false);
+    if(err) return notify&&notify("No se pudo aplicar: "+(err.message||err),"err");
+    notify&&notify(nA||nT?`Aplicado ✓ · ${nA} entreno${nA!==1?"s":""} y ${nT} fila${nT!==1?"s":""} de plantillas`:"Ya estaba todo así ✓"); };
   const setMain=async(url)=>{ setBusy(true); const r=await saveExMeta(cur,{photo:url||null}); setBusy(false); if(r.error) return notify&&notify("No se pudo guardar la foto","err"); notify&&notify(url?"Foto principal cambiada ✓":"Vuelve la foto del banco ✓"); };
   return ReactDOM.createPortal(<div className="ovl" style={{zIndex:1800}} onClick={onClose}>
     <div className="mdl fade" role="dialog" aria-label={`Editar ${cur}`} data-exeditor={cur} onClick={e=>e.stopPropagation()} style={{maxWidth:560,maxHeight:"92vh",overflowY:"auto"}}>
@@ -8059,10 +8133,32 @@ function ExerciseEditor({name,notify,onClose,onRenamed,loadAll}){
       <div style={{display:"flex",gap:5}}>{[1,2,3].map(n=>chip(cx===n,CX_NAME[n].charAt(0).toUpperCase()+CX_NAME[n].slice(1),()=>setCx(n),"cx"+n))}</div>
       <ExEquipEditor key={cur} name={cur} coach notify={notify}/>
       <H t="🔁 POR DEFECTO AL AÑADIRLO"/>
+      <div style={{fontSize:11.5,color:"#475569",marginBottom:5}}>Formato</div>
+      <div style={{display:"flex",gap:5,flexWrap:"wrap",alignItems:"center",marginBottom:4}}>
+        {[["reps","🔁 Repeticiones",!isoSel],["iso","⏸️ Isométrico (segundos)",isoSel]].map(([f,t,on])=><button key={f} type="button" data-exfmt={f} aria-pressed={on} onClick={()=>pickFmt(f)}
+          style={{fontSize:12,fontWeight:700,padding:"6px 11px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?(f==="iso"?"#0369a1":"#0284c7"):"#dbe2ec"}`,background:on?(f==="iso"?"#0369a1":"#0284c7"):"#fff",color:on?"#fff":"#334155"}}>{t}</button>)}
+        {fmt!=="auto"?<button type="button" data-exfmt="auto" onClick={()=>pickFmt("auto")} title="Que lo decida su nombre (plancha, wall sit, hold…)" style={{fontSize:11,fontWeight:700,padding:"5px 9px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:"1px dashed #cbd5e1",background:"#fff",color:"#64748b"}}>↺ Automático</button>
+          :<span style={{fontSize:10.5,color:"#94a3b8"}}>automático (según su nombre)</span>}
+      </div>
+      <div style={{fontSize:10.5,color:"#64748b",marginBottom:8,lineHeight:1.4}}>{isoSel?"Se prescribe por segundos y en el entreno se cronometra y se apunta la carga y el dolor.":"Se prescribe por series y repeticiones, con kg, RIR y método."}</div>
       <div style={{display:"flex",gap:6}}>
         <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>Series<input className="inp" data-exed="sets" inputMode="numeric" value={sets} onChange={e=>setSets(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
-        <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>Reps / tiempo<input className="inp" data-exed="reps" value={reps} onChange={e=>setReps(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
+        <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>{isoSel?"Segundos":"Reps"}<input className="inp" data-exed="reps" value={reps} placeholder={isoSel?"30s":"10-12"} onChange={e=>setReps(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
         <label style={{flex:1,fontSize:11,color:"#64748b",fontWeight:700}}>Descanso (s)<input className="inp" data-exed="rest" inputMode="numeric" value={rest} onChange={e=>setRest(e.target.value)} style={{marginTop:3,padding:"7px 9px"}}/></label>
+      </div>
+      <H t="🔁 APLICAR A LO YA CREADO"/>
+      <div data-exapply style={{background:"#f8fbff",border:"1px solid #bcd3ee",borderRadius:12,padding:"10px 12px"}}>
+        {pend.rows.length||pend.tpl.length
+          ?<div style={{fontSize:12,color:"#334155",lineHeight:1.45}}>Está en <b>{pend.rows.length} entreno{pend.rows.length!==1?"s":""} pendiente{pend.rows.length!==1?"s":""}</b>{pend.clients?` (${pend.clients} cliente${pend.clients!==1?"s":""})`:""} y en <b>{pend.tpls} plantilla{pend.tpls!==1?"s":""}</b>. Cambia lo de arriba y ponlo en todos de una vez:</div>
+          :<div style={{fontSize:12,color:"#64748b"}}>No está en ningún entreno pendiente ni en plantillas.</div>}
+        {(pend.rows.length>0||pend.tpl.length>0)&&<>
+          <div style={{display:"flex",gap:5,flexWrap:"wrap",marginTop:8}}>
+            {[["fmt",isoSel?"⏸️ Formato isométrico":"🔁 Formato repeticiones"],["sets",`Series: ${sets||"—"}`],["reps",`${isoSel?"Segundos":"Reps"}: ${repsVal()||"—"}`],["rest",`Descanso: ${rest||"—"} s`]].map(([k,t])=>{ const on=!!pick[k]; return(
+              <button key={k} type="button" data-applypick={k} aria-pressed={on} onClick={()=>togPick(k)} style={{fontSize:11.5,fontWeight:700,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#16a34a":"#dbe2ec"}`,background:on?"#e2f4e8":"#fff",color:on?"#15803d":"#475569"}}>{on?"✓ ":""}{t}</button>); })}
+          </div>
+          <button type="button" data-exed="apply" className="btn sky" disabled={busy||!Object.values(pick).some(Boolean)} onClick={applyAll} style={{width:"100%",marginTop:9,padding:10,justifyContent:"center",fontWeight:800,fontSize:12.5}}>{busy?"Aplicando…":`Guardar y aplicar a ${pend.rows.length} entreno${pend.rows.length!==1?"s":""} y ${pend.tpls} plantilla${pend.tpls!==1?"s":""}`}</button>
+          <div style={{fontSize:10.5,color:"#94a3b8",marginTop:5,lineHeight:1.4}}>No toca los entrenos ya hechos ni los de días pasados, ni los kg de cada cliente.</div>
+        </>}
       </div>
       <H t="📝 TÉCNICA Y CONSEJOS"/>
       <textarea className="inp" data-exed="desc" rows={3} value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Cómo se hace, puntos clave, errores típicos… (lo ven tus clientes al ver la foto)" style={{padding:"8px 10px",fontSize:12.5,resize:"vertical"}}/>
@@ -9657,7 +9753,7 @@ function VacationCoach({client,allClients,assignedSessions,assignedExercises,loa
       if(ins.error) ins=await sb.from("assigned_sessions").insert({client_id:c.id,date:d,status:"pending"}).select().single();
       if(ins.error||!ins.data){ err=ins.error||"sin permiso"; break; }
       const rows=R.ex.map((e,j)=>({session_id:ins.data.id,exercise_name:e.name,sets:e.sets,reps:e.reps,rest_seconds:e.rest,order_index:j,prescribed_weight:null,
-        protocol:isIsoRow({exercise_name:e.name,reps:e.reps})?"isometrico":"",notes:[j===0?`🏖️ ${R.t}`:"",e.note].filter(Boolean).join(" · ")}));
+        protocol:isIsoRow({exercise_name:e.name,reps:e.reps})?"isometrico":"",notes:[j===0?`🏖️ ${R.t}`:"",e.note].filter(Boolean).join(" · ")})).map(r=>isoByFicha(r));
       const r2=await sb.from("assigned_exercises").insert(rows); if(r2.error){ err=r2.error; break; } made++; }
     const r=await sb.from("clients").update({profile:{...profileOf(c),vacation_plan:plan}}).eq("id",c.id).select("id");
     if(r.error||(Array.isArray(r.data)&&!r.data.length)) err=r.error||"sesión caducada";
@@ -13255,7 +13351,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
               rest_seconds:e[3], protocol:tp.protocol||"", is_main:!!e[4], notes:"", order_index:i,
             }));
           });
-          if(exRows.length){ const {error:ee}=await sb.from("template_exercises").insert(exRows); if(ee){ notify("Error en ejercicios: "+ee.message,"err"); setGenMacro(false); return; } }
+          if(exRows.length){ const {error:ee}=await sb.from("template_exercises").insert(exRows.map(r=>isoByFicha(r))); if(ee){ notify("Error en ejercicios: "+ee.message,"err"); setGenMacro(false); return; } }
         }
       }
       await loadAll(); notify(`Macrociclo · ${GOAL_LABEL[goal]} generado ✓`);
@@ -13285,7 +13381,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
           rest_seconds:e[3], protocol:t.protocol||"", is_main:!!e[4], notes:"", order_index:i,
         }));
       });
-      const {error}=await sb.from("template_exercises").insert(exRows);
+      const {error}=await sb.from("template_exercises").insert(exRows.map(r=>isoByFicha(r)));
       if(error){ notify("Error al rellenar: "+error.message,"err"); setGenMacro(false); return; }
       await loadAll(); notify(`${vacias.length} plantilla(s) rellenadas ✓`);
     }catch(e){ notify("Error al rellenar plantillas","err"); }
@@ -14943,9 +15039,28 @@ function prescribeRows(routine,{client,blk,date,clientWeights,assignedSessions,a
 }
 // Inserta ejercicios; si falta la columna del RIR (docs/rir-rm.sql) los guarda sin él.
 // Devuelve {error}: null si se guardaron (con o sin las columnas opcionales).
+// ── FORMATO: ISOMÉTRICO (POR SEGUNDOS) O REPETICIONES ──
+// Segundos por defecto al pasar un ejercicio a isométrico (los de su ficha si ya van por tiempo).
+const isoSecsFor = (name) => { const mt=exMetaOf(name); if(mt&&isSecReps(mt.reps)) return String(mt.reps);
+  const c=exerciseCatalog().find(x=>x.name===name); return c&&isSecReps(c.reps)?String(c.reps):"30s"; };
+// Repeticiones por defecto al devolverlo a repeticiones (las de su ficha o las de la biblioteca).
+const repsFor = (name) => { const ok=(r)=>r!=null&&!isSecReps(r)&&repsLow(r)!=null, mt=exMetaOf(name); if(mt&&ok(mt.reps)) return String(mt.reps);
+  const c=exerciseCatalog().find(x=>x.name===name); if(c&&ok(c.reps)) return String(c.reps);
+  const lib=Object.values(EXERCISE_LIBRARY).flat().find(x=>x[0]===exBase(name)); return lib&&ok(lib[2])?String(lib[2]):"10-12"; };
+// Pasa una fila (de un entreno) a isométrico o la devuelve a repeticiones.
+// {patch} = lo que hay que guardar · {locked:true} = sigue siendo isométrico por su nombre: se cambia en su ficha.
+const isoSwitch = (ex) => { const name=ex.exercise_name||ex.name||"";
+  if(!isIsoRow(ex)) return {on:true,patch:{protocol:"isometrico",reps:isSecReps(ex.reps)?String(ex.reps):isoSecsFor(name)}};
+  const patch={protocol:ex.protocol==="isometrico"?"":(ex.protocol||""),reps:repsFor(name)};
+  return isIsoRow({...ex,...patch})?{on:false,locked:true}:{on:false,patch}; };
+// Aviso cuando una fila no se puede pasar a repeticiones porque lo es por su nombre o su ficha.
+const isoLockMsg = (name) => `«${name}» es isométrico ${exIsoPref(name)===true?"según su ficha":"por su nombre"}.\n\n¿Abrir su ficha para pasarlo a repeticiones?`;
+// Marcado como isométrico en su ficha: entra por segundos aunque venga de una rutina o plantilla con repeticiones.
+const isoByFicha = (r) => (!r||exIsoPref(r.exercise_name)!==true||r.protocol==="isometrico"||isWodHeader(r)||META_PROTOS.includes(r.protocol))?r
+  :{...r,protocol:"isometrico",reps:isSecReps(r.reps)?String(r.reps):isoSecsFor(r.exercise_name)};
 async function insertExRows(rows0, ctx){
   if(!rows0.length) return {error:null};
-  rows0=rows0.map(r=>{ const n=exRenamed(r.exercise_name); return n!==r.exercise_name?{...r,exercise_name:n}:r; });
+  rows0=rows0.map(r=>{ const n=exRenamed(r.exercise_name); return isoByFicha(n!==r.exercise_name?{...r,exercise_name:n}:r); });
   const a0=(ASG.list||[]).find(a=>a.id===rows0[0].session_id)||{};
   const rows=withBandMemory(rows0,(ctx&&ctx.client_id)||a0.client_id,(ctx&&ctx.date)||a0.date);
   let r=await sb.from("assigned_exercises").insert(rows);
@@ -15409,6 +15524,7 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
   const [libSearch,setLibSearch] = React.useState("");
   const [libCat,setLibCat] = React.useState("Todos");
   const [picks,setPicks] = React.useState([]); // ejercicios en cola para añadir
+  const [ficha,setFicha] = React.useState(null); // ficha del ejercicio abierta
 
   // Los guardados van en fila (uno detrás de otro): así un cambio antiguo nunca pisa a uno nuevo.
   const queue = React.useRef(Promise.resolve());
@@ -15433,7 +15549,7 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
     return w(async()=>{
       const row={...newEx,exercise_name:name,sets,reps:String(newEx.reps||"").trim(),rest_seconds:isNaN(rest)?null:rest,
         protocol:newEx.protocol||template.protocol||"",template_id:template.id,order_index:await nextOrder()};
-      const {error}=await sb.from("template_exercises").insert(row);
+      const {error}=await sb.from("template_exercises").insert(isoByFicha(row));
       if(error) return notify("No se pudo añadir el ejercicio","err");
       setNewEx(NEW_TPL_EX);
       notify("Ejercicio añadido ✓");
@@ -15445,7 +15561,7 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
   const cats = ["Todos", ...Object.keys(EXERCISE_LIBRARY)];
   const libItems = Object.entries(EXERCISE_LIBRARY)
     .filter(([cat])=>libCat==="Todos"||cat===libCat)
-    .flatMap(([cat,list])=>list.map(x=>({cat,name:x[0],sets:x[1],reps:x[2],rest:x[3],main:x[4]})))
+    .flatMap(([cat,list])=>list.map(x=>{ const nm=exRenamed(x[0]), mt=exMetaOf(nm)||{}; return {cat,name:nm,sets:mt.sets||x[1],reps:mt.reps||x[2],rest:mt.rest||x[3],main:x[4]}; }))
     .filter(x=>!libSearch||x.name.toLowerCase().includes(libSearch.toLowerCase()));
 
   const togglePick = (item)=>setPicks(p=>{
@@ -15465,7 +15581,7 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
         protocol:template.protocol||"", is_main:!!x.main, notes:"",
         order_index:base+i,
       }));
-      const {error}=await sb.from("template_exercises").insert(rows);
+      const {error}=await sb.from("template_exercises").insert(rows.map(r=>isoByFicha(r)));
       if(error) return notify("No se pudieron añadir los ejercicios","err");
       notify(`${list.length} ejercicio(s) añadidos ✓`);
       setPicks([]);
@@ -15514,15 +15630,26 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
                   onSave={v=>updateEx(ex.id,"exercise_name",v)}/>
               </div>
               <div style={{display:"flex",gap:5,marginLeft:8}}>
-                <button style={{background:ex.is_main?"#fbf3df":"none",border:"1px solid #f5ecd0",borderRadius:6,color:ex.is_main?"#ca8a04":"#94a3b8",fontSize:10,padding:"3px 6px",cursor:"pointer"}} disabled={saving} onClick={()=>updateEx(ex.id,"is_main",!ex.is_main)}>★</button>
+                <button title="Ejercicio principal" style={{background:ex.is_main?"#fbf3df":"none",border:"1px solid #f5ecd0",borderRadius:6,color:ex.is_main?"#ca8a04":"#94a3b8",fontSize:10,padding:"3px 6px",cursor:"pointer"}} disabled={saving} onClick={()=>updateEx(ex.id,"is_main",!ex.is_main)}>★</button>
+                <button type="button" data-tplficha={ex.id} title="Ficha del ejercicio: formato (isométrico o reps), series por defecto, técnica… y aplicarlo a todos sus entrenos" style={{background:"none",border:"1px solid #cfd8e6",borderRadius:6,fontSize:10,padding:"3px 6px",cursor:"pointer"}} disabled={!String(ex.exercise_name||"").trim()} onClick={()=>setFicha(ex.exercise_name)}>✏️</button>
                 <button className="btn danger" style={{padding:"3px 7px"}} disabled={saving} onClick={()=>deleteEx(ex.id)}>✕</button>
               </div>
             </div>
+            {(()=>{ const iso=isIsoRow(ex); return <>
+            {iso&&<div style={{fontSize:9,fontWeight:800,color:"#0369a1",marginBottom:5}}>⏸️ ISOMÉTRICO · por segundos{isoHint(ex.exercise_name)?` · 🩹 ${isoHint(ex.exercise_name)}`:""}</div>}
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
               <div><span className="lbl" style={{fontSize:9}}>SERIES</span><DraftInput data-tplf="sets" kind="int" type="number" inputMode="numeric" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.sets} onSave={v=>updateEx(ex.id,"sets",v)}/></div>
-              <div><span className="lbl" style={{fontSize:9}}>REPS</span><DraftInput data-tplf="reps" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.reps} onSave={v=>updateEx(ex.id,"reps",v)}/></div>
+              <div><span className="lbl" style={{fontSize:9}}>{iso?"SEGUNDOS":"REPS"}</span><DraftInput data-tplf="reps" className="inp" style={{padding:"5px 7px",fontSize:12}} placeholder={iso?"30s":""} value={ex.reps} onSave={v=>updateEx(ex.id,"reps",v)}/></div>
               <div><span className="lbl" style={{fontSize:9}}>DESCANSO(s)</span><DraftInput data-tplf="rest" kind="int" allowEmpty type="number" inputMode="numeric" className="inp" style={{padding:"5px 7px",fontSize:12}} value={ex.rest_seconds} onSave={v=>updateEx(ex.id,"rest_seconds",v)}/></div>
             </div>
+            {isRmRow(ex)&&<div style={{display:"flex",alignItems:"center",gap:6,marginTop:6,flexWrap:"wrap"}}>
+              <span className="lbl" style={{fontSize:9,marginBottom:0}}>MÉTODO</span>
+              <select data-tplf="proto" value={PROTO_PICK[ex.protocol]?ex.protocol:"series_planas"} disabled={saving} onChange={e=>updateEx(ex.id,"protocol",e.target.value)} title={PROTOCOL_INFO[ex.protocol||"series_planas"]||""} style={{fontSize:12,fontWeight:700,border:"1px solid #cfd8e6",borderRadius:8,padding:"4px 8px",background:"#fff",color:"#0f172a"}}>
+                {Object.entries(PROTO_PICK).map(([k,l])=><option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>}
+            <DraftInput data-tplf="notes" allowEmpty className="inp" style={{padding:"5px 7px",fontSize:12,marginTop:6}} placeholder="Nota técnica (opcional)" value={ex.notes||""} onSave={v=>updateEx(ex.id,"notes",v||"")}/>
+            </>; })()}
             {ex.is_main&&<div style={{fontSize:10,color:"#ca8a04",marginTop:5}}>★ Ejercicio principal — se usará el peso base del cliente</div>}
           
               </div></div>; })()}
@@ -15602,6 +15729,7 @@ function TemplateEditorModal({template, exercises, onClose, loadAll, notify}) {
 
         <button className="btn ghost" style={{width:"100%",padding:10,marginTop:10,fontSize:13}} onClick={onClose}>Cerrar</button>
       </div>
+      {ficha&&<ExerciseEditor name={ficha} notify={notify} loadAll={loadAll} onRenamed={setFicha} onClose={()=>setFicha(null)}/>}
     </div>
   );
 }
