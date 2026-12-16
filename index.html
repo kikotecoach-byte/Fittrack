@@ -12773,6 +12773,8 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
   const [imgFile, setImgFile] = React.useState(null);
   const [imgPreview, setImgPreview] = React.useState(null);
   const [posting, setPosting] = React.useState(false);
+  const [zoomImg, setZoomImg] = React.useState(null); // foto abierta en grande
+  React.useEffect(()=>{ if(!zoomImg) return; const k=(e)=>{ if(e.key==="Escape") setZoomImg(null); }; window.addEventListener("keydown",k); return ()=>window.removeEventListener("keydown",k); },[zoomImg]);
 
   const handleImg = async(e) => {
     const inp = e.target, f0 = inp.files && inp.files[0];
@@ -12853,7 +12855,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
         </div>
         {imgPreview&&(
           <div style={{position:"relative",marginBottom:10}}>
-            <img src={imgPreview} style={{width:"100%",borderRadius:10,maxHeight:200,objectFit:"cover"}}/>
+            <img src={imgPreview} alt="Foto que vas a publicar" data-forumprev style={{display:"block",width:"100%",maxHeight:320,objectFit:"contain",borderRadius:10,background:"#0c0c10"}}/>
             <button onClick={()=>{setImgFile(null);setImgPreview(null);}} style={{position:"absolute",top:6,right:6,background:"rgba(0,0,0,.7)",border:"none",borderRadius:"50%",width:24,height:24,cursor:"pointer",color:"#fff",fontSize:12}}>✕</button>
           </div>
         )}
@@ -12891,7 +12893,9 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
                   {(coach||isMe)&&<button type="button" className="btn danger" aria-label="Borrar publicación" style={{fontSize:10,padding:"4px 8px"}} onClick={()=>delPost(post)}>🗑</button>}
                 </div>
                 {post.content&&<p style={{fontSize:13,color:"#64748b",lineHeight:1.55,marginBottom:post.image_url?10:8}}>{post.content}</p>}
-                {post.image_url&&<img src={post.image_url} style={{width:"100%",borderRadius:10,maxHeight:260,objectFit:"cover",marginBottom:8}}/>}
+                {/* La foto entera, con su encuadre: si es muy alta se ve más pequeña (con bandas a los lados), nunca recortada. Toca para verla en grande. */}
+                {post.image_url&&<img src={post.image_url} alt={`Foto de ${byCoach?"Coach":post.client_name}`} data-postimg loading="lazy" title="Toca para verla en grande" onClick={()=>setZoomImg(post.image_url)}
+                  style={{display:"block",width:"100%",height:"auto",maxHeight:"min(70vh,520px)",objectFit:"contain",borderRadius:10,background:"#0c0c10",marginBottom:8,cursor:"zoom-in"}}/>}
                 <div style={{display:"flex",alignItems:"center",gap:10}}>
                   <button onClick={()=>toggleLike(post)} style={{background:"none",border:"none",cursor:"pointer",fontSize:13,color:liked?"#dc2626":"#64748b",display:"flex",alignItems:"center",gap:4,padding:"4px 8px",borderRadius:8,transition:"all .15s"}}>
                     {liked?"❤️":"🤍"} <span style={{fontWeight:600}}>{post.likes||0}</span>
@@ -12902,6 +12906,13 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
             );
           })
       }
+      {zoomImg&&ReactDOM.createPortal(
+        <div data-photozoom role="dialog" aria-label="Foto en grande" onClick={()=>setZoomImg(null)}
+          style={{position:"fixed",inset:0,zIndex:1700,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,.92)",cursor:"zoom-out"}}>
+          <img src={zoomImg} alt="Foto en grande" style={{maxWidth:"96vw",maxHeight:"84vh",objectFit:"contain",borderRadius:8}}/>
+          <button type="button" aria-label="Cerrar foto" onClick={()=>setZoomImg(null)}
+            style={{position:"absolute",top:"calc(12px + env(safe-area-inset-top))",right:14,width:38,height:38,borderRadius:"50%",border:"none",background:"rgba(120,120,130,.5)",color:"#fff",fontSize:17,fontWeight:800,cursor:"pointer"}}>✕</button>
+        </div>,document.body)}
     </div>
   );
 }
