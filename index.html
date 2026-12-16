@@ -582,6 +582,15 @@ const guestsOf = s => Math.max(0, Math.min(5, parseInt(s&&s.guests)||0));
 const unitsOf = s => 1 + guestsOf(s);
 const sumUnits = arr => (arr||[]).reduce((n,s)=>n+unitsOf(s),0);
 const guestTxt = g => g===1?"con 1 invitado":`con ${g} invitados`;
+// Invitado → valoración (lead) → cliente. La valoración guarda en profile.guest {sid, n, host}:
+// la reserva con la que vino (sid), qué invitado es (n = 1, 2…) y quién lo trajo (host).
+// Sigue ocupando su plaza y consumiendo 1 sesión del bono de quien lo trajo.
+const guestLink = l => { const p=l&&l.profile&&typeof l.profile==="object"?l.profile:null, g=p&&p.guest; return g&&typeof g==="object"&&g.sid?{...g,n:parseInt(g.n)||1}:null; };
+const guestLeadOf = (leads,sid,n) => (leads||[]).find(l=>{ const g=guestLink(l); return !!g&&g.sid===sid&&g.n===n; })||null;
+// Su valoración ya sale en la línea del invitado (misma clase y hora): no se repite en la agenda.
+const inGuestLine = (l,sessions) => { const g=guestLink(l); if(!g) return false; const s=(sessions||[]).find(x=>x.id===g.sid); return !!s&&s.date===l.date&&s.time===l.time&&guestsOf(s)>=g.n; };
+// Estado de esa valoración en la línea del invitado: [texto, color, fondo, borde].
+const guestLeadTag = l => l.status==="cliente"?["🎉 cliente","#0f766e","#e6f6f3","#b5e3da"]:l.status==="descartado"?["descartado","#64748b","#f1f5f9","#dbe2ec"]:valDone(l)?["✓ valorado","#15803d","#e2f4e8","#c9e6d1"]:["📋 lead","#7c3aed","#f3ecfb","#e0d2f5"];
 // Reservas que ya "gastan" bono: clases de hoy en adelante aún sin marcar como hechas.
 // El bono se descuenta al marcar "Vino"; esto solo sirve para mostrar lo que queda libre.
 const bookedAhead = (c, sessions) => sumUnits((sessions||[]).filter(s=>s.client_id===c.id&&s.date>=TODAY&&s.status!=="completed"));
@@ -1838,7 +1847,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   // Invitados: el atleta viene con invitado(s) y cada uno consume 1 sesión de su bono. Si ya estaba
   // marcada como hecha, se corrige también su asistencia y el bono (la base de datos lo recalcula
   // del historial).
-  const setSessGuests = (sess, n) => w(async()=>{
+  // drop: qué invitado se va (1, 2…) al quitar uno concreto con su ✕; si no, se van los últimos.
+  const setSessGuests = (sess, n, drop) => w(async()=>{
     n=Math.max(0,Math.min(5,parseInt(n)||0)); const prev=guestsOf(sess); if(n===prev) return;
     const fn=((allClients.find(c=>c.id===sess.client_id)||{}).name||"").split(" ")[0]||"El cliente";
     const r=await sb.from("sessions").update({guests:n}).eq("id",sess.id).select("id");
@@ -1848,10 +1858,22 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       const h=await sb.from("history").update({guests:n}).eq("client_id",sess.client_id).eq("date",sess.date).eq("time",sess.time).select("id");
       if(!h.error&&Array.isArray(h.data)&&h.data.length) await bonoAdd(sess.client_id,prev-n);
     }
+    // Valoraciones de los invitados que se van: se desenlazan (siguen en Valoraciones);
+    // las de los que se quedan pasan a su nuevo número.
+    let unl=0;
+    if(n<prev){ const gone=drop&&prev-n===1?[parseInt(drop)||prev]:Array.from({length:prev-n},(_,k)=>n+1+k);
+      for(const l of (leads||[])){ const g=guestLink(l); if(!g||g.sid!==sess.id) continue;
+        const k=gone.includes(g.n)?0:g.n-gone.filter(x=>x<g.n).length; if(k===g.n) continue;
+        const pr={...l.profile}; if(k) pr.guest={...pr.guest,n:k}; else { delete pr.guest; unl++; }
+        await sb.from("leads").update({profile:pr}).eq("id",l.id); } }
     const d=Math.abs(n-prev), ses=d>1?`${d} sesiones`:"1 sesión";
     notify(n>prev?`👥 ${d>1?`${d} invitados`:"Invitado"} de ${fn}: consume${d>1?"n":""} ${ses} más de su bono`
-      :`Invitado quitado: ${sess.status==="completed"?`a ${fn} se le devuelve${d>1?"n":""} ${ses} del bono`:`ya no se descuenta${d>1?"n":""} del bono de ${fn}`}`);
+      :`Invitado quitado: ${sess.status==="completed"?`a ${fn} se le devuelve${d>1?"n":""} ${ses} del bono`:`ya no se descuenta${d>1?"n":""} del bono de ${fn}`}${unl?" · su valoración sigue en Valoraciones":""}`);
   });
+  // Invitado → valoración (lead): abre la suya o una nueva con su origen y la cita en esa clase.
+  const openGuestLead = (s, n) => { const gl=guestLeadOf(leads,s.id,n); if(gl) return setShowValoracion(gl);
+    const host=allClients.find(c=>c.id===s.client_id);
+    setShowValoracion({date:s.date,time:s.time,profile:{source:`Invitado de ${host?host.name:"un cliente"}`,guest:{sid:s.id,n,host:s.client_id}}}); };
 
   // Registro EXPRÉS: marca asistencia (bono) y da por hechos los ejercicios del
   // entreno con las cargas previstas, para resguardar la sesión en un toque.
@@ -2375,7 +2397,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
           const nBusy=slots.filter(busy).length, nEmpty=slots.length-nBusy, emptyH=nBusy?Math.min(30,Math.max(16,(availH-dayHeadH)/slots.length*0.45)):0;
           const rowH=(availH-dayHeadH-gap*slots.length-emptyH*nEmpty)/Math.max(1,nBusy||slots.length);
           const colW=(W-timeW-gap*days.length)/days.length;
-          const items=(d,t)=>sessions.filter(s=>s.date===d&&s.time===t&&clients.some(c=>c.id===s.client_id)).length+(leads||[]).filter(l=>l.date===d&&l.time===t).length+opensHere(d,t).length;
+          const items=(d,t)=>sessions.filter(s=>s.date===d&&s.time===t&&clients.some(c=>c.id===s.client_id)).length+(leads||[]).filter(l=>l.date===d&&l.time===t&&!inGuestLine(l,sessions)).length+opensHere(d,t).length;
           let maxItems=1; days.forEach(d=>slots.forEach(t=>{ maxItems=Math.max(maxItems,items(d,t)+(dragId?1:0)); }));
           const {fs,cols,cap}=fitFont(rowH,colW,maxItems);
           const initial=(colW/cols)>=fs*6.6+18;
@@ -2392,7 +2414,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                 {days.map(day=>{
                   const isBlkDay=blocked.some(b=>b.date===day&&b.time==="ALL"), slotBlocked=isBlkDay||isBlocked(day,time);
                   const ss=sessions.filter(s=>s.date===day&&s.time===time).map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
-                  const vals=(leads||[]).filter(l=>l.date===day&&l.time===time);
+                  const vals=(leads||[]).filter(l=>l.date===day&&l.time===time&&!inGuestLine(l,sessions)); // la de un invitado va con su «+1»
                   const k=day+"|"+time, isDrop=dropKey===k;
                   const all=[...ss.map(s=>({t:"s",s})),...vals.map(l=>({t:"v",l})),...opensHere(day,time).map(x=>({t:"o",...x}))];
                   const room=cap-(isDrop&&dragCli?1:0), shown=all.length>room?all.slice(0,Math.max(0,room-1)):all, extra=all.length-shown.length;
@@ -2422,7 +2444,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             const busyD=(t)=>sessions.some(s=>s.date===activeDay&&s.time===t)||(leads||[]).some(l=>l.date===activeDay&&l.time===t)||opensHere(activeDay,t).length>0;
             const nB=slots.filter(busyD).length, nE=slots.length-nB, eH=nB?Math.min(34,Math.max(20,availH/slots.length*0.5)):0;
             const rowH=(availH-gap*(slots.length-1)-eH*nE)/Math.max(1,nB||slots.length), areaW=W-timeW-gap-6;
-            const items=(t)=>sessions.filter(s=>s.date===activeDay&&s.time===t&&clients.some(c=>c.id===s.client_id)).length+(leads||[]).filter(l=>l.date===activeDay&&l.time===t).length+opensHere(activeDay,t).length;
+            const items=(t)=>sessions.filter(s=>s.date===activeDay&&s.time===t&&clients.some(c=>c.id===s.client_id)).length+(leads||[]).filter(l=>l.date===activeDay&&l.time===t&&!inGuestLine(l,sessions)).length+opensHere(activeDay,t).length;
             let maxItems=1; slots.forEach(t=>{ maxItems=Math.max(maxItems,items(t)+(dragId?1:0)); });
             // Con espacio: letra grande y segunda línea con lo que le toca.
             const two=fitFont(rowH,areaW,maxItems,(f)=>f*7+30,20);
@@ -2435,7 +2457,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               {slots.map(time=>{
                 const slotBlocked=isBlocked(activeDay,time);
                 const ss=sessions.filter(s=>s.date===activeDay&&s.time===time).map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
-                const vals=(leads||[]).filter(l=>l.date===activeDay&&l.time===time);
+                const vals=(leads||[]).filter(l=>l.date===activeDay&&l.time===time&&!inGuestLine(l,sessions)); // la de un invitado va con su «+1»
                 const k=activeDay+"|"+time, isDrop=dropKey===k, cp=capOf(time), isWork=isWorkSlot(activeDay,time);
                 const all=[...ss.map(s=>({t:"s",s})),...vals.map(l=>({t:"v",l})),...opensHere(activeDay,time).map(x=>({t:"o",...x}))];
                 const room=cap-(isDrop&&dragCli?1:0), shown=all.length>room?all.slice(0,Math.max(0,room-1)):all, extra=all.length-shown.length;
@@ -2528,7 +2550,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             {/* ── HOY: cuántas clases y con quién (lo primero que se ve) ── */}
             {(()=>{
               const nowHM=new Date().toTimeString().slice(0,5);
-              const vals=(leads||[]).filter(l=>l.date===TODAY&&l.time&&l.status!=="descartado");
+              const vals=(leads||[]).filter(l=>l.date===TODAY&&l.time&&l.status!=="descartado"&&!inGuestLine(l,sessions)); // la de un invitado va con su «+1»
               const times=[...new Set([...todaySessions.map(s=>s.time),...vals.map(l=>l.time)])].filter(Boolean).sort();
               const groups=times.map(t=>({t,ss:todaySessions.filter(s=>s.time===t).map(s=>({s,c:allClients.find(c=>c.id===s.client_id)})).filter(x=>x.c),vs:vals.filter(l=>l.time===t)}));
               const endOf=(t)=>{ const [h,m]=t.split(":").map(Number); return String(h+1).padStart(2,"0")+":"+String(m).padStart(2,"0"); };
@@ -2979,7 +3001,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               const endOf=(t)=>{ const [h,m]=String(t).split(":").map(Number); return String(h+1).padStart(2,"0")+":"+String(m||0).padStart(2,"0"); };
               const minsTo=(t)=>{ const [h,m]=String(t).split(":").map(Number), [nh,nm]=nowHM.split(":").map(Number); return (h*60+(m||0))-(nh*60+nm); };
               const sessAt=(t)=>sessions.filter(s=>s.date===activeDay&&s.time===t);
-              const valsAt=(t)=>(leads||[]).filter(l=>l.date===activeDay&&l.time===t);
+              const valsAt=(t)=>(leads||[]).filter(l=>l.date===activeDay&&l.time===t&&!inGuestLine(l,sessions)); // la de un invitado sale en su línea
               const busyAt=(t)=>sessAt(t).length>0||valsAt(t).some(l=>l.status!=="descartado")||opensHere(activeDay,t).length>0;
               const pendAt=(t)=>sessAt(t).some(s=>s.status!=="completed")||valsAt(t).some(l=>l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l));
               const curT=isToday?daySlots.find(t=>t<=nowHM&&nowHM<endOf(t)):null;
@@ -3082,16 +3104,23 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                       </span>}
                                   </div>
                                   {Array.from({length:g},(_,i)=>{ const up=hp+1+i; // número del bono que gasta este invitado
+                                    // Si ya pasó a valoración (lead), sale con su nombre y su estado; tocarlo abre su valoración.
+                                    const gl=guestLeadOf(leads,s.id,i+1), gt=gl?guestLeadTag(gl):null, gnm=gl?(String(gl.name||"").trim()||"Sin nombre").split(" ")[0]:null;
+                                    const inv=gl&&gl.profile&&gl.profile.sex==="mujer"?"invitada":"invitado";
                                     return(
-                                    <div key={"inv"+i} data-guestrow={s.id} title={`Invitado de ${s.client.name}: consume 1 sesión de su bono (${bonoPosTxt(s.client,up)})`}
+                                    <div key={"inv"+i} data-guestrow={s.id} data-guestlead={gl?gl.id:undefined}
+                                      title={`${gl?`${gl.name||"Sin nombre"} · ${inv} de ${s.client.name}`:`Invitado de ${s.client.name}`}: consume 1 sesión de su bono (${bonoPosTxt(s.client,up)})\n${gl?"Toca para ver su valoración":"Toca 📋 para pasarlo a valoración (lead)"}`}
                                       style={{display:"flex",alignItems:"center",gap:7,minHeight:30,marginLeft:18,background:done?"#e2f4e8":s.client.color+"0d",border:`1px dashed ${done?"#16a34a":s.client.color+"66"}`,borderRadius:10,padding:"2px 4px"}}>
                                       <span aria-hidden="true" style={{width:22,height:22,borderRadius:"50%",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:12,background:s.client.color+"22",flexShrink:0}}>👥</span>
-                                      <span style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:5,overflow:"hidden",whiteSpace:"nowrap"}}>
-                                        <span style={{flexShrink:0,fontSize:12.5,fontWeight:800,color:done?"#16a34a":s.client.color}}>Invitado de {fn}</span>
+                                      <span role="button" onClick={()=>openGuestLead(s,i+1)} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:5,overflow:"hidden",whiteSpace:"nowrap",cursor:"pointer"}}>
+                                        <span style={{flexShrink:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:12.5,fontWeight:800,color:done?"#16a34a":s.client.color}}>{gl?gnm:`Invitado de ${fn}`}</span>
+                                        {gt&&<span data-guesttag={gl.id} style={tag(gt[1],gt[2],gt[3])}>{gt[0]}</span>}
                                         {tot>0&&up===tot&&<span title="Última sesión de su bono" style={tag("#ea580c","#fbf1d8","#e4cd8c")}>última</span>}
-                                        <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:11,fontWeight:700,color:up>tot?"#be123c":"#64748b"}}>{unitLbl(up,tot)}{done?" · ✓ vino":""}</span>
+                                        <span style={{flexShrink:0,fontSize:11,fontWeight:700,color:up>tot?"#be123c":"#64748b"}}>{unitLbl(up,tot)}{done?" · ✓ vino":""}</span>
                                       </span>
-                                      <button type="button" data-guestrm={s.id} onClick={()=>{ if(window.confirm(`¿Quitar el invitado de ${fn}?${done?" Se le devuelve 1 sesión del bono.":""}`)){ keep(); setSessGuests(s,g-1); } }} aria-label={`Quitar el invitado de ${fn}`} title="Quitar invitado"
+                                      {!gl&&<button type="button" data-guestval={s.id} onClick={()=>openGuestLead(s,i+1)} aria-label={`Pasar a valoración el invitado de ${fn}`} title="Pasar a valoración (lead)"
+                                        style={{flexShrink:0,width:28,height:26,padding:0,border:"1px dashed #c4b5fd",background:"#f3ecfb",color:"#7c3aed",borderRadius:8,fontSize:13,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>📋</button>}
+                                      <button type="button" data-guestrm={s.id} onClick={()=>{ if(window.confirm(gl?`¿Quitar a ${gnm} (${inv} de ${fn}) de esta clase?${done?` A ${fn} se le devuelve 1 sesión del bono.`:""} Su valoración sigue en Valoraciones.`:`¿Quitar el invitado de ${fn}?${done?" Se le devuelve 1 sesión del bono.":""}`)){ keep(); setSessGuests(s,g-1,i+1); } }} aria-label={`Quitar el invitado de ${fn}`} title="Quitar invitado"
                                         style={{flexShrink:0,width:28,height:26,padding:0,border:"1px solid #e6ebf3",background:"transparent",color:"#94a3b8",borderRadius:8,fontSize:13,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✕</button>
                                     </div>); })}
                                   </React.Fragment>);
@@ -3185,7 +3214,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                           const slotBlocked=isBlkDay||isBlocked(day,time);
                           const daySessions=sessions.filter(s=>s.date===day&&s.time===time)
                             .map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
-                          const dayVals=(leads||[]).filter(l=>l.date===day&&l.time===time);
+                          const dayVals=(leads||[]).filter(l=>l.date===day&&l.time===time&&!inGuestLine(l,sessions)); // la de un invitado va con su «+1»
                           const dayOps=opensHere(day,time);
                           const hasStuff=daySessions.length>0||dayVals.length>0||dayOps.length>0;
                           const shownS=daySessions.slice(0,weekBig?8:6);
@@ -3496,11 +3525,11 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {showNC&&<ClientModal nc={nc} setNc={setNc} onSave={addClient} onClose={()=>setShowNC(false)}/>}
       {showPay&&(()=>{ const pc=allClients.find(x=>x.id===showPay.id)||showPay; return <PayModal client={pc} payments={payments} saving={saving} onSave={(amt,d)=>markPayment(pc,amt,d)} onUpdate={updatePayment} onDelete={deletePayment} onClose={()=>setShowPay(null)}/>; })()}
       {showEdit&&<EditBonoModal client={showEdit} history={history} saving={saving} onSave={(d)=>saveBono(showEdit,d)} onClose={()=>setShowEdit(null)}/>}
-      {classView&&<ClassViewModal openSessions={openSessions} loadAll={loadAll} notify={notify} units={config.equipUnits} date={classView.date} time={classView.time} sessions={sessions} history={history} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} clientWeights={clientWeights} annualBlocks={annualBlocks} onSetType={(client,dayType)=>materializeRoutine(client,classView.date,dayType)} onQuick={(client)=>quickRecord(client,classView.date)} onQuickAll={()=>quickRecordClass(classView.date,classView.time)} onExecClass={()=>{setClassExec({date:classView.date,time:classView.time});setClassView(null);}} onEditSession={(client)=>{setSessionEdit({client,date:classView.date});setClassView(null);}} onExec={(client)=>{openExec(client,classView.date);setClassView(null);}}
+      {classView&&<ClassViewModal openSessions={openSessions} loadAll={loadAll} notify={notify} units={config.equipUnits} date={classView.date} time={classView.time} sessions={sessions} history={history} clients={allClients} leads={leads} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} clientWeights={clientWeights} annualBlocks={annualBlocks} onSetType={(client,dayType)=>materializeRoutine(client,classView.date,dayType)} onQuick={(client)=>quickRecord(client,classView.date)} onQuickAll={()=>quickRecordClass(classView.date,classView.time)} onExecClass={()=>{setClassExec({date:classView.date,time:classView.time});setClassView(null);}} onEditSession={(client)=>{setSessionEdit({client,date:classView.date});setClassView(null);}} onExec={(client)=>{openExec(client,classView.date);setClassView(null);}}
         onAdd={()=>{ setQuickAdd({date:classView.date,time:classView.time}); setClassView(null); }} onOpenAdd={hybClients.length?()=>{ setOpenAdd({date:classView.date,time:classView.time}); setClassView(null); }:null}
         onValoracion={()=>{ setShowValoracion({date:classView.date,time:classView.time}); setClassView(null); }} onSlotMenu={()=>{ setSlotMenu({date:classView.date,time:classView.time}); setClassView(null); }}
         onVino={(s)=>completeSession(s)} onUndo={(s)=>uncompleteSession(s)} onMove={(s)=>{ setMoveSess(s); setClassView(null); }} onDelete={(s)=>{ if(window.confirm(`¿Eliminar la sesión de ${s.client.name.split(" ")[0]}? No cuenta en el bono.`)) deleteSession(s.id); }}
-        onGuests={(s,n)=>setSessGuests(s,n)}
+        onGuests={(s,n,drop)=>setSessGuests(s,n,drop)} onGuestLead={(s,n)=>{ openGuestLead(s,n); setClassView(null); }}
         onClose={()=>setClassView(null)}/>}
       {waClient&&<WAModal client={waClient} onClose={()=>setWaClient(null)} notify={notify}/>}
       {showVacation&&<VacationModal onSave={blockVacation} onClose={()=>setShowVacation(false)}/>}
@@ -3557,6 +3586,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {showSummary&&<ClientSummaryModal client={showSummary} leads={leads} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
       {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={(targets,loads)=>copySessionTo(histView.client,histView.date,targets,loads)} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
       {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()}
+        guestOf={(()=>{ const g=guestLink(showValoracion); if(!g) return null; const h=allClients.find(c=>c.id===g.host), ss=sessions.find(x=>x.id===g.sid); return {host:h?h.name:"un cliente",date:(ss&&ss.date)||showValoracion.date,time:(ss&&ss.time)||showValoracion.time}; })()}
         prevMap={clientBodyCur(allClients.find(x=>x.id===showValoracion.converted_client_id),leads,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
       {showPat&&<PathologiesModal key={showPat.id} client={allClients.find(c=>c.id===showPat.id)||showPat} leads={leads} saving={saving} onSave={(d)=>savePatologias(allClients.find(c=>c.id===showPat.id)||showPat,d)} onClose={()=>setShowPat(null)}/>}
       {execData&&<SessionExecModal client={execData.client} date={execData.date} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setExecData(null)}/>}
@@ -3669,7 +3699,7 @@ const MOB_TESTS = [
   ["thomas","Thomas Test"],
   ["fadir","Fadir Test"],
 ];
-function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSave,onConvert,onDelete,onClose}) {
+function ValoracionModal({lead,saving,clientName,prevMap,sexHint,guestOf,onGoClient,onSave,onConvert,onDelete,onClose}) {
   const [f,setF]=React.useState(()=>({
     id:lead&&lead.id, name:(lead&&lead.name)||"", age:(lead&&lead.age)||"", job:(lead&&lead.job)||"",
     experience:(lead&&lead.experience)||"", diet:(lead&&lead.diet)||"", injuries:(lead&&lead.injuries)||"",
@@ -3719,6 +3749,8 @@ function ValoracionModal({lead,saving,clientName,prevMap,sexHint,onGoClient,onSa
       <div className="mdl fade" onClick={e=>e.stopPropagation()} style={{maxWidth:480,maxHeight:"92vh",overflowY:"auto"}}>
         <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:2}}>{full?"📋":"📅"} Valoración{f.name?` · ${f.name}`:""}</h2>
         <p style={{fontSize:11,color:"#64748b",marginBottom:12}}>{yaCliente?"✅ Ya convertido en cliente":full?"Realizar la valoración — mapa corporal, pesaje y tests.":"Agendar cita — nombre y datos personales (los tests se hacen después)."}</p>
+        {guestOf&&<div data-guestof="1" style={{fontSize:12,fontWeight:700,color:"#7c3aed",background:"#f3ecfb",border:"1px solid #e0d2f5",borderRadius:10,padding:"7px 10px",marginBottom:12,lineHeight:1.4}}>
+          👥 Vino como invitado de {guestOf.host}{guestOf.date?` · ${fmtDate(guestOf.date)}${guestOf.time?` · ${guestOf.time}`:""}`:""}. Ocupa su plaza en esa clase y consume 1 sesión del bono de {guestOf.host.split(" ")[0]}.</div>}
         {yaCliente&&f.converted_client_id&&onGoClient&&clientName&&<button type="button" className="btn ghost" style={{width:"100%",padding:10,marginBottom:12,color:"#0f766e",border:"1px solid #b5e3da",background:"#e6f6f3",fontWeight:800,justifyContent:"center"}} onClick={()=>onGoClient(f.converted_client_id)}>🎉 Ya es cliente · ir a la ficha de {clientName.split(" ")[0]} ›</button>}
 
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,margin:"4px 0 2px"}}>
@@ -3910,7 +3942,7 @@ function LeadsModal({leads,client,initial,onOpen,onNew,onClose}) {
               background:l.status==="cliente"?"#e2f4e8":"#f8fafc",border:`1px solid ${l.status==="cliente"?"#c9e6d1":"#e6ebf3"}`}}>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{fontSize:14,fontWeight:700,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.name||"(sin nombre)"}</div>
-                <div style={{fontSize:11,color:"#94a3b8"}}>{l.date?fmtDate(l.date):"sin fecha"}{l.time?` · ${l.time}`:""} · {done?<span style={{color:"#16a34a",fontWeight:700}}>✓ {b}·{r}·{m}</span>:"pendiente"}{(()=>{ const nb=bodyEntries(bodyMapOf(l)).length; return nb?<span data-bodycount={nb} style={{color:"#9a3412",fontWeight:700}}> · 🦴 {nb}</span>:null; })()}</div>
+                <div style={{fontSize:11,color:"#94a3b8"}}>{l.date?fmtDate(l.date):"sin fecha"}{l.time?` · ${l.time}`:""}{guestLink(l)?<span data-leadguest={l.id} style={{color:"#7c3aed",fontWeight:700}}> · 👥 invitado</span>:null} · {done?<span style={{color:"#16a34a",fontWeight:700}}>✓ {b}·{r}·{m}</span>:"pendiente"}{(()=>{ const nb=bodyEntries(bodyMapOf(l)).length; return nb?<span data-bodycount={nb} style={{color:"#9a3412",fontWeight:700}}> · 🦴 {nb}</span>:null; })()}</div>
               </div>
               {statusPill(l)}
               <span style={{fontSize:15,color:"#c4b0e8",flexShrink:0}}>›</span>
@@ -5475,7 +5507,7 @@ function ClassExList({raw,loadAll,notify,clientId,date,sessions,assignedSessions
       </div>); })}
   </div>;
 }
-function ClassViewModal({openSessions,units,date,time,sessions,history,clients,assignedSessions,assignedExercises,sessionTemplates,clientWeights,annualBlocks,loadAll,notify,onSetType,onQuick,onQuickAll,onExecClass,onEditSession,onExec,onAdd,onOpenAdd,onValoracion,onSlotMenu,onVino,onUndo,onMove,onDelete,onGuests,onClose}) {
+function ClassViewModal({openSessions,units,date,time,sessions,history,clients,leads,assignedSessions,assignedExercises,sessionTemplates,clientWeights,annualBlocks,loadAll,notify,onSetType,onQuick,onQuickAll,onExecClass,onEditSession,onExec,onAdd,onOpenAdd,onValoracion,onSlotMenu,onVino,onUndo,onMove,onDelete,onGuests,onGuestLead,onClose}) {
   const [classTimer,setClassTimer]=React.useState(null);
   const blk=blockForDate(annualBlocks,date);
   const slot=(sessions||[]).filter(s=>s.date===date&&s.time===time).map(s=>({...s,client:clients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
@@ -5573,15 +5605,21 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,a
                   onDelete&&["✕","Eliminar sesión (no cuenta en el bono)",()=>onDelete(s),{danger:true,aria:`Eliminar sesión de ${c.name.split(" ")[0]}`}],
                 ]}>⋯</ActMenu>}
               </div>
-              {Array.from({length:g},(_,i)=>{ const up=hp+1+i; return( // cada invitado consume 1 sesión del bono de quien lo trae
-                <div key={"inv"+i} data-guestline={s.id} style={{display:"flex",alignItems:"center",gap:8,margin:"-2px 0 10px",padding:"6px 8px",border:`1px dashed ${c.color}66`,borderRadius:10,background:c.color+"0d"}}>
+              {Array.from({length:g},(_,i)=>{ const up=hp+1+i; // cada invitado consume 1 sesión del bono de quien lo trae
+                const gl=guestLeadOf(leads,s.id,i+1), gt=gl?guestLeadTag(gl):null, inv=gl&&gl.profile&&gl.profile.sex==="mujer"?"invitada":"invitado";
+                return(
+                <div key={"inv"+i} data-guestline={s.id} data-guestlead={gl?gl.id:undefined} style={{display:"flex",alignItems:"center",gap:8,margin:"-2px 0 10px",padding:"6px 8px",border:`1px dashed ${c.color}66`,borderRadius:10,background:c.color+"0d"}}>
                   <span aria-hidden="true" style={{fontSize:15}}>👥</span>
-                  <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontSize:12.5,fontWeight:800,color:"#334155",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Invitado de {fn}
+                  <div role={gl&&onGuestLead?"button":undefined} onClick={gl&&onGuestLead?()=>onGuestLead(s,i+1):undefined} style={{flex:1,minWidth:0,cursor:gl&&onGuestLead?"pointer":undefined}}>
+                    <div style={{fontSize:12.5,fontWeight:800,color:"#334155",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{gl?(String(gl.name||"").trim()||"Sin nombre"):`Invitado de ${fn}`}
+                      {gt&&<span data-guesttag={gl.id} style={{fontSize:9,fontWeight:800,color:gt[1],background:gt[2],border:`1px solid ${gt[3]}`,borderRadius:20,padding:"1px 6px",marginLeft:6}}>{gt[0]}</span>}
                       {tot>0&&up===tot&&<span title="Última sesión de su bono" style={{fontSize:9,fontWeight:700,color:"#ea580c",background:"#fbf1d8",border:"1px solid #e4cd8c",borderRadius:20,padding:"1px 6px",marginLeft:6}}>⏳ última del bono</span>}</div>
-                    <div style={{fontSize:11,fontWeight:700,color:up>tot?"#dc2626":"#64748b"}}>{up<1?"de un bono anterior":up>tot?`fuera del bono de ${fn} (+${up-tot})`:`sesión ${up}/${tot} del bono de ${fn}`}</div>
+                    <div style={{fontSize:11,fontWeight:700,color:up>tot?"#dc2626":"#64748b"}}>{gl?`${inv} de ${fn} · `:""}{up<1?"de un bono anterior":up>tot?`fuera del bono de ${fn} (+${up-tot})`:`sesión ${up}/${tot} del bono de ${fn}`}</div>
+                    {onGuestLead&&(gl
+                      ?<div style={{fontSize:11,fontWeight:800,color:"#7c3aed",marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{gl.status==="cliente"?"🎉 Ya es cliente · ver valoración ›":"📋 Ver su valoración ›"}</div>
+                      :<button type="button" data-guestval={s.id} onClick={()=>onGuestLead(s,i+1)} style={{marginTop:4,border:"1px dashed #c4b5fd",background:"#f3ecfb",color:"#7c3aed",borderRadius:8,fontSize:11.5,fontWeight:800,padding:"4px 9px",cursor:"pointer",fontFamily:"inherit"}}>📋 Pasar a valoración (lead)</button>)}
                   </div>
-                  {onGuests&&<button type="button" data-guestrm={s.id} onClick={()=>{ if(window.confirm(`¿Quitar el invitado de ${fn}?${done?" Se le devuelve 1 sesión del bono.":""}`)) onGuests(s,g-1); }} aria-label={`Quitar el invitado de ${fn}`} title="Quitar invitado"
+                  {onGuests&&<button type="button" data-guestrm={s.id} onClick={()=>{ if(window.confirm(gl?`¿Quitar a ${String(gl.name||"").trim()||"este invitado"} (${inv} de ${fn}) de esta clase?${done?` A ${fn} se le devuelve 1 sesión del bono.`:""} Su valoración sigue en Valoraciones.`:`¿Quitar el invitado de ${fn}?${done?" Se le devuelve 1 sesión del bono.":""}`)) onGuests(s,g-1,i+1); }} aria-label={`Quitar el invitado de ${fn}`} title="Quitar invitado"
                     style={{border:"1px solid #e6ebf3",background:"none",borderRadius:8,color:"#94a3b8",fontSize:13,fontWeight:900,padding:"3px 8px",cursor:"pointer",fontFamily:"inherit"}}>✕</button>}
                 </div>); })}
 
@@ -9175,7 +9213,7 @@ const LEAD_EXTRA = {phone:{l:"Teléfono (WhatsApp)",t:"tel",ph:"600 000 000"},em
 const LEAD_TO_CLIENT = ["phone","email","goal","level"]; // van a columnas del cliente, no a la ficha
 // Datos de la valoración inicial que pasan a la ficha del cliente (cada uno a su campo).
 const leadProfile = (l) => { if(!l) return {}; const t=(v)=>v!=null&&String(v).trim()!==""?String(v).trim():null;
-  const extra=Object.entries((l.profile&&typeof l.profile==="object")?l.profile:{}).filter(([k,v])=>!LEAD_TO_CLIENT.includes(k)&&t(v)!=null);
+  const extra=Object.entries((l.profile&&typeof l.profile==="object")?l.profile:{}).filter(([k,v])=>!LEAD_TO_CLIENT.includes(k)&&k!=="guest"&&t(v)!=null); // «guest» = enlace con la clase a la que vino de invitado
   return Object.fromEntries([...extra,["age",l.age!=null&&l.age!==""?parseInt(l.age)||null:null],["occupation",t(l.job)],["injuries",t(l.injuries)],["experience",t(l.experience)],["diet",t(l.diet)],["availability",t(l.availability)]].filter(([,v])=>v!=null)); };
 // Rellena solo lo que está vacío en la ficha (nunca pisa lo que ya escribiste).
 const mergeLeadProfile = (prof, l) => { const out={...(prof||{})}; Object.entries(leadProfile(l)).forEach(([k,v])=>{ if(out[k]==null||String(out[k]).trim()==="") out[k]=v; }); if(l&&l.id) out.lead_id=l.id; if(l&&l.date&&!out.eval_date) out.eval_date=l.date; return out; };
