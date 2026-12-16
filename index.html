@@ -2845,7 +2845,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                             <div style={{flex:1}}>
                               <input type="file" accept="image/*" id={"av"+c.id} style={{display:"none"}}
                                 onChange={async(e)=>{
-                                  const file=e.target.files[0]; e.target.value=""; if(!file) return;
+                                  const inp=e.target, f0=inp.files&&inp.files[0]; if(!f0){ inp.value=""; return; }
+                                  const file=await memFile(f0); inp.value=""; if(!file) return notify(PHOTO_OPEN_ERR,"err");
                                   const url=await uploadImage("avatars",`${c.id}`,file,notify);
                                   if(!url) return;
                                   await sb.from("clients").update({avatar_url:url+"?t="+Date.now()}).eq("id",c.id);
@@ -4063,21 +4064,49 @@ function useClientPhotos(clientId){
   return {photos,load,ok};
 }
 // ── SUBIDA DE IMÁGENES ─────────────────────────────────────────────────────
-// Las fotos del móvil (HEIC del iPhone, 3-8 MB) se convierten en el propio
+// Las fotos del móvil (HEIC del iPhone, 3-15 MB, 12-48 Mpx) se convierten en el propio
 // dispositivo a JPEG de 1600 px como máximo (~200-400 KB): suben rápido y el
 // almacén las acepta siempre. Si el navegador no puede convertirla, se sube tal cual.
+const PHOTO_OPEN_ERR = "No se pudo abrir esa foto. Si está en iCloud, espera a que se descargue y vuelve a probar, o elige otra.";
+const PHOTO_READ_ERR = "Este móvil no pudo leer esa foto. Prueba con otra o haz una captura de pantalla de la foto y sube la captura.";
+// Copia en memoria la foto elegida. En el iPhone, la de la fototeca es un archivo temporal que puede
+// dejar de leerse al vaciar el selector; así se lee una vez, nada más elegirla. null = no se pudo leer.
+async function memFile(file){
+  if(!file) return null;
+  if(!file.arrayBuffer) return file;
+  try{ const buf=await file.arrayBuffer(); if(!buf||!buf.byteLength) return null;
+    const type=file.type||"image/jpeg", name=file.name||"foto.jpg";
+    try{ return new File([buf],name,{type,lastModified:file.lastModified||Date.now()}); }
+    catch(e){ const b=new Blob([buf],{type}); try{ b.name=name; }catch(e2){} return b; } }
+  catch(e){ return null; }
+}
+// Abre la foto para dibujarla en un lienzo. Primero con <img>: Safari del iPhone no puede crear un
+// ImageBitmap de más de ~16,7 Mpx, y las fotos de 24 o 48 Mpx de la fototeca fallaban. Si no se puede,
+// con createImageBitmap. Devuelve {src,w,h,done} o null.
+async function readImage(file){
+  const viaImg=()=>new Promise((res,rej)=>{ const url=URL.createObjectURL(file), im=new Image();
+    im.onload=()=>res({src:im,w:im.naturalWidth,h:im.naturalHeight,done:()=>URL.revokeObjectURL(url)});
+    im.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error("img")); }; im.src=url; });
+  const viaBitmap=async()=>{ const b=await createImageBitmap(file); return {src:b,w:b.width,h:b.height,done:()=>{ try{ b.close(); }catch(e){} }}; };
+  for(const how of [viaImg,typeof window.createImageBitmap==="function"?viaBitmap:null]){ if(!how) continue;
+    try{ const r=await how(); if(r.w>0&&r.h>0) return r; r.done(); }catch(e){} }
+  return null;
+}
 async function prepImage(file, maxSide=1600, quality=0.82){
   try{
-    let src, w, h, cleanup=()=>{};
-    if(window.createImageBitmap){ src=await createImageBitmap(file); w=src.width; h=src.height; cleanup=()=>{ try{src.close();}catch(e){} }; }
-    else { const url=URL.createObjectURL(file); src=await new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=url; }); w=src.naturalWidth; h=src.naturalHeight; cleanup=()=>URL.revokeObjectURL(url); }
-    const k=Math.min(1,maxSide/Math.max(w,h)), cw=Math.max(1,Math.round(w*k)), ch=Math.max(1,Math.round(h*k));
-    const c=document.createElement("canvas"); c.width=cw; c.height=ch; c.getContext("2d").drawImage(src,0,0,cw,ch); cleanup();
-    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",quality));
-    if(blob&&blob.size>0) return {blob,ext:"jpg",type:"image/jpeg"};
+    const im=await readImage(file);
+    if(im){
+      const k=Math.min(1,maxSide/Math.max(im.w,im.h)), cw=Math.max(1,Math.round(im.w*k)), ch=Math.max(1,Math.round(im.h*k));
+      const c=document.createElement("canvas"); c.width=cw; c.height=ch; const x=c.getContext("2d");
+      x.fillStyle="#fff"; x.fillRect(0,0,cw,ch); x.drawImage(im.src,0,0,cw,ch); im.done(); // fondo blanco: los PNG transparentes no salen negros
+      const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",quality)); c.width=c.height=0; // libera la memoria del lienzo (iPhone)
+      if(blob&&blob.size>0) return {blob,ext:"jpg",type:"image/jpeg"};
+    }
   }catch(e){}
+  // No se pudo convertir (p. ej., un HEIC en un navegador que no lo abre): se sube tal cual, si se puede leer.
+  const raw=await memFile(file); if(!raw) return null;
   const ext=((file.name||"").split(".").pop()||"jpg").toLowerCase();
-  return {blob:file,ext,type:file.type||"image/jpeg"};
+  return {blob:raw,ext,type:file.type||"image/jpeg"};
 }
 // Explica en claro por qué no se pudo subir una imagen.
 const uploadErrMsg = (err) => { const m=String((err&&(err.message||err.error||err.statusCode))||err||"");
@@ -4089,7 +4118,9 @@ const uploadErrMsg = (err) => { const m=String((err&&(err.message||err.error||er
   return "No se pudo subir la foto: "+m; };
 // Sube una imagen al bucket indicado y devuelve su URL pública (o null avisando el motivo).
 async function uploadImage(bucket, pathNoExt, file, notify){
-  const {blob,ext,type}=await prepImage(file);
+  const prep=await prepImage(file);
+  if(!prep){ notify&&notify(PHOTO_OPEN_ERR,"err"); return null; }
+  const {blob,ext,type}=prep;
   const path=`${pathNoExt}.${ext}`;
   const {error}=await sb.storage.from(bucket).upload(path,blob,{upsert:true,contentType:type,cacheControl:"3600"});
   if(error){ notify&&notify(uploadErrMsg(error),"err"); return null; }
@@ -4182,7 +4213,7 @@ function PhotosPanel({client,notify,canDelete}){
           {POSES.map(([k,l])=>chip(up.pose===k,l,()=>setUp({...up,pose:k}),k))}
         </div>
         <div style={{fontSize:11,color:"#64748b",marginBottom:8,lineHeight:1.4}}>{up.pose==="auto"?"Elige varias a la vez y se guardan en ese orden: 1ª frente, 2ª perfil, 3ª espalda.":`Todas las que elijas se guardan como «${POSE_LABEL[up.pose]}».`} Misma luz y misma distancia para que se compare bien.</div>
-        <input ref={fileRef} type="file" accept="image/*" multiple style={{display:"none"}} disabled={!!busy} onChange={e=>{ uploadMany(e.target.files); e.target.value=""; }}/>
+        <input ref={fileRef} type="file" accept="image/*" multiple style={{display:"none"}} disabled={!!busy} onChange={async e=>{ const inp=e.target; try{ await uploadMany(inp.files); } finally{ inp.value=""; } }}/>
         <div style={{display:"flex",gap:6}}>
           <button className="btn grn" style={{flex:1,padding:10,justifyContent:"center"}} disabled={!!busy} onClick={()=>fileRef.current&&fileRef.current.click()}>{busy||"Elegir fotos"}</button>
           <button className="btn ghost" style={{padding:"10px 14px"}} disabled={!!busy} onClick={()=>setUp(null)}>Cancelar</button>
@@ -10042,13 +10073,11 @@ function RenewStrip({client,exp,onOpen}){
 // Recorte cuadrado (512 px): pesa poco y sale bien en los círculos de la comunidad y las clases.
 async function squareImage(file, side=512, quality=0.85){
   try{
-    let src, w, h, cleanup=()=>{};
-    if(window.createImageBitmap){ src=await createImageBitmap(file); w=src.width; h=src.height; cleanup=()=>{ try{src.close();}catch(e){} }; }
-    else { const url=URL.createObjectURL(file); src=await new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=url; }); w=src.naturalWidth; h=src.naturalHeight; cleanup=()=>URL.revokeObjectURL(url); }
-    const q=Math.min(w,h), out=Math.max(1,Math.round(Math.min(side,q)));
-    const c=document.createElement("canvas"); c.width=out; c.height=out;
-    c.getContext("2d").drawImage(src,(w-q)/2,(h-q)/2,q,q,0,0,out,out); cleanup();
-    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",quality));
+    const im=await readImage(file); if(!im) return null;
+    const q=Math.min(im.w,im.h), out=Math.max(1,Math.round(Math.min(side,q)));
+    const c=document.createElement("canvas"); c.width=out; c.height=out; const x=c.getContext("2d");
+    x.fillStyle="#fff"; x.fillRect(0,0,out,out); x.drawImage(im.src,(im.w-q)/2,(im.h-q)/2,q,q,0,0,out,out); im.done();
+    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",quality)); c.width=c.height=0;
     return blob&&blob.size>0?blob:null;
   }catch(e){ return null; }
 }
@@ -10056,7 +10085,7 @@ async function squareImage(file, side=512, quality=0.85){
 // solo puede cambiar la suya. La ven todos: comunidad, quién va a cada clase y el coach.
 async function setMyAvatar(client, file, notify){
   const blob=await squareImage(file);
-  if(!blob){ notify("No se pudo leer esa foto. Prueba con otra.","err"); return false; }
+  if(!blob){ notify(PHOTO_READ_ERR,"err"); return false; }
   const path=`${client.id}.jpg`;
   const up=await sb.storage.from("avatars").upload(path,blob,{upsert:true,contentType:"image/jpeg",cacheControl:"3600"});
   if(up.error){ notify(uploadErrMsg(up.error),"err"); return false; }
@@ -10076,7 +10105,7 @@ function CoachFace({size=32,style}){ const u=coachPhoto();
     :<div className="ring" data-coachface="sin" style={{width:size,height:size,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:Math.round(size*.45),border:"2px solid #ff7a45",...style}}>🏋️</div>; }
 async function uploadCoachPhoto(file, notify){
   const blob=await squareImage(file);
-  if(!blob){ notify("No se pudo leer esa foto. Prueba con otra.","err"); return null; }
+  if(!blob){ notify(PHOTO_READ_ERR,"err"); return null; }
   const path="coach.jpg";
   const up=await sb.storage.from("avatars").upload(path,blob,{upsert:true,contentType:"image/jpeg",cacheControl:"3600"});
   if(up.error){ notify(uploadErrMsg(up.error),"err"); return null; }
@@ -10087,8 +10116,10 @@ async function uploadCoachPhoto(file, notify){
 function CoachAvatarSheet({onSave,notify,onClose}){
   const [busy,setBusy]=React.useState(false), fileRef=React.useRef(null);
   const cur=coachPhoto();
-  const pick=async(e)=>{ const f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f||busy) return;
-    setBusy(true); const url=await uploadCoachPhoto(f,notify); const ok=url?await onSave(url):false; setBusy(false);
+  const pick=async(e)=>{ const inp=e.target, f0=inp.files&&inp.files[0]; if(!f0||busy){ inp.value=""; return; }
+    setBusy(true); const f=await memFile(f0); inp.value=""; // se copia antes de vaciar el selector (fototeca del iPhone)
+    if(!f){ setBusy(false); notify(PHOTO_OPEN_ERR,"err"); return; }
+    const url=await uploadCoachPhoto(f,notify); const ok=url?await onSave(url):false; setBusy(false);
     if(ok){ notify(cur?"📸 Foto cambiada ✓":"📸 ¡Foto puesta! Ya te ven tus atletas"); onClose(); } };
   const remove=async()=>{ if(busy||!window.confirm("¿Quitar tu foto de coach?")) return; setBusy(true); const ok=await onSave(null); setBusy(false);
     if(ok){ notify("Foto quitada"); onClose(); } };
@@ -10120,8 +10151,10 @@ function AvatarSheet({client,mode,comments,loadAll,notify,onGoCommunity,onClose}
   const [busy,setBusy]=React.useState(false), fileRef=React.useRef(null);
   const has=!!client.avatar_url, B=(k)=>GAME_BADGES.find(b=>b.code===k)||{};
   const commented=(comments||[]).some(c=>c&&c.client_id===client.id);
-  const pick=async(e)=>{ const f=e.target.files&&e.target.files[0]; e.target.value=""; if(!f||busy) return;
-    setBusy(true); const ok=await setMyAvatar(client,f,notify);
+  const pick=async(e)=>{ const inp=e.target, f0=inp.files&&inp.files[0]; if(!f0||busy){ inp.value=""; return; }
+    setBusy(true); const f=await memFile(f0); inp.value=""; // se copia antes de vaciar el selector (fototeca del iPhone)
+    if(!f){ setBusy(false); notify(PHOTO_OPEN_ERR,"err"); return; }
+    const ok=await setMyAvatar(client,f,notify);
     if(ok){ await loadAll(); notify(has?"📸 Foto cambiada ✓":"📸 ¡Foto puesta! Ya te vemos todos"); setBusy(false); onClose(true); } else setBusy(false); };
   const remove=async()=>{ if(busy||!window.confirm("¿Quitar tu foto de perfil?")) return; setBusy(true);
     const r=await sb.rpc("set_my_avatar",{p_url:null}); setBusy(false);
@@ -12632,9 +12665,11 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
   const [imgPreview, setImgPreview] = React.useState(null);
   const [posting, setPosting] = React.useState(false);
 
-  const handleImg = (e) => {
-    const file = e.target.files[0];
-    if(!file) return;
+  const handleImg = async(e) => {
+    const inp = e.target, f0 = inp.files && inp.files[0];
+    if(!f0) return;
+    const file = await memFile(f0); inp.value = "";
+    if(!file) return notify(PHOTO_OPEN_ERR,"err");
     setImgFile(file);
     const reader = new FileReader();
     reader.onload = ev => setImgPreview(ev.target.result);
