@@ -1735,10 +1735,6 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         else loadAll(); });
     });
   },[clients,leads]);
-  // Ejercicios que hace un cliente ese día (asignados o, si no, los previstos) para el mapa de la sala.
-  const exNamesFor = (c,date) => { const asig=assignedSessions.find(a=>a.client_id===c.id&&a.date===date);
-    if(asig) return assignedExercises.filter(e=>e.session_id===asig.id&&!isWodHeader(e)).map(e=>e.exercise_name);
-    const au=blockForDate(annualBlocks,date,c)?autoRoutineFor(c,date,sessions,annualBlocks):null; return au?au.routine.map(e=>e[0]):[]; };
   const leadOf = (c) => (leads||[]).filter(l=>l.converted_client_id===c.id).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0]||null;
   // pre: valoración que se abre directamente (p. ej. la del mapa corporal); los clics no cuentan.
   const openValoracion = (c,pre) => { setLeadsClient(c); setLeadsSel(pre&&pre.id&&!pre.nativeEvent?pre:null); setShowLeads(true); };
@@ -1817,7 +1813,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     await bonoAdd(sess.client_id,-(1+g)); // puede quedar en negativo (debe sesiones)
     return 1+g; };
   // Cuadrar el bono con el historial: deja «quedan» en el número indicado.
-  const setBonoLeft = (c,n) => w(async()=>{ if(!window.confirm(`¿Dejar el bono de ${c.name.split(" ")[0]} con ${n} sesión${n!==1?"es":""} por usar (según su historial)?`)) return;
+  const setBonoLeft = (c,n) => w(async()=>{ if(!window.confirm(`¿Dejar el bono de ${c.name.split(" ")[0]} con ${n} ${n!==1?"sesiones":"sesión"} por usar (según su historial)?`)) return;
     const b=bonoOf(c), tot=parseInt(c.total_sessions)||0;
     const upd=b?{profile:{...profileOf(c),bono:{...b,carried:tot-n-histUnits(c,history,bonoFrom(b))}}}:{sessions_left:n};
     const r=await sb.from("clients").update(upd).eq("id",c.id).select("id");
@@ -2282,7 +2278,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             <Ico k={ic} size={26}/><span>{l}</span>{n>0&&<span className="cnt">{n}</span>}
           </button>
         ))}
-        <div style={{fontSize:10,fontWeight:800,color:"#94a3b8",margin:"18px 8px 6px"}}>HOY · {todaySessions.length} SESIÓN{todaySessions.length===1?"":"ES"}</div>
+        <div style={{fontSize:10,fontWeight:800,color:"#94a3b8",margin:"18px 8px 6px"}}>HOY · {todaySessions.length} {todaySessions.length===1?"SESIÓN":"SESIONES"}</div>
         <div style={{display:"flex",flexDirection:"column",gap:4}}>
           {todaySessions.length===0&&<div style={{fontSize:12,color:"#94a3b8",padding:"2px 8px"}}>Sin sesiones hoy</div>}
           {[...todaySessions].sort((a,b)=>String(a.time).localeCompare(String(b.time))).slice(0,12).map(s=>{ const c=allClients.find(x=>x.id===s.client_id); if(!c) return null; const done=s.status==="completed";
@@ -3011,10 +3007,18 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               const shown=pastOpen?daySlots:daySlots.filter(t=>!folded.includes(t));
               const came=folded.reduce((n,t)=>n+sumUnits(sessAt(t).filter(s=>s.status==="completed")),0); // con sus invitados
               const tag=(fg,bg,bd)=>({fontSize:9,fontWeight:800,color:fg,background:bg,border:`1px solid ${bd}`,borderRadius:20,padding:"0 5px",lineHeight:"15px",flexShrink:0});
+              // Foto o iniciales (círculo de su color); atenuada si ya vino.
+              const avOf=(c,size,dim)=>c.avatar_url
+                ?<img src={c.avatar_url} alt="" style={{width:size,height:size,borderRadius:"50%",objectFit:"cover",flexShrink:0,opacity:dim?.45:1}}/>
+                :<span aria-hidden="true" style={{width:size,height:size,borderRadius:"50%",background:c.color,color:"#fff",fontSize:Math.round(size*.37),fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,opacity:dim?.45:1}}>{ini(c.name)}</span>;
+              const two=(n)=>String(n||"").trim().split(/\s+/).slice(0,2).join(" ");
+              const nameSty=(dim)=>({minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:14,fontWeight:700,color:dim?"#94a3b8":"#0f172a"});
+              const subSty={fontSize:11.5,fontWeight:600,color:"#94a3b8",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"};
+              const roundBtn=(fg,bd)=>({width:32,height:32,padding:0,borderRadius:"50%",border:`1.5px solid ${bd}`,background:"transparent",color:fg,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit",flexShrink:0});
               return(
                 <div key={"d"+activeDay} className={"card "+navCls} style={{padding:0,overflow:"hidden"}}>
                   {folded.length>0&&<button type="button" data-pastfold={pastOpen?"open":"closed"} aria-expanded={pastOpen} onClick={()=>setPastOpen(v=>!v)}
-                    style={{width:"100%",display:"flex",alignItems:"center",gap:8,border:"none",borderBottom:"1px solid #e6ebf3",background:"#f8fafc",padding:"8px 12px",cursor:"pointer",fontFamily:"inherit",textAlign:"left",fontSize:12,fontWeight:700,color:"#64748b"}}>
+                    style={{width:"100%",display:"flex",alignItems:"center",gap:8,border:"none",borderBottom:"1px solid #e6ebf3",background:"#f8fafc",padding:"9px 14px",cursor:"pointer",fontFamily:"inherit",textAlign:"left",fontSize:12,fontWeight:700,color:"#64748b"}}>
                     <span aria-hidden="true" style={{fontSize:10,width:10}}>{pastOpen?"▾":"▸"}</span>
                     <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                       {pastOpen?"Ocultar las horas ya pasadas":<>{folded.length===1?"1 hora ya pasada":`${folded.length} horas ya pasadas`}{came?<span style={{color:"#16a34a"}}> · {came===1?"1 vino":`${came} vinieron`} ✓</span>:null}</>}
@@ -3030,35 +3034,42 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       const ops=opensHere(activeDay,time);
                       const cap=capOf(time), isWork=isWorkSlot(activeDay,time), isExtra=extraOf(activeDay).includes(time)&&!isBaseSlot(activeDay,time), xPriv=isWork&&isPrivExtra(activeDay,time), nS=sumUnits(slots), taken=nS+ops.length, full=taken>=cap; // los open y los invitados también ocupan plaza
                       const isNow=time===curT, isNext=!isNow&&time===nextT, isPast=isToday&&endOf(time)<=nowHM, focused=focusT===time, drop=dropKey===(activeDay+"|"+time);
+                      // ✓/✗ solo cuando la clase ya ha empezado (o empieza en 15 min); en días pasados, siempre.
+                      const canMark=activeDay<TODAY||(isToday&&(isPast||isNow||minsTo(time)<=15));
                       const openSlot=()=>{ if(slotBlocked&&!priv) setSlotMenu({date:activeDay,time}); else setClassView({date:activeDay,time}); };
                       const keep=()=>setKeepPast(k=>k.includes(time)?k:[...k,time]); // al marcar, la hora no se pliega de golpe
-                      const strip=slots.length+ops.length>=2, outside=!slotBlocked&&!isWork&&slots.length===0&&slotVals.length===0&&ops.length===0;
+                      const outside=!slotBlocked&&!isWork&&slots.length===0&&slotVals.length===0&&ops.length===0;
+                      const empty=!slotBlocked&&isWork&&slots.length===0&&slotVals.length===0&&ops.length===0;
+                      const nDots=Math.max(cap,taken);
                       return(
                         <div key={time} data-slot="1" data-day={activeDay} data-time={time} data-blocked={slotBlocked?"1":"0"} data-now={isNow?"1":undefined} data-next={isNext?"1":undefined} data-past={isPast?"1":undefined} className={drop?"drag-target":""}
-                          style={{minHeight:42,display:"flex",borderBottom:i<shown.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",
-                            boxShadow:focused?"inset 0 0 0 2px #0284c7":isNow?"inset 4px 0 0 #ef4444":isNext?"inset 3px 0 0 #7cc4f0":"none",
-                            background:focused?"#e3f0fd":drop?"#eaf1fb":isNow?"#fef2f2":slotBlocked?((bk0||{}).bg||"#fbecec"):isWork?"transparent":"#f1f4fa"}}>
+                          style={{minHeight:50,display:"flex",borderBottom:i<shown.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",
+                            boxShadow:focused?"inset 0 0 0 2px #0284c7":isNow?"inset 3px 0 0 #ef4444":"none",
+                            background:focused?"#e3f0fd":drop?"#eaf1fb":isNow?"#fef2f2":isWork||slotBlocked?"transparent":"#f1f4fa"}}>
                           <div className="mono" role="button" aria-label={`Clase de las ${time}`} onClick={openSlot}
-                            style={{width:50,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:"4px 0",borderRight:"1px solid #e6ebf3",opacity:isPast&&!isNow?.65:1,cursor:slotBlocked&&!(priv&&slots.length)?"default":"pointer"}}>
-                            <span style={{fontSize:12.5,fontWeight:800,lineHeight:1.1,color:isNow?"#dc2626":priv?"#7c3aed":slotBlocked?"#b56b6b":slots.length>0?"#0284c7":"#16a34a"}}>{time}</span>
-                            {isNow&&<span data-nowtag style={{fontSize:8,fontWeight:900,letterSpacing:.4,color:"#fff",background:"#ef4444",borderRadius:6,padding:"1px 5px",lineHeight:1.3}}>AHORA</span>}
-                            {isNext&&<span data-nexttag style={{fontSize:8,fontWeight:900,color:"#0284c7",border:"1px solid #7cc4f0",borderRadius:6,padding:"0 4px",lineHeight:1.3,whiteSpace:"nowrap"}}>{minsTo(time)<60?`en ${minsTo(time)} min`:"PRÓXIMA"}</span>}
-                            {!slotBlocked&&isWork&&<span data-slotcount={taken} title={ops.length?`${nS} en clase + ${ops.length} open (ocupan plaza) de ${cap}`:`${taken} de ${cap} plazas`} style={{fontSize:9.5,fontWeight:800,lineHeight:1.1,color:full?"#ca8a04":"#16a34a"}}>{plazasTxt(nS,ops.length,cap)}</span>}
+                            style={{width:64,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:5,padding:"13px 0 10px 14px",cursor:slotBlocked&&!(priv&&slots.length)?"default":"pointer"}}>
+                            <span style={{fontSize:15,fontWeight:800,lineHeight:1,color:isNow?"#dc2626":isPast?"#94a3b8":priv?"#7c3aed":slotBlocked?"#94a3b8":"#0f172a"}}>{time}</span>
+                            {isNow&&<span data-nowtag style={{fontSize:8.5,fontWeight:900,letterSpacing:.5,color:"#fff",background:"#ef4444",borderRadius:5,padding:"2px 5px",lineHeight:1}}>AHORA</span>}
+                            {isNext&&<span data-nexttag style={{fontSize:9,fontWeight:900,letterSpacing:.2,color:"#0284c7",lineHeight:1,whiteSpace:"nowrap"}}>{minsTo(time)<60?`en ${minsTo(time)} min`:"PRÓXIMA"}</span>}
+                            {!slotBlocked&&isWork&&<span data-slotcount={taken} aria-label={`${taken} de ${cap} plazas`} title={ops.length?`${nS} en clase + ${ops.length} open (ocupan plaza) de ${cap}`:`${taken} de ${cap} plazas`}
+                              style={{display:"inline-flex",flexWrap:"wrap",gap:3,maxWidth:46,fontSize:nDots>6?10:11,fontWeight:800,lineHeight:1,color:full?"#ca8a04":"#16a34a"}}>
+                              {nDots>6?`${taken}/${cap}`:Array.from({length:nDots},(_,k)=><span key={k} aria-hidden="true" style={{color:k>=cap?"#dc2626":k<taken?(full?"#ca8a04":"#16a34a"):"#cbd5e1"}}>{k<taken?"●":"○"}</span>)}
+                            </span>}
                           </div>
-                          <div onClick={(e)=>{ if(e.target===e.currentTarget) openSlot(); }} style={{flex:1,minWidth:0,padding:"4px 6px",display:"flex",flexDirection:"column",gap:4,justifyContent:"center",cursor:"pointer"}}>
+                          <div onClick={(e)=>{ if(e.target===e.currentTarget) openSlot(); }} style={{flex:1,minWidth:0,padding:"4px 12px 4px 0",display:"flex",flexDirection:"column",justifyContent:"center",cursor:"pointer"}}>
                             {slotBlocked&&!priv
                               ?(()=>{ const bi=bk0||blockInfo(null); return(
-                                <div onClick={()=>setSlotMenu({date:activeDay,time})} title="Hora reservada: los atletas no pueden apuntarse · toca para liberar" style={{display:"flex",alignItems:"center",gap:7,background:bi.bg,border:`1px solid ${bi.bd}`,borderRadius:10,padding:"5px 9px",cursor:"pointer"}}>
-                                  <span style={{fontSize:14}}>{bi.ico}</span>
-                                  <span style={{flex:1,minWidth:0,color:bi.fg,fontWeight:800,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi.k}{bi.note?<span style={{fontWeight:700}}> · {bi.note}</span>:null}<span style={{fontSize:10.5,fontWeight:700,color:"#94a3b8"}}> · sin reservas</span></span>
-                                  <span style={{fontSize:14,color:bi.bd}}>›</span>
+                                <div onClick={()=>setSlotMenu({date:activeDay,time})} title="Hora reservada: los atletas no pueden apuntarse · toca para liberar" style={{display:"flex",alignItems:"center",gap:8,minHeight:42,cursor:"pointer"}}>
+                                  <span style={{fontSize:15}}>{bi.ico}</span>
+                                  <span style={{flex:1,minWidth:0,color:bi.fg,fontWeight:700,fontSize:13.5,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi.k}{bi.note?` · ${bi.note}`:""}<span style={{fontSize:11.5,fontWeight:600,color:"#94a3b8"}}> · sin reservas</span></span>
+                                  <span aria-hidden="true" style={{fontSize:16,color:"#cbd5e1"}}>›</span>
                                 </div>); })()
                               :<>
                                 {priv&&<div onClick={()=>setSlotMenu({date:activeDay,time})} role="button" title="Clase privada · toca para liberar o cancelar"
-                                  style={{display:"flex",alignItems:"center",gap:7,background:bk0.bg,border:`1px solid ${bk0.bd}`,borderRadius:10,padding:"4px 9px",cursor:"pointer"}}>
+                                  style={{display:"flex",alignItems:"center",gap:8,minHeight:32,cursor:"pointer"}}>
                                   <span style={{fontSize:13}}>{bk0.ico}</span>
-                                  <span style={{flex:1,minWidth:0,fontSize:12,fontWeight:800,color:bk0.fg,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Clase privada{!slots.length&&bk0.note?` · ${bk0.note}`:""}<span style={{fontWeight:600,color:"#94a3b8"}}> · nadie más puede reservar</span></span>
-                                  <span style={{fontSize:14,color:bk0.bd}}>›</span>
+                                  <span style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:bk0.fg,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Clase privada{!slots.length&&bk0.note?` · ${bk0.note}`:""}<span style={{fontWeight:600,color:"#94a3b8"}}> · nadie más puede reservar</span></span>
+                                  <span aria-hidden="true" style={{fontSize:16,color:"#cbd5e1"}}>›</span>
                                 </div>}
                                 {slots.map(s=>{
                                   const done=s.status==="completed";
@@ -3074,80 +3085,78 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                   const tmpl=asig&&sessionTemplates.find(t=>t.id===asig.template_id);
                                   const nEx=asig?assignedExercises.filter(e=>e.session_id===asig.id).length:0;
                                   const au=(!asig&&blockForDate(annualBlocks,activeDay,s.client))?autoRoutineFor(s.client,activeDay,sessions,annualBlocks):null;
-                                  const planLbl=asig?(((asig.day_type&&DAY_LABEL[asig.day_type])||(tmpl&&tmpl.name)||"Entreno")+(nEx?` · ${nEx} ej`:"")):(au?`${au.label} · previsto`:"Sin plan");
+                                  const planLbl=asig?(((asig.day_type&&DAY_LABEL[asig.day_type])||(tmpl&&tmpl.name)||"Entreno")+(nEx?` · ${nEx} ej`:"")):(au?`${au.label} · previsto`:"sin plan");
                                   const bonoLbl=unitLbl(hp,tot);
                                   return(<React.Fragment key={s.id}>
-                                  <div data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:6,minHeight:36,background:done?"#e2f4e8":s.client.color+"14",border:`1px solid ${done?"#16a34a":s.client.color+"40"}`,borderRadius:10,padding:"3px 4px 3px 3px"}}>
-                                    <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:7,cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}}
+                                  <div data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:8,minHeight:44}}>
+                                    <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:10,padding:"3px 0",cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}}
                                       title={`${s.client.name}${g?` · viene ${guestTxt(g)} (consume${g>1?"n":""} ${g} más de su bono)`:""} · ${capFirst(bonoPosTxt(s.client,hp))} · ${owed?`debe ${owed}`:`quedan ${s.client.sessions_left}`} · ${planLbl}\nMantén pulsado y arrastra para mover de hora · toca para ver su ficha`}>
-                                      {s.client.avatar_url
-                                        ?<img src={s.client.avatar_url} alt="" style={{width:28,height:28,borderRadius:"50%",objectFit:"cover",border:`2px solid ${s.client.color}55`,flexShrink:0}}/>
-                                        :<div className="ring" style={{width:28,height:28,background:s.client.color+"30",color:s.client.color,fontSize:10,border:`2px solid ${s.client.color}55`,flexShrink:0}}>{ini(s.client.name)}</div>}
-                                      <span style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:5,overflow:"hidden",whiteSpace:"nowrap"}}>
-                                        <span style={{flexShrink:0,maxWidth:"52%",overflow:"hidden",textOverflow:"ellipsis",fontSize:13.5,fontWeight:800,color:done?"#16a34a":s.client.color}}>{fn}</span>
-                                        {s.requested&&<span style={tag("#c2410c","#fff7ed","#fdba74")}>⏳ por aprobar</span>}
-                                        {esPrimera&&<span title="Su primera sesión en el centro" style={tag("#7c3aed","#f3ecfb","#e0d2f5")}>🎉 1ª</span>}
-                                        {esUltima&&<span title="Última sesión de su bono" style={tag("#ea580c","#fbf1d8","#e4cd8c")}>última</span>}
-                                        <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:11,fontWeight:700,color:"#94a3b8"}}>
-                                          <span style={{color:sinBono?"#be123c":"#64748b"}}>{bonoLbl}</span>{owed?<span style={{color:"#be123c"}}> · debe {owed}</span>:null}{" · "}<span style={{color:asig?"#0284c7":"#65a30d"}}>{planLbl}</span>
+                                      {avOf(s.client,30,done)}
+                                      <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.3}}>
+                                        <span style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}>
+                                          <span data-dayname style={nameSty(done)}>{two(s.client.name)}</span>
+                                          {s.requested&&<span style={tag("#c2410c","#fff7ed","#fdba74")}>⏳ por aprobar</span>}
+                                          {esPrimera&&<span title="Su primera sesión en el centro" style={tag("#7c3aed","#f3ecfb","#e0d2f5")}>🎉 1ª vez</span>}
+                                        </span>
+                                        <span data-daysub style={subSty}>
+                                          <span style={{color:sinBono?"#be123c":esUltima?"#ea580c":"#94a3b8"}}>{bonoLbl}{esUltima?" · última":""}</span>{owed?<span style={{color:"#be123c"}}> · debe {owed}</span>:null}{" · "}<span style={{color:asig||au?"#94a3b8":"#cbd5e1"}}>{planLbl}</span>
                                         </span>
                                       </span>
                                     </div>
                                     {done
                                       ?<button type="button" data-vino="done" onClick={()=>{ if(window.confirm(`¿Deshacer la asistencia de ${fn}? Se le devuelve la sesión del bono.`)){ keep(); uncompleteSession(s); } }} title="Vino · toca para deshacer" aria-label={`Deshacer la asistencia de ${fn}`}
-                                          style={{flexShrink:0,border:"none",background:"none",fontSize:12,fontWeight:800,color:"#16a34a",whiteSpace:"nowrap",cursor:"pointer",fontFamily:"inherit",padding:"6px 4px"}}>✓ Vino</button>
-                                      :!s.requested&&activeDay<=TODAY&&<span style={{display:"flex",gap:4,flexShrink:0}}>
-                                        <button type="button" data-vino="1" onClick={()=>{ keep(); completeSession(s); }} aria-label={`${fn} vino`} title="Vino"
-                                          style={{width:32,height:30,padding:0,border:"1.5px solid #16a34a",background:"#e2f4e8",color:"#15803d",borderRadius:9,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✓</button>
-                                        <button type="button" data-novino="1" onClick={()=>{ if(window.confirm(`${fn} no vino: se borra su reserva de las ${s.time} (no descuenta del bono).`)){ keep(); deleteSession(s.id); } }} aria-label={`${fn} no vino`} title="No vino"
-                                          style={{width:32,height:30,padding:0,border:"1.5px solid #dc2626",background:"#fbe6e6",color:"#b91c1c",borderRadius:9,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✗</button>
+                                          style={{flexShrink:0,border:"none",background:"none",fontSize:12.5,fontWeight:800,color:"#16a34a",whiteSpace:"nowrap",cursor:"pointer",fontFamily:"inherit",padding:"8px 2px 8px 6px"}}>✓ Vino</button>
+                                      :!s.requested&&canMark&&<span style={{display:"flex",gap:6,flexShrink:0}}>
+                                        <button type="button" data-vino="1" onClick={()=>{ keep(); completeSession(s); }} aria-label={`${fn} vino`} title="Vino" style={roundBtn("#16a34a","#16a34a")}>✓</button>
+                                        <button type="button" data-novino="1" onClick={()=>{ if(window.confirm(`${fn} no vino: se borra su reserva de las ${s.time} (no descuenta del bono).`)){ keep(); deleteSession(s.id); } }} aria-label={`${fn} no vino`} title="No vino" style={{...roundBtn("#94a3b8","#cbd5e1"),fontSize:13}}>✕</button>
                                       </span>}
                                   </div>
                                   {Array.from({length:g},(_,i)=>{ const up=hp+1+i; // número del bono que gasta este invitado
                                     // Si ya pasó a valoración (lead), sale con su nombre y su estado; tocarlo abre su valoración.
                                     const gl=guestLeadOf(leads,s.id,i+1), gt=gl?guestLeadTag(gl):null, gnm=gl?(String(gl.name||"").trim()||"Sin nombre").split(" ")[0]:null;
-                                    const inv=gl&&gl.profile&&gl.profile.sex==="mujer"?"invitada":"invitado";
+                                    const inv=gl&&gl.profile&&gl.profile.sex==="mujer"?"invitada":"invitado", last=tot>0&&up===tot;
                                     return(
                                     <div key={"inv"+i} data-guestrow={s.id} data-guestlead={gl?gl.id:undefined}
-                                      title={`${gl?`${gl.name||"Sin nombre"} · ${inv} de ${s.client.name}`:`Invitado de ${s.client.name}`}: consume 1 sesión de su bono (${bonoPosTxt(s.client,up)})\n${gl?"Toca para ver su valoración":"Toca 📋 para pasarlo a valoración (lead)"}`}
-                                      style={{display:"flex",alignItems:"center",gap:7,minHeight:30,marginLeft:18,background:done?"#e2f4e8":s.client.color+"0d",border:`1px dashed ${done?"#16a34a":s.client.color+"66"}`,borderRadius:10,padding:"2px 4px"}}>
-                                      <span aria-hidden="true" style={{width:22,height:22,borderRadius:"50%",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:12,background:s.client.color+"22",flexShrink:0}}>👥</span>
-                                      <span role="button" onClick={()=>openGuestLead(s,i+1)} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:5,overflow:"hidden",whiteSpace:"nowrap",cursor:"pointer"}}>
-                                        <span style={{flexShrink:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:12.5,fontWeight:800,color:done?"#16a34a":s.client.color}}>{gl?gnm:`Invitado de ${fn}`}</span>
+                                      title={`${gl?`${gl.name||"Sin nombre"} · ${inv} de ${s.client.name}`:`Invitado de ${s.client.name}`}: consume 1 sesión de su bono (${bonoPosTxt(s.client,up)})\n${gl?"Toca para ver su valoración":"Toca «📋 Lead» para pasarlo a valoración"}`}
+                                      style={{display:"flex",alignItems:"center",gap:7,minHeight:32,paddingLeft:vw>=600?14:8}}>
+                                      <span aria-hidden="true" style={{width:12,height:14,borderLeft:"1.5px solid #cbd5e1",borderBottom:"1.5px solid #cbd5e1",borderBottomLeftRadius:6,marginTop:-12,flexShrink:0}}/>
+                                      <span role="button" onClick={()=>openGuestLead(s,i+1)} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:6,overflow:"hidden",whiteSpace:"nowrap",cursor:"pointer"}}>
+                                        <span style={{flexShrink:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:13,fontWeight:700,color:done?"#94a3b8":"#475569"}}>👥 {gl?gnm:`Invitado de ${fn}`}</span>
                                         {gt&&<span data-guesttag={gl.id} style={tag(gt[1],gt[2],gt[3])}>{gt[0]}</span>}
-                                        {tot>0&&up===tot&&<span title="Última sesión de su bono" style={tag("#ea580c","#fbf1d8","#e4cd8c")}>última</span>}
-                                        <span style={{flexShrink:0,fontSize:11,fontWeight:700,color:up>tot?"#be123c":"#64748b"}}>{unitLbl(up,tot)}{done?" · ✓ vino":""}</span>
+                                        <span style={{flexShrink:0,fontSize:11.5,fontWeight:600,color:up>tot?"#be123c":last?"#ea580c":"#94a3b8"}}>{unitLbl(up,tot)}{last?" · última":""}{done?" · ✓ vino":""}</span>
                                       </span>
                                       {!gl&&<button type="button" data-guestval={s.id} onClick={()=>openGuestLead(s,i+1)} aria-label={`Pasar a valoración el invitado de ${fn}`} title="Pasar a valoración (lead)"
-                                        style={{flexShrink:0,width:28,height:26,padding:0,border:"1px dashed #c4b5fd",background:"#f3ecfb",color:"#7c3aed",borderRadius:8,fontSize:13,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>📋</button>}
+                                        style={{flexShrink:0,height:26,minWidth:28,padding:vw>=600?"0 9px":0,border:`1px ${vw>=600?"solid":"dashed"} ${vw>=600?"#e0d2f5":"#c4b5fd"}`,background:"transparent",color:"#7c3aed",borderRadius:20,fontSize:vw>=600?11.5:13,fontWeight:800,lineHeight:1,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>{vw>=600?"📋 Lead":"📋"}</button>}
                                       <button type="button" data-guestrm={s.id} onClick={()=>{ if(window.confirm(gl?`¿Quitar a ${gnm} (${inv} de ${fn}) de esta clase?${done?` A ${fn} se le devuelve 1 sesión del bono.`:""} Su valoración sigue en Valoraciones.`:`¿Quitar el invitado de ${fn}?${done?" Se le devuelve 1 sesión del bono.":""}`)){ keep(); setSessGuests(s,g-1,i+1); } }} aria-label={`Quitar el invitado de ${fn}`} title="Quitar invitado"
-                                        style={{flexShrink:0,width:28,height:26,padding:0,border:"1px solid #e6ebf3",background:"transparent",color:"#94a3b8",borderRadius:8,fontSize:13,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✕</button>
+                                        style={{flexShrink:0,width:24,height:26,padding:0,border:"none",background:"transparent",color:"#cbd5e1",borderRadius:8,fontSize:13,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit"}}>✕</button>
                                     </div>); })}
                                   </React.Fragment>);
                                 })}
-                                {slotVals.map(l=>{ const vc=VAL_STY(l.status); const conv=l.status==="cliente", done=!conv&&valDone(l); return(
-                                  <div key={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:7,minHeight:34,background:done?"#e2f4e8":vc.bg,border:`1px solid ${done?"#c9e6d1":vc.bd}`,borderRadius:10,padding:"4px 9px",cursor:"pointer"}}>
-                                    <span style={{fontSize:14}}>{conv?"🎉":done?"✅":"📋"}</span>
-                                    <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:13,fontWeight:800,color:done?"#16a34a":vc.fg}}>{l.name||"(sin nombre)"}<span style={{fontSize:11,fontWeight:700,color:"#94a3b8"}}> · valoración{conv?" · ya es cliente":done?" ✓ hecha":" pendiente"}</span></span>
-                                    <span style={{fontSize:14,color:done?"#9ed3b0":vc.bd}}>›</span>
+                                {ops.map(({o,client:c})=>{ const asig=assignedSessions.some(a=>a.client_id===c.id&&a.date===activeDay), ocap=openCapOf(config), od=o.status==="done"; return(
+                                  <div key={o.id} data-dayopen={o.id} role="button" onClick={()=>setQuickView(c)} title={od?"Ya entrenó":asig?"Tiene su entreno preparado":"Sin entreno asignado: ábrelo para prepararlo"}
+                                    style={{display:"flex",alignItems:"center",gap:10,minHeight:44,padding:"3px 0",cursor:"pointer"}}>
+                                    {avOf(c,30,od)}
+                                    <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.3}}>
+                                      <span style={nameSty(od)}>{two(c.name)}</span>
+                                      <span style={{...subSty,color:"#0d9488"}}>🔓 Open{ocap!==null?` · ${ops.length}/${ocap}`:""} · {od?"✅ ya entrenó":asig?"🏋️ entreno listo":"⚠️ sin entreno"}</span>
+                                    </span>
+                                  </div>); })}
+                                {slotVals.map(l=>{ const conv=l.status==="cliente", done=!conv&&valDone(l); return(
+                                  <div key={l.id} data-dayval={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:10,minHeight:44,padding:"3px 0",cursor:"pointer"}}>
+                                    <span aria-hidden="true" style={{width:30,height:30,borderRadius:"50%",border:`1.5px dashed ${done?"#86efac":conv?"#5eead4":"#a78bfa"}`,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:13,flexShrink:0}}>{conv?"🎉":done?"✅":"📋"}</span>
+                                    <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.3}}>
+                                      <span style={nameSty(false)}>{l.name||"(sin nombre)"}</span>
+                                      <span style={{...subSty,color:done?"#16a34a":conv?"#0f766e":"#7c3aed"}}>Valoración{conv?" · ya es cliente":done?" · ✓ hecha":" · pendiente"}</span>
+                                    </span>
+                                    <span aria-hidden="true" style={{fontSize:16,color:"#cbd5e1"}}>›</span>
                                   </div>
                                 );})}
-                                {ops.length>0&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"5px 8px"}}>
-                                  <span style={{fontSize:11,fontWeight:800,color:"#0f766e"}}>🔓 Open</span>
-                                  {ops.map(({o,client:c})=>{ const asig=assignedSessions.some(a=>a.client_id===c.id&&a.date===activeDay); return(
-                                    <button key={o.id} type="button" onClick={()=>setQuickView(c)} title={asig?"Tiene su entreno preparado":"Sin entreno asignado: ábrelo para prepararlo"}
-                                      style={{display:"inline-flex",alignItems:"center",gap:5,border:`1px solid ${c.color}55`,background:"#fff",borderRadius:20,padding:"2px 9px 2px 2px",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:800,color:"#0f172a"}}>
-                                      <span style={{width:20,height:20,borderRadius:"50%",background:c.color,color:"#fff",fontSize:8,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{ini(c.name)}</span>
-                                      {c.name.split(" ")[0]}<span style={{fontSize:10}}>{o.status==="done"?"✅":asig?"🏋️":"⚠️"}</span>
-                                    </button>); })}
-                                  {openCapOf(config)!==null&&<span style={{marginLeft:"auto",fontSize:10,fontWeight:800,color:ops.length>=openCapOf(config)?"#b45309":"#0f766e"}}>{ops.length}/{openCapOf(config)}</span>}
-                                </div>}
-                                {(strip||isExtra||xPriv||outside)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                                  {strip&&<RoomStrip people={[...slots.map(s=>({client:s.client,exs:exNamesFor(s.client,activeDay)})),...ops.map(x=>({client:x.client,exs:exNamesFor(x.client,activeDay)}))]} units={config.equipUnits} onOpen={()=>setClassView({date:activeDay,time})}/>}
+                                {empty&&<span data-slotfree onClick={openSlot} style={{alignSelf:"flex-start",fontSize:12.5,fontWeight:600,color:"#cbd5e1",padding:"8px 0",cursor:"pointer"}}>Libre</span>}
+                                {(isExtra||xPriv||outside)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",padding:"6px 0"}}>
                                   {(isExtra||xPriv)&&<button type="button" onClick={()=>toggleExtraPriv(activeDay,time)} aria-pressed={xPriv} title={xPriv?"Privada: solo tú la ves. Toca para abrirla a todos":"General: los atletas pueden reservarla. Toca para hacerla privada"}
-                                    style={{fontSize:10,fontWeight:800,cursor:"pointer",fontFamily:"inherit",borderRadius:20,padding:"2px 8px",color:xPriv?"#7c3aed":"#4d7c0f",background:xPriv?"#f3ecfb":"#eef8dd",border:`1px solid ${xPriv?"#e0d2f5":"#cbe8a4"}`}}>{xPriv?"🔒 privada · solo tú":"🌍 general"} ⇄</button>}
-                                  {isExtra&&slots.length===0&&<button title="Cerrar esta hora extra" onClick={()=>closeExtraHour(activeDay,time)} style={{fontSize:10,fontWeight:700,color:"#dc2626",background:"none",border:"1px solid #f2cccc",borderRadius:20,padding:"1px 8px",cursor:"pointer"}}>✕ cerrar</button>}
-                                  {outside&&<span style={{fontSize:11,color:"#cbd5e1",cursor:"pointer"}} onClick={()=>setClassView({date:activeDay,time})}>Fuera de horario</span>}
+                                    style={{fontSize:10.5,fontWeight:800,cursor:"pointer",fontFamily:"inherit",borderRadius:20,padding:"3px 9px",color:xPriv?"#7c3aed":"#4d7c0f",background:"transparent",border:`1px solid ${xPriv?"#e0d2f5":"#cbe8a4"}`}}>{xPriv?"🔒 privada · solo tú":"🌍 general"} ⇄</button>}
+                                  {isExtra&&slots.length===0&&<button title="Cerrar esta hora extra" onClick={()=>closeExtraHour(activeDay,time)} style={{fontSize:10.5,fontWeight:700,color:"#dc2626",background:"none",border:"1px solid #f2cccc",borderRadius:20,padding:"3px 9px",cursor:"pointer",fontFamily:"inherit"}}>✕ cerrar</button>}
+                                  {outside&&<span style={{fontSize:12,fontWeight:600,color:"#cbd5e1",cursor:"pointer"}} onClick={()=>setClassView({date:activeDay,time})}>Fuera de horario</span>}
                                 </div>}
                               </>
                             }
@@ -3156,7 +3165,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       );
                     })}
                   </div>
-                  <div style={{flexShrink:0,borderTop:"1px solid #e6ebf3",padding:"5px 10px",fontSize:10,color:"#94a3b8"}}>
+                  <div style={{flexShrink:0,borderTop:"1px solid #e6ebf3",padding:"7px 14px",fontSize:10.5,color:"#94a3b8"}}>
                     <b style={{color:"#0284c7"}}>Toca la hora</b> para apuntar · mantén pulsado un nombre para moverlo
                   </div>
                 </div>
@@ -5398,18 +5407,6 @@ function RoomPlan({people,units,notify}){
 }
 
 const ROOM_COL = {red:{fg:"#dc2626",bg:"#fef2f2",bd:"#fecaca",lbl:"Cuello de botella"},amber:{fg:"#b45309",bg:"#fffbeb",bd:"#fde68a",lbl:"Justo"},ok:{fg:"#16a34a",bg:"#f0fdf4",bd:"#bbf7d0",lbl:"Fluye"}};
-// Mini-tira para la agenda: icono de cada material con su color.
-function RoomStrip({people,units,onOpen}){
-  useExEquip();
-  const st=roomStations(people,units).filter(x=>!x.unl); if(!st.length) return null;
-  const red=st.filter(x=>x.status==="red").length;
-  return <button type="button" onClick={e=>{ e.stopPropagation(); onOpen&&onOpen(); }} title="Material de la sala (toca para ver el mapa)"
-    style={{display:"inline-flex",alignItems:"center",gap:4,flexWrap:"wrap",border:`1px solid ${red?"#fecaca":"#e6ebf3"}`,background:red?"#fef2f2":"#f8fafc",borderRadius:20,padding:"3px 8px",cursor:"pointer",fontFamily:"inherit"}}>
-    <span style={{fontSize:10,fontWeight:800,color:red?"#dc2626":"#64748b"}}>🗺️</span>
-    {st.slice(0,6).map(x=><span key={x.k} style={{display:"inline-flex",alignItems:"center",gap:2,fontSize:12}}>{eqIcon(x.k)}<span style={{width:7,height:7,borderRadius:"50%",background:ROOM_COL[x.status].fg}}/></span>)}
-    {red>0&&<span style={{fontSize:10,fontWeight:800,color:"#dc2626"}}>{red} atasco{red>1?"s":""}</span>}
-  </button>;
-}
 // Mapa completo (vista de la clase): una tarjeta por puesto con barra de ocupación.
 function RoomMap({people,units,notify}){
   useExEquip(); const all=roomStations(people,units); const [open,setOpen]=React.useState(null);
@@ -10032,7 +10029,7 @@ const bonoState = (c,exp) => { if(isFree(c)) return {agotado:false,caducado:fals
   return {agotado:left<=0, caducado:exp?exp.expired:(pd!=null&&isFinite(pd)&&pd<0), debe:Math.max(0,-left), pd, exp:exp||null}; };
 function RenewStrip({client,exp,onOpen}){
   const b=bonoState(client,exp); if(!b.agotado&&!b.caducado) return null;
-  const why=[b.agotado?(b.debe?`debes ${b.debe} sesión${b.debe>1?"es":""}`:"sin sesiones"):null,b.caducado?`caducado el ${fmtDate(exp?addDays(exp.until,1):client.next_payment)}`:null].filter(Boolean).join(" · ");
+  const why=[b.agotado?(b.debe?`debes ${b.debe} ${b.debe>1?"sesiones":"sesión"}`:"sin sesiones"):null,b.caducado?`caducado el ${fmtDate(exp?addDays(exp.until,1):client.next_payment)}`:null].filter(Boolean).join(" · ");
   return <button type="button" data-renew="1" onClick={onOpen} style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",
     background:"linear-gradient(135deg,rgba(248,113,113,.22),rgba(242,68,29,.14))",border:"1.5px solid rgba(248,113,113,.7)",color:DK.tx,boxShadow:"0 0 18px rgba(248,113,113,.25)"}}>
     <span style={{fontSize:22}}>⚠️</span>
@@ -10170,14 +10167,14 @@ function RenewSheet({client,history,payments,exp,onClose}){
   const bb=bonoOf(client), bf=bonoFrom(bb); // con inicio real: desde la primera sesión que cuenta
   const list=mine.filter(h=>bb?hKey(h.date,h.time)>=bf:(!start||h.date>=start)).sort((a,b2)=>(b2.date+(b2.time||"")).localeCompare(a.date+(a.time||"")));
   const first=list.length?list[list.length-1].date:null, last=list.length?list[0].date:null;
-  const msg=`Hola! Soy ${client.name}, quiero renovar mi bono 💪${list.length?` He hecho ${list.length} sesion${list.length>1?"es":""}${tot?` de ${tot}`:""}${first?` (del ${fmtDate(first)} al ${fmtDate(last)})`:""}.`:""}${b.debe?` Debo ${b.debe} sesión${b.debe>1?"es":""}.`:""}`;
+  const msg=`Hola! Soy ${client.name}, quiero renovar mi bono 💪${list.length?` He hecho ${list.length} sesion${list.length>1?"es":""}${tot?` de ${tot}`:""}${first?` (del ${fmtDate(first)} al ${fmtDate(last)})`:""}.`:""}${b.debe?` Debo ${b.debe} ${b.debe>1?"sesiones":"sesión"}.`:""}`;
   return <div className="ovl" onClick={onClose} style={{zIndex:420}}>
     <div className="mdl fade" role="dialog" aria-label={urgent?"Renovar tu bono":"Tu bono"} data-renewsheet="1" data-urgent={urgent?"1":undefined} onClick={e=>e.stopPropagation()} style={{maxWidth:440,maxHeight:"90vh",overflowY:"auto",background:DK.bg,color:DK.tx,border:urgent?"1.5px solid rgba(248,113,113,.6)":`1px solid ${DK.line}`}}>
       <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
         <span style={{fontSize:30}}>{urgent?"⚠️":"🎟️"}</span>
         <div style={{flex:1,minWidth:0}}><div style={{fontSize:18,fontWeight:900,color:urgent?"#fca5a5":DK.tx}}>{urgent?"Importante: toca renovar":"Tu bono"}</div>
           <div style={{fontSize:12.5,color:DK.sub,fontWeight:700,lineHeight:1.4}}>
-            {b.agotado?(b.debe?`Has gastado tu bono y debes ${b.debe} sesión${b.debe>1?"es":""} (se descuentan del próximo).`:"Has gastado todas las sesiones de tu bono."):`Te quedan ${left} de ${tot} sesiones${b.caducado?" (caducadas con el bono)":""}.`}
+            {b.agotado?(b.debe?`Has gastado tu bono y debes ${b.debe} ${b.debe>1?"sesiones":"sesión"} (se descuentan del próximo).`:"Has gastado todas las sesiones de tu bono."):`Te quedan ${left} de ${tot} sesiones${b.caducado?" (caducadas con el bono)":""}.`}
             {" "}{b.caducado?`Tu bono caducó el ${fmtDate(exp?addDays(exp.until,1):client.next_payment)}.`:null}</div></div>
         <button type="button" aria-label="Cerrar" onClick={onClose} style={{border:"none",background:"transparent",color:DK.mu,fontSize:20,cursor:"pointer"}}>✕</button>
       </div>
