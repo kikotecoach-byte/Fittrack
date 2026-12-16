@@ -1395,7 +1395,6 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   React.useLayoutEffect(()=>{ const el=hoyListRef.current; if(view!=="dashboard"||!dashFixed||!el) return;
     if(el.scrollHeight>el.clientHeight+1&&dashDense<3) setDashDense(dashDense+1); });
   const [schedView,setSchedView] = React.useState("day");
-  const [weekBig,setWeekBig] = React.useState(false); // vista de semana ampliada (más espacio para arrastrar)
   const [fitMode,setFitMode] = React.useState(()=>{ try{ return localStorage.getItem("kg_agenda_fit")==="1"; }catch(e){ return false; } }); // día/semana a pantalla completa sin scroll
   // Deslizar en la agenda: pasa al día / semana / mes siguiente o anterior (según la vista).
   // Los botones Día · Semana · Mes son los que cambian de vista.
@@ -1508,7 +1507,9 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [slotMenu,setSlotMenu] = React.useState(null); // {date,time} elegir qué agendar en esa celda
   const [openHour,setOpenHour] = React.useState(null); // fecha para abrir una hora extra
   const [selDays,setSelDays] = React.useState([]); // semana/mes: días seleccionados para editar a la vez
-  React.useEffect(()=>{ setSelDays([]); },[schedView,view]);
+  const [monthSel,setMonthSel] = React.useState(null); // mes: día que se ve debajo (a la derecha en el iPad)
+  const [multiSel,setMultiSel] = React.useState(false); // mes: «Elegir varios días» (cada toque marca o desmarca un día)
+  React.useEffect(()=>{ setSelDays([]); setMultiSel(false); },[schedView,view]);
   const [showValoracion,setShowValoracion] = React.useState(null); // valoración/lead a crear o editar
   const [showPat,setShowPat] = React.useState(null); // «🦴 Patologías» de un cliente ya creado
   const [showLeads,setShowLeads] = React.useState(false); // lista de valoraciones/leads
@@ -2254,6 +2255,32 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const isBlocked = (date,time) => blocked.some(b=>b.date===date&&b.time===time);
   const blockAt = (date,time) => { const b=blocked.find(x=>x.date===date&&x.time===time); return b?blockInfo(b):null; };
 
+  // Agenda a pantalla: Día, Semana y Mes ocupan justo el alto que queda hasta la barra de abajo (la página no se desplaza).
+  // agBox = alto y ancho útiles; si la ventana es muy baja (< 380 px), la agenda vuelve a fluir con scroll normal.
+  const agRef=React.useRef(null); const [agBox,setAgBox]=React.useState({h:0,w:0});
+  React.useLayoutEffect(()=>{ if(view!=="schedule") return;
+    const fit=()=>{ const el=agRef.current; if(!el) return;
+      let top=0; for(let e=el;e;e=e.offsetParent) top+=e.offsetTop||0; // posición sin la animación de entrada (transform)
+      const nav=document.querySelector(".bottom-nav"), navOn=!!nav&&getComputedStyle(nav).display!=="none", navH=navOn?nav.getBoundingClientRect().height:0;
+      const h=Math.max(0,Math.floor(window.innerHeight-top-navH-(navOn?10:Math.max(16,readSafeInsets().b+6)))), w=Math.floor(el.clientWidth);
+      setAgBox(b=>Math.abs(b.h-h)>1||Math.abs(b.w-w)>1?{h,w}:b); };
+    fit(); const t=setTimeout(fit,450); try{ document.fonts&&document.fonts.ready.then(()=>requestAnimationFrame(()=>setAgBox(b=>({...b})))); }catch(e){} // con la letra ya cargada, se vuelve a medir
+    window.addEventListener("resize",fit); window.addEventListener("orientationchange",fit);
+    const ro=typeof ResizeObserver!=="undefined"?new ResizeObserver(()=>requestAnimationFrame(fit)):null; if(ro&&agRef.current) ro.observe(agRef.current); // p. ej. al acoplar la ficha en el iPad
+    return ()=>{ clearTimeout(t); window.removeEventListener("resize",fit); window.removeEventListener("orientationchange",fit); if(ro) ro.disconnect(); }; },[view]);
+  const agFit=view==="schedule"&&agBox.h>=380;
+  const agW=agBox.w||Math.max(280,vw-(vw>=1000?284:vw>=768?44:28)), agWide=agW>=700, agHeadH=agWide?48:92; // cabecera: 1 fila (iPad) o 2 (móvil)
+  // Vista de día a pantalla: si la lista no cabe, se compacta por pasos (0→4); en el 4, la lista se desplaza dentro de su tarjeta.
+  // El paso se guarda con la «firma» de lo que se ve (día, tamaño, nº de horas y personas): si cambia, se vuelve a empezar desde 0.
+  const dayListRef=React.useRef(null); const [dayDense,setDayDense]=React.useState({k:"",n:0});
+  React.useLayoutEffect(()=>{ const el=dayListRef.current; if(!el||!agFit||schedView!=="day") return;
+    const k=el.getAttribute("data-sig")||"", n=dayDense.k===k?dayDense.n:0;
+    if(el.scrollHeight>el.clientHeight+1&&n<4) setDayDense({k,n:n+1}); });
+  // Mes: en cada hora del panel del día se ven los nombres que caben (medidos en pantalla); el resto, «+N más».
+  const mListRef=React.useRef(null); const [mHide,setMHide]=React.useState({});
+  React.useLayoutEffect(()=>{ const el=mListRef.current; if(!el||view!=="schedule"||schedView!=="month") return; const m={};
+    el.querySelectorAll("[data-mnames]").forEach(b=>{ const r=b.getBoundingClientRect(), n=[...b.children].filter(c=>c.getBoundingClientRect().bottom>r.bottom+1).length; if(n) m[b.getAttribute("data-mnames")]=n; });
+    if(JSON.stringify(m)!==JSON.stringify(mHide)) setMHide(m); });
   // Calendar helpers
   const calYear=calDate.getFullYear(), calMonth=calDate.getMonth();
   const calDays=getMonthDays(calYear,calMonth);
@@ -2519,7 +2546,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
 
 
       {/* Content */}
-      <div style={{padding:"14px 14px 80px",minHeight:view==="dashboard"&&dashFixed?undefined:"100vh",background:"#eef1f7"}} className={"view3d admin-content"+(view==="dashboard"&&dashFixed?" dash-fit":"")} key={view}>
+      <div style={{padding:"14px 14px 80px",minHeight:(view==="dashboard"&&dashFixed)||agFit?undefined:"100vh",background:"#eef1f7"}} className={"view3d admin-content"+((view==="dashboard"&&dashFixed)||agFit?" dash-fit":"")} key={view}>
 
         {/* DASHBOARD */}
         {view==="dashboard"&&(
@@ -2895,63 +2922,64 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
           </div>
         )}
 
-        {/* SCHEDULE */}
+        {/* SCHEDULE · a pantalla: cabecera compacta y Día / Semana / Mes con el alto justo hasta la barra de abajo */}
         {view==="schedule"&&(
-          <div onTouchStart={onSchedTouchStart} onTouchEnd={onSchedTouchEnd}>
-            {/* Header */}
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
-              <h1 className="mono" style={{fontSize:18,fontWeight:700,display:"flex",alignItems:"center",gap:10}}><Ico k="agenda" size={30}/>Agenda</h1>
-              <div style={{display:"flex",gap:8}}>
-                <ActMenu label="Más opciones de la agenda" btnStyle={{fontSize:13,fontWeight:800,padding:"8px 13px",borderRadius:12,border:"1px solid #dbe2ec",background:"#fff",color:"#334155",cursor:"pointer",fontFamily:"inherit"}} items={[
-                  (schedView==="day"||schedView==="week")&&["⛶","Pantalla completa",enterFit],
-                  ["🏖","Vacaciones / festivos",()=>setShowVacation(true)],
-                  ["⚙️","Horario semanal",()=>setShowSched(true)],
-                ]}>⋯ Más</ActMenu>
-                <button className="btn sky" style={{fontSize:12,padding:"8px 14px"}} onClick={()=>setShowNS(true)}>+ Nueva</button>
-              </div>
-            </div>
-
-            {/* View switcher */}
-            <div className="seg" style={{marginBottom:6}}>
-              {[["day","Día"],["week","Semana"],["month","Mes"]].map(([id,label])=>(
-                <button key={id} className={"sb"+(schedView===id?" on":"")} onClick={()=>{ setNavDir(0); setSchedView(id); }}>{label}</button>
-              ))}
-            </div>
-            {schedView!=="day"?<div style={{fontSize:10,color:"#94a3b8",textAlign:"center",marginBottom:10}}>← desliza para cambiar de {schedView==="month"?"mes":"semana"} →</div>:<div style={{height:6}}/>}
-
-            {/* Day nav */}
-            {(schedView==="day"||schedView==="week")&&(
-              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,overflowX:"auto",paddingBottom:4}}>
-                <button className="btn ghost" aria-label={schedView==="week"?"Semana anterior":"Día anterior"} style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>shiftPeriod(-1)}>‹</button>
-                {schedView==="week"
-                  ? <span style={{fontSize:14,fontWeight:600,color:"#64748b",flex:1,textAlign:"center",textTransform:"capitalize"}}>{(()=>{
-                      const wd=getWeekDays(mondayOfDate(activeDay)).slice(0,5);
-                      const a=new Date(wd[0]+"T12:00:00"), b=new Date(wd[4]+"T12:00:00");
-                      const o={day:"numeric",month:"short"};
-                      return `${a.toLocaleDateString("es-ES",o)} — ${b.toLocaleDateString("es-ES",o)}`;
-                    })()}</span>
-                  : <div style={{flex:1,display:"flex",justifyContent:"center"}}><ActMenu label={`Editar el ${fmtLong(activeDay)}`} title="Toca para editar este día" btnStyle={{fontSize:14,fontWeight:700,color:"#334155",background:"none",border:"1px dashed #cbd5e1",borderRadius:12,padding:"6px 12px",cursor:"pointer",fontFamily:"inherit"}} items={[
+          <div ref={agRef} data-agfit={agFit?"1":"0"} onTouchStart={onSchedTouchStart} onTouchEnd={onSchedTouchEnd} style={agFit?{height:agBox.h,display:"flex",flexDirection:"column",overflow:"hidden"}:{display:"flex",flexDirection:"column"}}>
+            {/* Cabecera: ‹ fecha › · Hoy · Día/Semana/Mes · ⋯ · +  (una fila en el iPad; dos en el móvil) */}
+            {(()=>{
+              const wide=agWide, isM=schedView==="month", isW=schedView==="week", unit=isM?"Mes":isW?"Semana":"Día", bh=wide?38:36;
+              const lbl=isM?capFirst(fmtMonth(isoLocal(calDate)).replace(" de "," "))
+                :isW?(()=>{ const wd=getWeekDays(mondayOfDate(activeDay)).slice(0,5), a=new Date(wd[0]+"T12:00:00"), z=new Date(wd[4]+"T12:00:00"), m=(x)=>x.toLocaleDateString("es-ES",{month:"short"}).replace(".","");
+                    return a.getMonth()===z.getMonth()?`${a.getDate()} – ${z.getDate()} ${m(z)}`:`${a.getDate()} ${m(a)} – ${z.getDate()} ${m(z)}`; })()
+                :capFirst(new Date(activeDay+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"short"}).replace(/\./g,""));
+              const now=new Date(), isNow=isM?(calYear===now.getFullYear()&&calMonth===now.getMonth()):isW?getWeekDays(mondayOfDate(activeDay)).includes(TODAY):activeDay===TODAY;
+              const goToday=()=>{ setNavDir(0); if(isM){ setCalDate(new Date()); setMonthSel(TODAY); } else setActiveDay(TODAY); };
+              // Al pasar al mes se abre en el día que mirabas; al volver del mes, en el día elegido allí.
+              const goView=(id)=>{ if(id===schedView) return; setNavDir(0);
+                if(id==="month"){ setCalDate(new Date(activeDay+"T12:00:00")); setMonthSel(activeDay); }
+                else if(isM&&monthSel&&monthSel.slice(0,7)===isoLocal(calDate).slice(0,7)) setActiveDay(monthSel);
+                setSchedView(id); };
+              // Valoraciones pendientes de la semana (en el día ya salen en su hora): toca para ver la lista.
+              const pend=isW?(()=>{ const days=getWeekDays(activeDay).slice(0,5); return (leads||[]).filter(l=>days.includes(l.date)&&l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length; })():0;
+              const dayBlk=blocked.some(b=>b.date===activeDay&&b.time==="ALL");
+              const navB={padding:0,width:bh,height:bh,fontSize:16,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"};
+              const title=(<div style={{display:"flex",alignItems:"center",gap:wide?6:4,minWidth:0,flex:1}}>
+                <button className="btn ghost" aria-label={`${unit} anterior`} style={navB} onClick={()=>shiftPeriod(-1)}>‹</button>
+                {schedView==="day"
+                  ?<ActMenu label={`Editar el ${fmtLong(activeDay)}`} title="Toca para editar este día" btnStyle={{minWidth:0,flexShrink:1,display:"flex",alignItems:"center",gap:5,height:bh,fontSize:wide?18:16.5,fontWeight:800,color:"#0f172a",background:"none",border:"none",borderRadius:10,padding:"0 3px",cursor:"pointer",fontFamily:"inherit"}} items={[
                       ["🔒","Abrir / cerrar horas de este día",()=>setOpenHour({date:activeDay,scope:"day"})],
-                      [blocked.some(b=>b.date===activeDay&&b.time==="ALL")?"✓":"🚫",blocked.some(b=>b.date===activeDay&&b.time==="ALL")?"Desbloquear el día":"Bloquear el día entero",()=>toggleBlockDay(activeDay)],
+                      [dayBlk?"✓":"🚫",dayBlk?"Desbloquear el día":"Bloquear el día entero",()=>toggleBlockDay(activeDay)],
                       ["📋","Nueva valoración este día",()=>setShowValoracion({date:activeDay})],
                       hybClients.length>0&&["🔓","Añadir open este día",()=>setOpenAdd({date:activeDay,time:null})],
-                    ]}>{capFirst(fmtLong(activeDay))} ✎</ActMenu></div>
-                }
-                <button className="btn ghost" aria-label={schedView==="week"?"Semana siguiente":"Día siguiente"} style={{padding:"6px 10px",fontSize:13,flexShrink:0}} onClick={()=>shiftPeriod(1)}>›</button>
-              </div>
-            )}
-
-            {/* Aviso de valoraciones pendientes de la semana (en la vista de día ya salen en su hora) */}
-            {schedView==="week"&&(()=>{
-              const days=getWeekDays(activeDay).slice(0,5);
-              const pend=(leads||[]).filter(l=>days.includes(l.date)&&l.status!=="cliente"&&l.status!=="descartado"&&!valDone(l)).length;
-              return pend?<div style={{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap"}}><span style={{fontSize:11,fontWeight:800,color:"#b45309",background:"#fbf1d8",border:"1px solid #e4cd8c",borderRadius:20,padding:"6px 11px",whiteSpace:"nowrap"}}>📋 {pend} valorac. pendiente{pend>1?"s":""} esta semana</span></div>:null;
+                    ]}><span data-aglabel style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{lbl}</span><span aria-hidden="true" style={{fontSize:12,color:"#94a3b8",flexShrink:0}}>✎</span></ActMenu>
+                  :<span data-aglabel style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:wide?20:18,fontWeight:800,color:"#0f172a",padding:"0 2px"}}>{lbl}</span>}
+                <button className="btn ghost" aria-label={`${unit} siguiente`} style={navB} onClick={()=>shiftPeriod(1)}>›</button>
+                {pend>0&&<button type="button" data-weekpend={pend} onClick={()=>{ setLeadsClient(null); setLeadsSel(null); setShowLeads(true); }} title={`${pend} valoraci${pend>1?"ones pendientes":"ón pendiente"} esta semana · toca para verlas`} aria-label={`${pend} valorac. pendiente${pend>1?"s":""} esta semana`}
+                  style={{flexShrink:0,height:28,fontSize:11.5,fontWeight:800,color:"#b45309",background:"#fbf1d8",border:"1px solid #e4cd8c",borderRadius:20,padding:"0 9px",whiteSpace:"nowrap",cursor:"pointer",fontFamily:"inherit"}}>📋 {pend}{wide?` valorac. pendiente${pend>1?"s":""}`:""}</button>}
+              </div>);
+              const tools=(<>
+                {!isNow&&<button className="btn ghost" style={{height:bh,padding:"0 10px",fontSize:12,fontWeight:800,flexShrink:0}} onClick={goToday}>Hoy</button>}
+                <ActMenu label="Más opciones de la agenda" btnStyle={{flexShrink:0,height:bh,minWidth:bh,fontSize:13,fontWeight:800,padding:wide?"0 13px":"0 10px",borderRadius:12,border:"1px solid #dbe2ec",background:"#fff",color:"#334155",cursor:"pointer",fontFamily:"inherit"}} items={[
+                  !isM&&["⛶","Pantalla completa",enterFit],
+                  isM&&[multiSel?"✕":"✓",multiSel?"Terminar de elegir días":"Elegir varios días",()=>{ setSelDays([]); setMultiSel(v=>!v); }],
+                  ["🏖","Vacaciones / festivos",()=>setShowVacation(true)],
+                  ["⚙️","Horario semanal",()=>setShowSched(true)],
+                ]}>{wide?"⋯ Más":"⋯"}</ActMenu>
+                <button className="btn sky" aria-label="Nueva sesión" title="Nueva sesión" style={{flexShrink:0,height:bh,padding:wide?"0 14px":0,width:wide?undefined:bh+2,fontSize:wide?12:20,fontWeight:800,lineHeight:1}} onClick={()=>setShowNS(true)}>{wide?"+ Nueva":"+"}</button>
+              </>);
+              const seg=(<div className="seg" style={{flexShrink:0,margin:0,height:wide?bh:40,boxSizing:"border-box",alignItems:"stretch",...(wide?{width:agW>=860?300:236}:{})}}>
+                {[["day","Día"],["week","Semana"],["month","Mes"]].map(([id,label])=>(
+                  <button key={id} className={"sb"+(schedView===id?" on":"")} style={{padding:"0 6px"}} onClick={()=>goView(id)}>{label}</button>
+                ))}
+              </div>);
+              return wide
+                ?<div data-aghead="1" style={{display:"flex",alignItems:"center",gap:10,height:40,marginBottom:8,flexShrink:0}}>{title}{seg}{tools}</div>
+                :<div data-aghead="2" style={{display:"flex",flexDirection:"column",gap:8,height:84,marginBottom:8,flexShrink:0}}><div style={{display:"flex",alignItems:"center",gap:6,height:36}}>{title}{tools}</div>{seg}</div>;
             })()}
-
             {/* Open sin hora (los que tienen hora salen en su franja; «Añadir open», en el menú de la fecha) */}
             {schedView==="day"&&(()=>{ const ops=(openSessions||[]).filter(o=>o.date===activeDay&&!o.time).map(o=>({o,c:allClients.find(c=>c.id===o.client_id)})).filter(x=>x.c);
               if(!ops.length) return null;
-              return(<div data-opennohour style={{marginBottom:10,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"5px 8px"}}>
+              return(<div data-opennohour style={{marginBottom:8,flexShrink:0,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:12,padding:"5px 8px"}}>
                 <span style={{fontSize:11,fontWeight:800,color:"#0f766e"}}>🔓 Open sin hora</span>
                 {ops.map(({o,c})=>{ const asig=assignedSessions.some(a=>a.client_id===c.id&&a.date===activeDay); return(
                   <button key={o.id} type="button" onClick={()=>setQuickView(c)} title={o.status==="done"?"Ya entrenó":asig?"Tiene su entreno preparado":"Sin entreno asignado: ábrelo para prepararlo"}
@@ -2962,7 +2990,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               </div>); })()}
             {/* Valoraciones del día sin hora concreta (las que tienen hora salen en su fila) */}
             {schedView==="day"&&(leads||[]).filter(l=>l.date===activeDay&&!l.time).length>0&&(
-              <div style={{marginBottom:10,display:"flex",flexDirection:"column",gap:5}}>
+              <div style={{marginBottom:8,flexShrink:0,display:"flex",flexDirection:"column",gap:5}}>
                 {(leads||[]).filter(l=>l.date===activeDay&&!l.time).map(l=>{ const vc=VAL_STY(l.status); const conv=l.status==="cliente", done=!conv&&valDone(l); return(
                   <div key={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:8,background:done?"#e2f4e8":vc.bg,border:`1px solid ${done?"#c9e6d1":vc.bd}`,borderRadius:10,padding:"6px 10px",cursor:"pointer"}}>
                     <span style={{fontSize:14}}>{conv?"🎉":done?"✅":"📋"}</span>
@@ -2979,7 +3007,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               if(dayOff){
                 const wknd=isWeekend(activeDay), noHours=!blocked.some(b=>b.date===activeDay&&b.time==="ALL");
                 return(
-                  <div key={"d"+activeDay} className={"card "+navCls} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:10,textAlign:"center",height:"calc(100dvh - 300px)",minHeight:300,maxHeight:660}}>
+                  <div key={"d"+activeDay} className={"card "+navCls} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:10,textAlign:"center",...(agFit?{flex:1,minHeight:0,overflow:"hidden"}:{height:"calc(100dvh - 300px)",minHeight:300,maxHeight:660})}}>
                     <div>{noHours?(wknd?<Ico k="palm" size={84} className="float3d"/>:<span style={{fontSize:42}}>💤</span>):<span style={{fontSize:42}}>🚫</span>}</div>
                     <div style={{fontSize:16,fontWeight:700,color:noHours?"#16a34a":"#dc2626"}}>{noHours?(wknd?"Fin de semana — libre":`Sin clases los ${DOW_LONG[dowOf(activeDay)]}`):"Día no disponible"}</div>
                     <div style={{fontSize:12,color:"#64748b",maxWidth:270}}>{noHours?"Tu horario semanal no tiene horas este día. Ábrelo solo este día o cámbialo para todas las semanas en ⚙️ Horario.":"Este día está bloqueado (vacaciones)."}</div>
@@ -3007,26 +3035,32 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               const folded=isToday?daySlots.filter(t=>endOf(t)<=nowHM&&t!==focusT&&!keepPast.includes(t)&&!pendAt(t)):[];
               const shown=pastOpen?daySlots:daySlots.filter(t=>!folded.includes(t));
               const came=folded.reduce((n,t)=>n+sumUnits(sessAt(t).filter(s=>s.status==="completed")),0); // con sus invitados
+              // A pantalla: si la lista no cabe se compacta por pasos (ver dayDense); la firma reinicia el paso al cambiar lo que se ve.
+              const nPeople=shown.reduce((n,t)=>n+sumUnits(sessAt(t))+valsAt(t).length+opensHere(activeDay,t).length,0);
+              const sig=[activeDay,agBox.h,agW,shown.length,nPeople,folded.length,pastOpen?1:0,(openSessions||[]).filter(o=>o.date===activeDay&&!o.time).length,(leads||[]).filter(l=>l.date===activeDay&&!l.time).length].join("|");
+              const lvl=agFit&&dayDense.k===sig?dayDense.n:0;
+              const D=[{row:50,pt:13,pb:10,tg:5,tf:15,av:30,pr:44,rb:32,gr:32,nf:14,sf:11.5},{row:42,pt:9,pb:6,tg:4,tf:14.5,av:26,pr:38,rb:28,gr:28,nf:13.5,sf:11},{row:34,pt:6,pb:4,tg:3,tf:14,av:22,pr:30,rb:26,gr:24,nf:13,sf:10.5,one:true}][[0,0,1,2,2][Math.min(4,lvl)]];
               const tag=(fg,bg,bd)=>({fontSize:9,fontWeight:800,color:fg,background:bg,border:`1px solid ${bd}`,borderRadius:20,padding:"0 5px",lineHeight:"15px",flexShrink:0});
               // Foto o iniciales (círculo de su color); atenuada si ya vino.
               const avOf=(c,size,dim)=>c.avatar_url
                 ?<img src={c.avatar_url} alt="" style={{width:size,height:size,borderRadius:"50%",objectFit:"cover",flexShrink:0,opacity:dim?.45:1}}/>
                 :<span aria-hidden="true" style={{width:size,height:size,borderRadius:"50%",background:c.color,color:"#fff",fontSize:Math.round(size*.37),fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0,opacity:dim?.45:1}}>{ini(c.name)}</span>;
               const two=(n)=>String(n||"").trim().split(/\s+/).slice(0,2).join(" ");
-              const nameSty=(dim)=>({minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:14,fontWeight:700,color:dim?"#94a3b8":"#0f172a"});
-              const subSty={fontSize:11.5,fontWeight:600,color:"#94a3b8",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"};
-              const roundBtn=(fg,bd)=>({width:32,height:32,padding:0,borderRadius:"50%",border:`1.5px solid ${bd}`,background:"transparent",color:fg,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit",flexShrink:0});
+              const nameSty=(dim)=>({minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontSize:D.nf,fontWeight:700,color:dim?"#94a3b8":"#0f172a"});
+              const subSty={fontSize:D.sf,fontWeight:600,color:"#94a3b8",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",...(D.one?{flex:1,minWidth:0}:{})};
+              const nameBox={flex:1,minWidth:0,display:"flex",flexDirection:D.one?"row":"column",alignItems:D.one?"baseline":"stretch",gap:D.one?7:0,lineHeight:1.3}; // en el paso 2, nombre y bono en la misma línea
+              const roundBtn=(fg,bd)=>({width:D.rb,height:D.rb,padding:0,borderRadius:"50%",border:`1.5px solid ${bd}`,background:"transparent",color:fg,fontSize:15,fontWeight:900,lineHeight:1,cursor:"pointer",fontFamily:"inherit",flexShrink:0});
               return(
-                <div key={"d"+activeDay} className={"card "+navCls} style={{padding:0,overflow:"hidden"}}>
+                <div key={"d"+activeDay} className={"card "+navCls} style={{padding:0,overflow:"hidden",...(agFit?{flex:1,minHeight:0,display:"flex",flexDirection:"column"}:{})}}>
                   {folded.length>0&&<button type="button" data-pastfold={pastOpen?"open":"closed"} aria-expanded={pastOpen} onClick={()=>setPastOpen(v=>!v)}
-                    style={{width:"100%",display:"flex",alignItems:"center",gap:8,border:"none",borderBottom:"1px solid #e6ebf3",background:"#f8fafc",padding:"9px 14px",cursor:"pointer",fontFamily:"inherit",textAlign:"left",fontSize:12,fontWeight:700,color:"#64748b"}}>
+                    style={{width:"100%",flexShrink:0,display:"flex",alignItems:"center",gap:8,border:"none",borderBottom:"1px solid #e6ebf3",background:"#f8fafc",padding:"9px 14px",cursor:"pointer",fontFamily:"inherit",textAlign:"left",fontSize:12,fontWeight:700,color:"#64748b"}}>
                     <span aria-hidden="true" style={{fontSize:10,width:10}}>{pastOpen?"▾":"▸"}</span>
                     <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                       {pastOpen?"Ocultar las horas ya pasadas":<>{folded.length===1?"1 hora ya pasada":`${folded.length} horas ya pasadas`}{came?<span style={{color:"#16a34a"}}> · {came===1?"1 vino":`${came} vinieron`} ✓</span>:null}</>}
                     </span>
                     {!pastOpen&&<span style={{fontSize:11.5,fontWeight:800,color:"#0284c7"}}>Ver</span>}
                   </button>}
-                  <div>
+                  <div ref={dayListRef} data-daylist data-sig={sig} data-dense={lvl} style={agFit?{flex:1,minHeight:0,overflowY:lvl>=4?"auto":"hidden",overscrollBehavior:"contain"}:undefined}>
                     {shown.map((time,i)=>{
                       const slotBlocked=isBlocked(activeDay,time);
                       const bk0=slotBlocked?blockAt(activeDay,time):null, priv=!!bk0&&bk0.k==="Clase privada";
@@ -3044,12 +3078,12 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       const nDots=Math.max(cap,taken);
                       return(
                         <div key={time} data-slot="1" data-day={activeDay} data-time={time} data-blocked={slotBlocked?"1":"0"} data-now={isNow?"1":undefined} data-next={isNext?"1":undefined} data-past={isPast?"1":undefined} className={drop?"drag-target":""}
-                          style={{minHeight:50,display:"flex",borderBottom:i<shown.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",
+                          style={{minHeight:D.row,display:"flex",borderBottom:i<shown.length-1?"1px solid #e6ebf3":"none",transition:"background .4s, box-shadow .4s",
                             boxShadow:focused?"inset 0 0 0 2px #0284c7":isNow?"inset 3px 0 0 #ef4444":"none",
                             background:focused?"#e3f0fd":drop?"#eaf1fb":isNow?"#fef2f2":isWork||slotBlocked?"transparent":"#f1f4fa"}}>
                           <div className="mono" role="button" aria-label={`Clase de las ${time}`} onClick={openSlot}
-                            style={{width:64,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:5,padding:"13px 0 10px 14px",cursor:slotBlocked&&!(priv&&slots.length)?"default":"pointer"}}>
-                            <span style={{fontSize:15,fontWeight:800,lineHeight:1,color:isNow?"#dc2626":isPast?"#94a3b8":priv?"#7c3aed":slotBlocked?"#94a3b8":"#0f172a"}}>{time}</span>
+                            style={{width:64,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:D.tg,padding:`${D.pt}px 0 ${D.pb}px 14px`,cursor:slotBlocked&&!(priv&&slots.length)?"default":"pointer"}}>
+                            <span style={{fontSize:D.tf,fontWeight:800,lineHeight:1,color:isNow?"#dc2626":isPast?"#94a3b8":priv?"#7c3aed":slotBlocked?"#94a3b8":"#0f172a"}}>{time}</span>
                             {isNow&&<span data-nowtag style={{fontSize:8.5,fontWeight:900,letterSpacing:.5,color:"#fff",background:"#ef4444",borderRadius:5,padding:"2px 5px",lineHeight:1}}>AHORA</span>}
                             {isNext&&<span data-nexttag style={{fontSize:9,fontWeight:900,letterSpacing:.2,color:"#0284c7",lineHeight:1,whiteSpace:"nowrap"}}>{minsTo(time)<60?`en ${minsTo(time)} min`:"PRÓXIMA"}</span>}
                             {!slotBlocked&&isWork&&<span data-slotcount={taken} aria-label={`${taken} de ${cap} plazas`} title={ops.length?`${nS} en clase + ${ops.length} open (ocupan plaza) de ${cap}`:`${taken} de ${cap} plazas`}
@@ -3060,14 +3094,14 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                           <div onClick={(e)=>{ if(e.target===e.currentTarget) openSlot(); }} style={{flex:1,minWidth:0,padding:"4px 12px 4px 0",display:"flex",flexDirection:"column",justifyContent:"center",cursor:"pointer"}}>
                             {slotBlocked&&!priv
                               ?(()=>{ const bi=bk0||blockInfo(null); return(
-                                <div onClick={()=>setSlotMenu({date:activeDay,time})} title="Hora reservada: los atletas no pueden apuntarse · toca para liberar" style={{display:"flex",alignItems:"center",gap:8,minHeight:42,cursor:"pointer"}}>
+                                <div onClick={()=>setSlotMenu({date:activeDay,time})} title="Hora reservada: los atletas no pueden apuntarse · toca para liberar" style={{display:"flex",alignItems:"center",gap:8,minHeight:D.row-8,cursor:"pointer"}}>
                                   <span style={{fontSize:15}}>{bi.ico}</span>
                                   <span style={{flex:1,minWidth:0,color:bi.fg,fontWeight:700,fontSize:13.5,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi.k}{bi.note?` · ${bi.note}`:""}<span style={{fontSize:11.5,fontWeight:600,color:"#94a3b8"}}> · sin reservas</span></span>
                                   <span aria-hidden="true" style={{fontSize:16,color:"#cbd5e1"}}>›</span>
                                 </div>); })()
                               :<>
                                 {priv&&<div onClick={()=>setSlotMenu({date:activeDay,time})} role="button" title="Clase privada · toca para liberar o cancelar"
-                                  style={{display:"flex",alignItems:"center",gap:8,minHeight:32,cursor:"pointer"}}>
+                                  style={{display:"flex",alignItems:"center",gap:8,minHeight:D.gr,cursor:"pointer"}}>
                                   <span style={{fontSize:13}}>{bk0.ico}</span>
                                   <span style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:800,color:bk0.fg,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Clase privada{!slots.length&&bk0.note?` · ${bk0.note}`:""}<span style={{fontWeight:600,color:"#94a3b8"}}> · nadie más puede reservar</span></span>
                                   <span aria-hidden="true" style={{fontSize:16,color:"#cbd5e1"}}>›</span>
@@ -3089,12 +3123,12 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                   const planLbl=asig?(((asig.day_type&&DAY_LABEL[asig.day_type])||(tmpl&&tmpl.name)||"Entreno")+(nEx?` · ${nEx} ej`:"")):(au?`${au.label} · previsto`:"sin plan");
                                   const bonoLbl=unitLbl(hp,tot);
                                   return(<React.Fragment key={s.id}>
-                                  <div data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:8,minHeight:44}}>
+                                  <div data-dayrow={s.id} style={{display:"flex",alignItems:"center",gap:8,minHeight:D.pr}}>
                                     <div className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:10,padding:"3px 0",cursor:"grab",touchAction:"manipulation"}} onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={()=>{if(justDragged.current)return;setQuickView(s.client);}}
                                       title={`${s.client.name}${g?` · viene ${guestTxt(g)} (consume${g>1?"n":""} ${g} más de su bono)`:""} · ${capFirst(bonoPosTxt(s.client,hp))} · ${owed?`debe ${owed}`:`quedan ${s.client.sessions_left}`} · ${planLbl}\nMantén pulsado y arrastra para mover de hora · toca para ver su ficha`}>
-                                      {avOf(s.client,30,done)}
-                                      <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.3}}>
-                                        <span style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}>
+                                      {avOf(s.client,D.av,done)}
+                                      <span style={nameBox}>
+                                        <span style={{display:"flex",alignItems:"center",gap:6,minWidth:0,...(D.one?{flexShrink:0,maxWidth:"62%"}:{})}}>
                                           <span data-dayname style={nameSty(done)}>{two(s.client.name)}</span>
                                           {s.requested&&<span style={tag("#c2410c","#fff7ed","#fdba74")}>⏳ por aprobar</span>}
                                           {esPrimera&&<span title="Su primera sesión en el centro" style={tag("#7c3aed","#f3ecfb","#e0d2f5")}>🎉 1ª vez</span>}
@@ -3119,7 +3153,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                     return(
                                     <div key={"inv"+i} data-guestrow={s.id} data-guestlead={gl?gl.id:undefined}
                                       title={`${gl?`${gl.name||"Sin nombre"} · ${inv} de ${s.client.name}`:`Invitado de ${s.client.name}`}: consume 1 sesión de su bono (${bonoPosTxt(s.client,up)})\n${gl?"Toca para ver su valoración":"Toca «📋 Lead» para pasarlo a valoración"}`}
-                                      style={{display:"flex",alignItems:"center",gap:7,minHeight:32,paddingLeft:vw>=600?14:8}}>
+                                      style={{display:"flex",alignItems:"center",gap:7,minHeight:D.gr,paddingLeft:vw>=600?14:8}}>
                                       <span aria-hidden="true" style={{width:12,height:14,borderLeft:"1.5px solid #cbd5e1",borderBottom:"1.5px solid #cbd5e1",borderBottomLeftRadius:6,marginTop:-12,flexShrink:0}}/>
                                       <span role="button" onClick={()=>openGuestLead(s,i+1)} style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:6,overflow:"hidden",whiteSpace:"nowrap",cursor:"pointer"}}>
                                         <span style={{flexShrink:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:13,fontWeight:700,color:done?"#94a3b8":"#475569"}}>👥 {gl?gnm:`Invitado de ${fn}`}</span>
@@ -3135,24 +3169,24 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                                 })}
                                 {ops.map(({o,client:c})=>{ const asig=assignedSessions.some(a=>a.client_id===c.id&&a.date===activeDay), ocap=openCapOf(config), od=o.status==="done"; return(
                                   <div key={o.id} data-dayopen={o.id} role="button" onClick={()=>setQuickView(c)} title={od?"Ya entrenó":asig?"Tiene su entreno preparado":"Sin entreno asignado: ábrelo para prepararlo"}
-                                    style={{display:"flex",alignItems:"center",gap:10,minHeight:44,padding:"3px 0",cursor:"pointer"}}>
-                                    {avOf(c,30,od)}
-                                    <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.3}}>
+                                    style={{display:"flex",alignItems:"center",gap:10,minHeight:D.pr,padding:"3px 0",cursor:"pointer"}}>
+                                    {avOf(c,D.av,od)}
+                                    <span style={nameBox}>
                                       <span style={nameSty(od)}>{two(c.name)}</span>
                                       <span style={{...subSty,color:"#0d9488"}}>🔓 Open{ocap!==null?` · ${ops.length}/${ocap}`:""} · {od?"✅ ya entrenó":asig?"🏋️ entreno listo":"⚠️ sin entreno"}</span>
                                     </span>
                                   </div>); })}
                                 {slotVals.map(l=>{ const conv=l.status==="cliente", done=!conv&&valDone(l); return(
-                                  <div key={l.id} data-dayval={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:10,minHeight:44,padding:"3px 0",cursor:"pointer"}}>
-                                    <span aria-hidden="true" style={{width:30,height:30,borderRadius:"50%",border:`1.5px dashed ${done?"#86efac":conv?"#5eead4":"#a78bfa"}`,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:13,flexShrink:0}}>{conv?"🎉":done?"✅":"📋"}</span>
-                                    <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.3}}>
+                                  <div key={l.id} data-dayval={l.id} onClick={()=>setShowValoracion(l)} style={{display:"flex",alignItems:"center",gap:10,minHeight:D.pr,padding:"3px 0",cursor:"pointer"}}>
+                                    <span aria-hidden="true" style={{width:D.av,height:D.av,borderRadius:"50%",border:`1.5px dashed ${done?"#86efac":conv?"#5eead4":"#a78bfa"}`,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:13,flexShrink:0}}>{conv?"🎉":done?"✅":"📋"}</span>
+                                    <span style={nameBox}>
                                       <span style={nameSty(false)}>{l.name||"(sin nombre)"}</span>
                                       <span style={{...subSty,color:done?"#16a34a":conv?"#0f766e":"#7c3aed"}}>Valoración{conv?" · ya es cliente":done?" · ✓ hecha":" · pendiente"}</span>
                                     </span>
                                     <span aria-hidden="true" style={{fontSize:16,color:"#cbd5e1"}}>›</span>
                                   </div>
                                 );})}
-                                {empty&&<span data-slotfree onClick={openSlot} style={{alignSelf:"flex-start",fontSize:12.5,fontWeight:600,color:"#cbd5e1",padding:"8px 0",cursor:"pointer"}}>Libre</span>}
+                                {empty&&<span data-slotfree onClick={openSlot} style={{alignSelf:"flex-start",fontSize:12.5,fontWeight:600,color:"#cbd5e1",padding:D.one?"4px 0":"8px 0",cursor:"pointer"}}>Libre</span>}
                                 {(isExtra||xPriv||outside)&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",padding:"6px 0"}}>
                                   {(isExtra||xPriv)&&<button type="button" onClick={()=>toggleExtraPriv(activeDay,time)} aria-pressed={xPriv} title={xPriv?"Privada: solo tú la ves. Toca para abrirla a todos":"General: los atletas pueden reservarla. Toca para hacerla privada"}
                                     style={{fontSize:10.5,fontWeight:800,cursor:"pointer",fontFamily:"inherit",borderRadius:20,padding:"3px 9px",color:xPriv?"#7c3aed":"#4d7c0f",background:"transparent",border:`1px solid ${xPriv?"#e0d2f5":"#cbe8a4"}`}}>{xPriv?"🔒 privada · solo tú":"🌍 general"} ⇄</button>}
@@ -3166,176 +3200,252 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                       );
                     })}
                   </div>
-                  <div style={{flexShrink:0,borderTop:"1px solid #e6ebf3",padding:"7px 14px",fontSize:10.5,color:"#94a3b8"}}>
+                  {lvl===0&&<div style={{flexShrink:0,borderTop:"1px solid #e6ebf3",padding:"7px 14px",fontSize:10.5,color:"#94a3b8"}}>
                     <b style={{color:"#0284c7"}}>Toca la hora</b> para apuntar · mantén pulsado un nombre para moverlo
-                  </div>
+                  </div>}
                 </div>
               );
             })()}
 
-            {/* WEEK VIEW - horizontal grid */}
+            {/* WEEK VIEW · cuadrícula a pantalla: las horas se reparten el alto (las vacías, más bajas) y la letra se ajusta para que quepan los nombres */}
             {schedView==="week"&&(()=>{
               // Semana de lunes a viernes; sábado/domingo solo si tienen horas abiertas, sesiones u open.
               const all7=getWeekDays(mondayOfDate(activeDay));
               const usedDay=(d)=>baseOf(d).length>0||sessions.some(s=>s.date===d)||extraOf(d).length>0||(leads||[]).some(l=>l.date===d&&l.time)||(openSessions||[]).some(o=>o.date===d);
               const weekDays=all7.filter((d,i)=>i<5||usedDay(d));
-              const cols=`${weekBig?44:38}px repeat(${weekDays.length},minmax(0,1fr))`;
-              // Tamaño del nombre según el ancho real de cada columna (vertical/horizontal).
-              const colW=(Math.min(vw,1200)-60-(weekBig?44:38))/weekDays.length;
-              const chipFs=colW>=110?15:colW>=80?13:11, withInitial=colW>=95;
               const dragSess=dragId?sessions.find(x=>x.id===dragId):null, dragCli=dragSess&&allClients.find(c=>c.id===dragSess.client_id);
               const weekSlots=Array.from(new Set([...weekDays.flatMap(d=>blocked.some(b=>b.date===d&&b.time==="ALL")?[]:baseOf(d)),...weekDays.flatMap(d=>extraOf(d)),...sessions.filter(s=>weekDays.includes(s.date)).map(s=>s.time),
                 ...(openSessions||[]).filter(o=>weekDays.includes(o.date)&&o.time).map(o=>String(o.time).slice(0,5))])).sort();
+              const timeW=agWide?44:38, gap=agWide?4:3, headH=agWide?40:42;
+              const cols=`${timeW}px repeat(${weekDays.length},minmax(0,1fr))`, colW=(agW-timeW-gap*weekDays.length)/weekDays.length;
+              // Qué hay en cada celda (clase, valoraciones y open, en ese orden) y si lleva etiqueta (bloqueada / privada).
+              const rows=weekSlots.map(time=>{ const cells=weekDays.map(day=>{
+                  const isBlkDay=blocked.some(b=>b.date===day&&b.time==="ALL"), slotBlocked=isBlkDay||isBlocked(day,time);
+                  const ss=sessions.filter(s=>s.date===day&&s.time===time).map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
+                  const vals=(leads||[]).filter(l=>l.date===day&&l.time===time&&!inGuestLine(l,sessions)); // la de un invitado va con su «+1»
+                  const ops=opensHere(day,time), has=ss.length>0||vals.length>0||ops.length>0;
+                  const xp=!slotBlocked&&isPrivExtra(day,time), shut=!slotBlocked&&!has&&!isWorkSlot(day,time); // hora extra privada · hora no abierta
+                  return {day,isBlkDay,slotBlocked,has,xp,shut,lbl:slotBlocked||xp,items:[...ss.map(s=>({t:"s",s})),...vals.map(l=>({t:"v",l})),...ops.map(x=>({t:"o",...x}))]}; });
+                return {time,cells,busy:cells.some(c=>c.has)}; });
+              // Letra: la mayor con la que caben todos los nombres (no menos de 10 en el móvil ni de 11 en el iPad: más pequeña no se lee);
+              // el alto que sobra se reparte a partes iguales entre las horas con gente. Si ni así cabe la semana (muchas horas llenas),
+              // cada hora lleva su alto y las horas se desplazan por dentro, debajo de los días; la página sigue quieta.
+              const padV=(f)=>f>=12?3:2, perL=(f)=>Math.ceil(f*1.15)+2*padV(f)+4; // alto de un nombre + separación
+              const colsOf=(f)=>Math.max(1,Math.min(3,Math.floor((colW-6+2)/(f*3.4+20))));
+              const linesOf=(c,f)=>(c.lbl?1:0)+Math.ceil(c.items.length/colsOf(f));
+              const nBusy=rows.filter(r=>r.busy).length, nEmpty=rows.length-nBusy;
+              const avail=agFit?agBox.h-agHeadH-headH-gap*rows.length:0;
+              const emptyH=!agFit?30:nBusy?Math.round(Math.min(30,Math.max(18,avail/Math.max(1,rows.length)*0.5))):Math.floor(avail/Math.max(1,rows.length));
+              const minF=agWide?11:10; let fs=minF, hts=rows.map(()=>emptyH), wScroll=false;
+              const fitsW=(f)=>(colW/colsOf(f)-19)/(f*0.56)>=6.5; // ancho: que quepan ~6 letras del nombre
+              for(let f=agWide?15:13;f>=minF;f--){ if(f>minF&&!fitsW(f)) continue; const need=rows.map(r=>r.busy?Math.max(1,...r.cells.map(c=>linesOf(c,f)))*perL(f)+6:0);
+                if(!agFit){ fs=f; hts=rows.map((r,i)=>r.busy?Math.max(46,need[i]):emptyH); break; } // ventana muy baja: cada hora lo que necesita y la página se desplaza
+                const room=avail-emptyH*nEmpty, tot=need.reduce((a,b)=>a+b,0);
+                if(tot<=room){ fs=f; const extra=(room-tot)/Math.max(1,nBusy); hts=rows.map((r,i)=>r.busy?Math.floor(need[i]+extra):emptyH); break; }
+                if(f===minF){ fs=f; wScroll=true; hts=rows.map((r,i)=>r.busy?need[i]:emptyH); } }
+              const cpr=colsOf(fs), withInitial=(colW/cpr)>=fs*6.6+18, narrow=(colW/cpr-19)<fs*6; // estrecha: sin ✓ (ya va en verde) ni emoji
+              const chip={minWidth:0,borderRadius:5,padding:`${padV(fs)}px 4px`,fontSize:fs,lineHeight:1.15,fontWeight:800,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"};
               return(
-                <div key={"w"+mondayOfDate(activeDay)} className={navCls} style={weekBig?{display:"flex",flexDirection:"column"}:{display:"flex",flexDirection:"column",height:"calc(100dvh - 296px)",minHeight:300,maxHeight:660}}>
-                  <div style={{fontSize:10.5,color:"#94a3b8",marginBottom:6,textAlign:"center"}}>Toca uno o varios días (arriba) para editarlos a la vez</div>
-                  {/* Header row - days */}
-                  <div style={{display:"grid",gridTemplateColumns:cols,gap:2}}>
+                <div key={"w"+mondayOfDate(activeDay)} className={navCls} data-weekgrid={fs} style={{display:"flex",flexDirection:"column",gap,...(agFit?{flex:1,minHeight:0}:{})}}>
+                  {/* Días (arriba): toca uno o varios para editarlos a la vez */}
+                  <div style={{display:"grid",gridTemplateColumns:cols,gap,height:headH,flexShrink:0}}>
                     <div/>
                     {weekDays.map(day=>{
-                      const isToday=day===TODAY;
-                      const isBlkDay=blocked.some(b=>b.date===day&&b.time==="ALL");
-                      const sel=selDays.includes(day);
+                      const isToday=day===TODAY, isBlkDay=blocked.some(b=>b.date===day&&b.time==="ALL"), sel=selDays.includes(day), x=new Date(day+"T12:00:00");
+                      const n=(openSessions||[]).filter(o=>o.date===day&&clients.some(c=>c.id===o.client_id)).length, sinH=(openSessions||[]).filter(o=>o.date===day&&!o.time&&clients.some(c=>c.id===o.client_id)).length;
                       return(
-                        <div key={day} role="button" aria-pressed={sel} data-selday={day} onClick={()=>setSelDays(v=>v.includes(day)?v.filter(x=>x!==day):[...v,day])} style={{textAlign:"center",padding:"4px 2px",borderRadius:8,cursor:"pointer",position:"relative",
-                          background:sel?"#dcebfb":isToday?"#eef4fc":isBlkDay?"#fbe6e6":"#f1f4fa",
-                          border:sel?"2px solid #0284c7":isToday?"1px solid #bcd3ee":isBlkDay?"1px solid #f2cccc":"1px solid #e6ebf3"}}>
+                        <div key={day} role="button" aria-pressed={sel} data-selday={day} title="Toca para elegir este día (puedes elegir varios y editarlos a la vez)" onClick={()=>setSelDays(v=>v.includes(day)?v.filter(y=>y!==day):[...v,day])}
+                          style={{position:"relative",minWidth:0,display:"flex",flexDirection:agWide?"row":"column",alignItems:"center",justifyContent:"center",gap:agWide?6:0,borderRadius:8,cursor:"pointer",overflow:"hidden",
+                            background:sel?"#dcebfb":isToday?"#eef4fc":isBlkDay?"#fbe6e6":"#f1f4fa",border:sel?"2px solid #0284c7":isToday?"1px solid #bcd3ee":isBlkDay?"1px solid #f2cccc":"1px solid #e6ebf3"}}>
                           {sel&&<span style={{position:"absolute",top:0,right:3,fontSize:10,fontWeight:900,color:"#0284c7"}}>✓</span>}
-                          <div style={{fontSize:10,color:isBlkDay?"#b56b6b":isToday?"#0284c7":"#64748b",fontWeight:700,textTransform:"capitalize"}}>
-                            {new Date(day+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short"}).replace(".","")}
-                          </div>
-                          <div className="mono" style={{fontSize:15,fontWeight:700,color:isBlkDay?"#b56b6b":isToday?"#0284c7":"#0f172a"}}>
-                            {new Date(day+"T12:00:00").getDate()}
-                          </div>
-                          {(()=>{ const n=(openSessions||[]).filter(o=>o.date===day&&clients.some(c=>c.id===o.client_id)).length, sinH=(openSessions||[]).filter(o=>o.date===day&&!o.time&&clients.some(c=>c.id===o.client_id)).length;
-                            return n>0&&<button type="button" onClick={(e)=>{ e.stopPropagation(); setActiveDay(day); setSchedView("day"); }} title={`${n} open este día${sinH?` (${sinH} sin hora)`:""} · toca para verlos`} aria-label={`${n} open el ${fmtDate(day)}`}
-                              style={{marginTop:2,fontSize:9,fontWeight:800,color:"#0f766e",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:20,padding:"0 6px",cursor:"pointer",fontFamily:"inherit"}}>🔓{n}</button>; })()}
+                          <span style={{fontSize:agWide?12:10,lineHeight:1.2,color:isBlkDay?"#b56b6b":isToday?"#0284c7":"#64748b",fontWeight:700,textTransform:"capitalize"}}>{x.toLocaleDateString("es-ES",{weekday:"short"}).replace(".","")}</span>
+                          <span style={{display:"flex",alignItems:"center",gap:4}}>
+                            <span className="mono" style={{fontSize:agWide?16:15,lineHeight:1.2,fontWeight:700,color:isBlkDay?"#b56b6b":isToday?"#0284c7":"#0f172a"}}>{x.getDate()}</span>
+                            {n>0&&<button type="button" onClick={(e)=>{ e.stopPropagation(); setActiveDay(day); setSchedView("day"); }} title={`${n} open este día${sinH?` (${sinH} sin hora)`:""} · toca para verlos`} aria-label={`${n} open el ${fmtDate(day)}`}
+                              style={{fontSize:9,fontWeight:800,color:"#0f766e",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:20,padding:"0 5px",lineHeight:"14px",cursor:"pointer",fontFamily:"inherit"}}>🔓{n}</button>}
+                          </span>
                         </div>
                       );
                     })}
                   </div>
-                  {/* Time rows - fill available height */}
-                  <div data-weekscroll="1" style={weekBig?{display:"flex",flexDirection:"column",gap:3,marginTop:3}:{flex:1,display:"flex",flexDirection:"column",gap:3,marginTop:3,minHeight:0,overflowY:"auto",overscrollBehavior:"contain"}}>
-                    {weekSlots.map(time=>(
-                      <div key={time} style={{minHeight:weekBig?74:48,display:"grid",gridTemplateColumns:cols,gap:weekBig?3:2,flexShrink:0}}>
-                        <div className="mono" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:weekBig?12:10,color:"#94a3b8",fontWeight:700}}>{time}</div>
-                        {weekDays.map(day=>{
-                          const isBlkDay=blocked.some(b=>b.date===day&&b.time==="ALL");
-                          const slotBlocked=isBlkDay||isBlocked(day,time);
-                          const daySessions=sessions.filter(s=>s.date===day&&s.time===time)
-                            .map(s=>({...s,client:allClients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
-                          const dayVals=(leads||[]).filter(l=>l.date===day&&l.time===time&&!inGuestLine(l,sessions)); // la de un invitado va con su «+1»
-                          const dayOps=opensHere(day,time);
-                          const hasStuff=daySessions.length>0||dayVals.length>0||dayOps.length>0;
-                          const shownS=daySessions.slice(0,weekBig?8:6);
-                          const k=day+"|"+time, isDrop=dropKey===k;
-                          const shut=!slotBlocked&&!hasStuff&&!isWorkSlot(day,time), xp=!slotBlocked&&isPrivExtra(day,time); // hora no abierta · hora extra privada
+                  {/* Horas */}
+                  <div data-weekscroll={wScroll?"scroll":"1"} style={{display:"flex",flexDirection:"column",gap,...(agFit?{flex:1,minHeight:0,overflowX:"hidden",overflowY:wScroll?"auto":"hidden",overscrollBehavior:"contain"}:{})}}>
+                    {rows.length===0&&<div style={{flex:1,minHeight:120,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:700,color:"#94a3b8"}}>Sin horas abiertas esta semana</div>}
+                    {rows.map((r,ri)=>(
+                      <div key={r.time} data-weekrow={r.time} style={{height:hts[ri],display:"grid",gridTemplateColumns:cols,gap,flexShrink:0}}>
+                        <div className="mono" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:Math.min(agWide?12:11,Math.max(9,hts[ri]/2.4)),color:"#94a3b8",fontWeight:700}}>{r.time}</div>
+                        {r.cells.map(c=>{
+                          const {day,isBlkDay,slotBlocked,has,xp,shut,items}=c, time=r.time, isDrop=dropKey===(day+"|"+time);
+                          const lines=Math.max(1,Math.floor((hts[ri]-6)/perL(fs))), cap=Math.max(1,(lines-(c.lbl?1:0))*cpr);
+                          const tight=cap===1&&items.length>1; // solo cabe una línea: el primero y «+N» a su lado (nunca «+N» solo)
+                          const shownI=items.length>cap?items.slice(0,tight?1:Math.max(0,cap-1)):items, extra=items.length-shownI.length;
+                          const bi=slotBlocked&&!isBlkDay?blockAt(day,time):null;
                           return(
-                            <div key={day} data-slot="1" data-day={day} data-time={time} data-blocked={slotBlocked?"1":"0"} className={dropKey===(day+"|"+time)?"drag-target":""} style={{borderRadius:7,padding:3,overflow:"hidden",display:"flex",flexDirection:"column",gap:2,
-                              background:dropKey===(day+"|"+time)?"#dcebfb":slotBlocked?((!isBlkDay&&blockAt(day,time))||{}).bg||"#fbecec":shut?"transparent":xp?"#f6f0fc":"#f1f4fa",
-                              border:dropKey===(day+"|"+time)?"1px solid #0284c7":slotBlocked?`1px solid ${((!isBlkDay&&blockAt(day,time))||{}).bd||"#f2cccc"}`:shut?"1px dashed #e6ebf3":xp?"1px solid #e0d2f5":hasStuff?"1px solid #cbd5e1":"1px solid #e6ebf3",cursor:"pointer"}}
-                              onClick={()=>{if(!isBlkDay)setSlotMenu({date:day,time});}}>
-                              {xp&&<div title="Hora privada: solo la ves tú" style={{fontSize:weekBig?10:9,fontWeight:800,color:"#7c3aed",textAlign:"center",whiteSpace:"nowrap",overflow:"hidden"}}>🔒{weekBig?" privada":""}</div>}
-                              {slotBlocked&&(()=>{ const bi=isBlkDay?null:blockAt(day,time); return <div title={bi?bi.label:"Bloqueado"} style={{fontSize:weekBig?10:9,fontWeight:800,color:bi?bi.fg:"#b56b6b",textAlign:"center",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi?`${bi.ico}${weekBig?" "+bi.k:""}`:"🚫"}</div>; })()}
-                              {shownS.map(s=>{ const done=s.status==="completed"; const nm=s.client.name.split(" "); const label=withInitial&&nm[1]?`${nm[0]} ${nm[1][0]}.`:nm[0]; return(
-                                <div key={s.id} className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} title={`${s.client.name} · ${s.time}${guestsOf(s)?` · ${guestTxt(guestsOf(s))} (consume${guestsOf(s)>1?"n":""} ${guestsOf(s)} más de su bono)`:""}${done?" · ✓ hecho":""} — mantén pulsado y arrastra para mover`}
-                                  onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={e=>{e.stopPropagation(); if(justDragged.current)return; setQuickView(s.client);}}
-                                  style={{display:"flex",alignItems:"center",gap:3,background:done?"#e7f6ec":"#fff",border:`1px solid ${done?"#bfe5cb":s.client.color+"66"}`,borderLeft:`4px solid ${done?"#16a34a":s.client.color}`,borderRadius:weekBig?8:5,
-                                    padding:weekBig?"6px 6px":"3px 4px",fontSize:chipFs,lineHeight:1.15,fontWeight:800,color:done?"#166534":"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minHeight:weekBig?30:undefined,
-                                    touchAction:"manipulation",cursor:"grab",boxShadow:done?"none":"0 1px 2px rgba(15,23,42,.12)"}}>
-                                  {done&&<span style={{fontSize:Math.max(9,chipFs-3),flexShrink:0}}>✓</span>}<span style={{flex:"1 1 auto",minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{label}</span>
-                                  {guestsOf(s)>0&&<span data-guestchip={s.id} title={guestTxt(guestsOf(s))} style={{flexShrink:0,fontSize:Math.max(9,chipFs-3),fontWeight:900,color:"#0369a1"}}>+{guestsOf(s)}</span>}
-                                </div>
-                              ); })}
-                              {isDrop&&dragCli&&<div className="drag-preview" style={{border:`2px dashed ${dragCli.color}`,borderRadius:weekBig?8:5,padding:weekBig?"5px 6px":"2px 4px",fontSize:chipFs,fontWeight:800,color:"#0f172a",background:"#fff",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>＋ {dragCli.name.split(" ")[0]}</div>}
-                              {dayVals.slice(0,weekBig?4:2).map(l=>{ const vc=VAL_STY(l.status); const conv=l.status==="cliente", done=!conv&&valDone(l); return(
-                                <div key={l.id} onClick={e=>{e.stopPropagation();setShowValoracion(l);}}
-                                  style={{background:done?"#cdeed8":vc.chip,borderRadius:weekBig?8:5,padding:weekBig?"5px 7px":"3px 4px",fontSize:weekBig?13:10,fontWeight:800,color:done?"#16a34a":vc.fg,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",cursor:"pointer"}}>
-                                  {conv?"🎉":done?"✅":"📋"} {l.time?`${l.time} `:""}{(l.name||"valorac.").split(" ")[0]}
-                                </div>
-                              );})}
-                              {(daySessions.length-shownS.length)>0&&<div style={{fontSize:weekBig?11:10,color:"#475569",fontWeight:700,paddingLeft:2}}>+{daySessions.length-shownS.length} más</div>}
-                              {dayOps.slice(0,weekBig?6:3).map(({o,client:c})=>(
-                                <div key={o.id} onClick={e=>{e.stopPropagation();setQuickView(c);}} title={`Open · ${c.name} · ${String(o.time).slice(0,5)}${o.status==="done"?" · hecho":""}`}
-                                  style={{display:"flex",alignItems:"center",gap:3,background:"#f0faf7",border:"1px dashed #5fb8a6",borderRadius:weekBig?8:5,padding:weekBig?"5px 6px":"2px 4px",fontSize:Math.max(10,chipFs-2),lineHeight:1.15,fontWeight:800,color:"#0f766e",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",cursor:"pointer"}}>
-                                  <span style={{flexShrink:0}}>{o.status==="done"?"✅":"🔓"}</span><span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{c.name.split(" ")[0]}</span>
-                                </div>))}
-                              {dayOps.length>(weekBig?6:3)&&<div style={{fontSize:10,color:"#0f766e",fontWeight:700,paddingLeft:2}}>+{dayOps.length-(weekBig?6:3)} open</div>}
+                            <div key={day} data-slot="1" data-day={day} data-time={time} data-blocked={slotBlocked?"1":"0"} className={isDrop?"drag-target":""} onClick={()=>{if(!isBlkDay)setSlotMenu({date:day,time});}}
+                              style={{position:"relative",minWidth:0,borderRadius:7,padding:3,overflow:"hidden",display:"grid",gridTemplateColumns:tight?"minmax(0,1fr) auto":`repeat(${cpr},minmax(0,1fr))`,gap:2,alignContent:"start",cursor:"pointer",
+                                background:isDrop?"#dcebfb":slotBlocked?(bi||{}).bg||"#fbecec":shut?"transparent":xp?"#f6f0fc":"#f1f4fa",
+                                border:isDrop?"1px solid #0284c7":slotBlocked?`1px solid ${(bi||{}).bd||"#f2cccc"}`:shut?"1px dashed #e6ebf3":xp?"1px solid #e0d2f5":has?"1px solid #cbd5e1":"1px solid #e6ebf3"}}>
+                              {xp&&<div title="Hora privada: solo la ves tú" style={{gridColumn:"1/-1",fontSize:Math.max(9,fs-3),lineHeight:1.2,fontWeight:800,color:"#7c3aed",textAlign:"center",whiteSpace:"nowrap",overflow:"hidden"}}>🔒{colW>=110?" privada":""}</div>}
+                              {slotBlocked&&<div title={bi?bi.label:"Bloqueado"} style={{gridColumn:"1/-1",fontSize:Math.max(9,fs-3),lineHeight:1.2,fontWeight:800,color:bi?bi.fg:"#b56b6b",textAlign:"center",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bi?`${bi.ico}${colW>=110?" "+bi.k:""}`:"🚫"}</div>}
+                              {shownI.map(it=>{
+                                if(it.t==="s"){ const s=it.s, done=s.status==="completed", g=guestsOf(s), nm=s.client.name.split(" "); return(
+                                  <div key={s.id} className={(dragId===s.id?"drag-src ":"")+(landedId===s.id?"drag-landed ":"")+(holdId===s.id?"hold-pending":"")} title={`${s.client.name} · ${s.time}${g?` · ${guestTxt(g)} (consume${g>1?"n":""} ${g} más de su bono)`:""}${done?" · ✓ hecho":""} — mantén pulsado y arrastra para mover`}
+                                    onPointerDown={e=>{e.stopPropagation();startSessDrag(e,s);}} onClick={e=>{e.stopPropagation(); if(justDragged.current)return; setQuickView(s.client);}}
+                                    style={{...chip,display:"flex",alignItems:"center",gap:3,background:done?"#e7f6ec":"#fff",border:`1px solid ${done?"#bfe5cb":s.client.color+"66"}`,borderLeft:`4px solid ${done?"#16a34a":s.client.color}`,color:done?"#166534":"#0f172a",touchAction:"manipulation",cursor:"grab",boxShadow:done?"none":"0 1px 2px rgba(15,23,42,.12)"}}>
+                                    {done&&!narrow&&<span style={{fontSize:Math.max(8,fs-3),flexShrink:0}}>✓</span>}<span style={{flex:"1 1 auto",minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{withInitial&&nm[1]?`${nm[0]} ${nm[1][0]}.`:nm[0]}</span>
+                                    {g>0&&<span data-guestchip={s.id} title={guestTxt(g)} style={{flexShrink:0,fontSize:Math.max(8,fs-3),fontWeight:900,color:"#0369a1"}}>+{g}</span>}
+                                  </div>); }
+                                if(it.t==="v"){ const l=it.l, vc=VAL_STY(l.status), conv=l.status==="cliente", done=!conv&&valDone(l); return(
+                                  <div key={l.id} onClick={e=>{e.stopPropagation();setShowValoracion(l);}} title={`Valoración · ${l.name||"sin nombre"}`} style={{...chip,background:done?"#cdeed8":vc.chip,color:done?"#16a34a":vc.fg,cursor:"pointer"}}>{narrow?"":(conv?"🎉 ":done?"✅ ":"📋 ")}{(l.name||"valorac.").split(" ")[0]}</div>); }
+                                return(
+                                  <div key={it.o.id} onClick={e=>{e.stopPropagation();setQuickView(it.client);}} title={`Open · ${it.client.name} · ${String(it.o.time).slice(0,5)}${it.o.status==="done"?" · hecho":""}`}
+                                    style={{...chip,display:"flex",alignItems:"center",gap:3,background:"#f0faf7",border:"1px dashed #5fb8a6",color:"#0f766e",cursor:"pointer"}}>
+                                    {!narrow&&<span style={{flexShrink:0,fontSize:Math.max(8,fs-3)}}>{it.o.status==="done"?"✅":"🔓"}</span>}<span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{it.client.name.split(" ")[0]}</span>
+                                  </div>); })}
+                              {extra>0&&<div title={`${extra} más: toca para verlos`} style={{fontSize:Math.max(9,fs-2),lineHeight:1.15,fontWeight:800,color:"#475569",padding:`${padV(fs)}px 2px`}}>+{extra}</div>}
+                              {isDrop&&dragCli&&<div className="drag-preview" style={{position:"absolute",left:3,right:3,bottom:3,border:`2px dashed ${dragCli.color}`,borderRadius:5,padding:"1px 4px",fontSize:fs,fontWeight:800,color:"#0f172a",background:"#fff",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>＋ {dragCli.name.split(" ")[0]}</div>}
                             </div>
                           );
                         })}
                       </div>
                     ))}
                   </div>
-                  <p style={{fontSize:10,color:"#94a3b8",marginTop:6,paddingLeft:40}}>💡 Mantén pulsado un nombre y arrástralo para moverlo · toca una celda para añadir entreno o valoración · 🚫 bloquear</p>
                 </div>
               );
             })()}
 
-            {/* Month view */}
-            {schedView==="month"&&(
-              <div key={"m"+calDate.getFullYear()+"-"+calDate.getMonth()} className={navCls}>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
-                  <button className="btn ghost" aria-label="Mes anterior" style={{padding:"6px 10px",fontSize:13}} onClick={()=>shiftPeriod(-1)}>‹</button>
-                  <span style={{fontSize:14,fontWeight:600,textTransform:"capitalize"}}>{fmtMonth(isoLocal(calDate))}</span>
-                  <button className="btn ghost" aria-label="Mes siguiente" style={{padding:"6px 10px",fontSize:13}} onClick={()=>shiftPeriod(1)}>›</button>
-                </div>
-                <div className="card" style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 250px)",minHeight:360,maxHeight:700,padding:12}}>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3,marginBottom:5,flexShrink:0}}>
-                    {["L","M","X","J","V","S","D"].map(d=>(
-                      <div key={d} style={{textAlign:"center",fontSize:10,color:"#94a3b8",fontWeight:700}}>{d}</div>
-                    ))}
-                  </div>
-                  <div style={{flex:1,display:"grid",gridTemplateColumns:"repeat(7,1fr)",gridAutoRows:"1fr",gap:3,minHeight:0}}>
-                    {getMonthDays(calDate.getFullYear(),calDate.getMonth()).map((cell,i)=>{
-                      const dateStr=cell.cur?getDayStr(cell.day):"";
-                      const cnt=dateStr?sessions.filter(s=>s.date===dateStr&&!s.requested).length:0;
-                      const isToday=dateStr===TODAY;
-                      const wkOpen=dateStr&&isWeekend(dateStr)&&(extraOf(dateStr).length>0||baseOf(dateStr).length>0); // finde abierto
-                      const wknd=dateStr&&isWeekend(dateStr)&&!wkOpen;
-                      const nOpen=dateStr?(openSessions||[]).filter(o=>o.date===dateStr&&clients.some(c=>c.id===o.client_id)).length:0;
-                      const blkEntry=dateStr&&blocked.find(b=>b.date===dateStr&&b.time==="ALL");
-                      const isBlk=!!blkEntry&&blkEntry.reason==="Día bloqueado";
-                      const isVac=!!blkEntry&&blkEntry.reason==="Vacaciones";
-                      const isFest=!!blkEntry&&blkEntry.reason==="Festivo";
-                      const off=wknd||isBlk||isVac||isFest;
+            {/* MONTH VIEW · Mes + día: el mes arriba (a la izquierda en pantallas anchas) y, debajo (o a la derecha), el día elegido con sus horas y nombres */}
+            {schedView==="month"&&(()=>{
+              const ym=isoLocal(calDate).slice(0,7), cells=getMonthDays(calYear,calMonth), nRows=Math.ceil(cells.length/7);
+              const mon0=new Date(calYear,calMonth,1,12); mon0.setDate(mon0.getDate()-((mon0.getDay()+6)%7));
+              const dateAt=(i)=>{ const d=new Date(mon0); d.setDate(d.getDate()+i); return isoLocal(d); };
+              const from=dateAt(0), to=dateAt(cells.length-1), cids=new Set(allClients.map(c=>c.id));
+              // Lo de cada día de la cuadrícula, agrupado una sola vez.
+              const sBy={}, oBy={}, lBy={}, put=(m,k,v)=>{ (m[k]=m[k]||[]).push(v); };
+              sessions.forEach(x=>{ if(x.date>=from&&x.date<=to&&cids.has(x.client_id)) put(sBy,x.date,x); });
+              (openSessions||[]).forEach(o=>{ if(o.date>=from&&o.date<=to&&cids.has(o.client_id)) put(oBy,o.date,o); });
+              (leads||[]).forEach(l=>{ if(l.date>=from&&l.date<=to&&l.time&&l.status!=="descartado"&&!inGuestLine(l,sessions)) put(lBy,l.date,l); });
+              // Resumen de un día: horas, plazas, reservas (con invitados), por aprobar, valoraciones y open.
+              const st=(d)=>{ const blk=blocked.find(b=>b.date===d&&b.time==="ALL"), ex=extraOf(d);
+                const slots=Array.from(new Set([...(blk?[]:baseOf(d)),...ex])).sort(), places=slots.filter(t=>!isBlocked(d,t)).reduce((a,t)=>a+(capOf(t)||0),0);
+                const ss=sBy[d]||[], conf=ss.filter(x=>!x.requested), req=ss.filter(x=>x.requested), ops=oBy[d]||[], vals=lBy[d]||[];
+                const taken=sumUnits(conf)+ops.filter(o=>o.time).length;
+                const kind=blk&&!ex.length?(blk.reason==="Festivo"?"fest":blk.reason==="Vacaciones"?"vac":"blk"):slots.length?"open":"closed";
+                return {d,kind,slots,places,conf,req,ops,vals,taken,occ:places?taken/places:0,done:sumUnits(conf.filter(x=>x.status==="completed"))}; };
+              const KS={fest:{bg:"#fbf4e3",bd:"#eed7bd",ico:"🎉",lbl:"Festivo",fg:"#b45309"},vac:{bg:"#eef8dd",bd:"#cbe8a4",ico:"🏖",lbl:"Vacaciones",fg:"#4d7c0f"},blk:{bg:"#fbe6e6",bd:"#f2cccc",ico:"🚫",lbl:"Bloqueado",fg:"#b91c1c"}};
+              const barCol=(o)=>o>1?"#ef4444":o>=1?"#f59e0b":"#22c55e";
+              const days=cells.map((c,i)=>st(c.cur?getDayStr(c.day):dateAt(i))), inMonth=days.filter((x,i)=>cells[i].cur);
+              const selD=monthSel&&monthSel.slice(0,7)===ym?monthSel:TODAY.slice(0,7)===ym?TODAY:(inMonth.find(x=>x.kind==="open")||inMonth[0]).d;
+              const s=days.find(x=>x.d===selD)||st(selD), k=KS[s.kind];
+              // Tocar un día lo enseña en el panel (con «Elegir varios días», lo marca); uno del mes de al lado cambia de mes.
+              const pick=(x,cur)=>{ if(multiSel){ if(cur) setSelDays(v=>v.includes(x.d)?v.filter(y=>y!==x.d):[...v,x.d]); return; }
+                if(!cur){ setNavDir(x.d<ym?-1:1); setCalDate(new Date(x.d+"T12:00:00")); } setMonthSel(x.d); };
+              // Tamaños: en pantallas anchas, mes a la izquierda y día a la derecha; si no, mes arriba y día debajo (el mes cede sitio si el día tiene muchas horas).
+              const side=agW>=840, big=agWide, g=side?6:big?5:3, dowH=18;
+              const bodyH=agFit?agBox.h-agHeadH:(side?640:Math.max(620,(agBox.h||vh)-agHeadH));
+              const nowHM=new Date().toTimeString().slice(0,5), endOf=(t)=>{ const [h,m]=String(t).split(":").map(Number); return String(h+1).padStart(2,"0")+":"+String(m||0).padStart(2,"0"); };
+              const hrs=Array.from(new Set([...s.slots,...s.conf.map(x=>x.time),...s.req.map(x=>x.time),...s.ops.filter(o=>o.time).map(o=>String(o.time).slice(0,5)),...s.vals.map(l=>l.time)])).filter(Boolean).sort();
+              const nL=Math.max(1,hrs.length), padP=(side?24:20)+2 /* relleno + borde de la tarjeta */, headP=40, maxL=side||big?52:46, lineNeed=(lh)=>padP+headP+6+nL*lh+(nL-1)*4;
+              const gridMax=dowH+g+nRows*(big?100:58)+(nRows-1)*g, gridMin=dowH+g+nRows*(big?56:40)+(nRows-1)*g;
+              // Móvil: el mes, la mitad (cede si el día tiene muchas horas). iPad en vertical: el día lo que necesita y el mes, el resto.
+              let gridH=side?bodyH:big?Math.max(gridMin,Math.min(gridMax,Math.floor(bodyH-10-lineNeed(maxL)))):Math.round(Math.min(bodyH*0.5,gridMax));
+              if(!side&&bodyH-10-gridH<lineNeed(32)) gridH=Math.max(gridMin,Math.floor(bodyH-10-lineNeed(32)));
+              const panelH=side?bodyH:bodyH-gridH-10;
+              const lineH=Math.max(26,Math.min(maxL,Math.floor((panelH-padP-headP-6-4*(nL-1))/nL))), listScroll=lineNeed(lineH)>panelH+1;
+              const cellH=(gridH-dowH-g-(nRows-1)*g)/nRows, tall=cellH>=90, nameRows=lineH>=46?2:1;
+              // Casilla pequeña (móvil): número, 3 puntos de ocupación y un punto arriba si hay algo por aprobar o una valoración.
+              const miniCell=(x,cur,i)=>{ const kk=KS[x.kind], on=multiSel?cur&&selDays.includes(x.d):x.d===selD, t=x.d===TODAY, past=x.d<TODAY, n=Math.min(6,x.places?Math.round(x.occ*6):0), flag=!past&&(x.req.length>0||x.vals.length>0);
+                return <div key={i} data-mday={x.d} data-selday={multiSel&&cur?x.d:undefined} role="button" aria-pressed={on} aria-label={capFirst(fmtLong(x.d))} onClick={()=>pick(x,cur)}
+                  style={{position:"relative",minWidth:0,minHeight:0,borderRadius:10,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,cursor:"pointer",opacity:cur?1:.35,
+                    background:on?"#ff6a3d":kk?kk.bg:"transparent",border:`1px solid ${on||t?"#ff6a3d":kk?kk.bd:"transparent"}`}}>
+                  <span style={{fontSize:15,fontWeight:800,lineHeight:1,color:on?"#fff":t?"#ff6a3d":past||x.kind==="closed"?"#94a3b8":"#0f172a"}}>{Number(x.d.slice(8))}</span>
+                  {kk?<span style={{fontSize:10,lineHeight:1}}>{kk.ico}</span>
+                  :x.kind==="open"?<span style={{display:"flex",gap:2}}>{[0,1,2].map(j=><span key={j} style={{width:5,height:5,borderRadius:"50%",background:j<Math.ceil(n/2)?(on?"#fff":past?"#94a3b8":barCol(x.occ)):(on?"rgba(255,255,255,.35)":"#e2e8f0")}}/>)}</span>
+                  :<span style={{height:5}}/>}
+                  {flag&&!on&&<span aria-hidden="true" style={{position:"absolute",top:4,right:4,width:6,height:6,borderRadius:"50%",background:x.req.length?"#f59e0b":"#8b5cf6"}}/>}
+                </div>; };
+              // Casilla grande (iPad): número, plazas ocupadas (o los que vinieron), barra de ocupación y ⏳ 📋 🔓.
+              const bigCell=(x,cur,i)=>{ const kk=KS[x.kind], on=multiSel?cur&&selDays.includes(x.d):x.d===selD, t=x.d===TODAY, past=x.d<TODAY;
+                const m=[]; if(x.req.length) m.push(["⏳",x.req.length,"#b45309"]); if(x.vals.length) m.push(["📋",x.vals.length,"#7c3aed"]); if(x.ops.length) m.push(["🔓",x.ops.length,"#0f766e"]);
+                const num=<span style={{fontSize:15,fontWeight:800,lineHeight:1,display:"inline-flex",alignItems:"center",justifyContent:"center",minWidth:t?24:undefined,height:t?24:undefined,borderRadius:20,padding:t?"0 5px":0,background:t?"#ff6a3d":"transparent",color:t?"#fff":past||x.kind==="closed"?"#94a3b8":"#0f172a"}}>{Number(x.d.slice(8))}</span>;
+                const cnt=x.kind!=="open"||(past&&!x.conf.length)?null:<span style={{lineHeight:1,whiteSpace:"nowrap"}}><span style={{fontSize:tall?19:16,fontWeight:900,color:past?"#64748b":x.taken?"#0f172a":"#cbd5e1"}}>{past?x.done:x.taken}</span><span style={{fontSize:10,fontWeight:800,color:"#94a3b8"}}>{past?" ✓":`/${x.places}`}</span></span>;
+                return <div key={i} data-mday={x.d} data-selday={multiSel&&cur?x.d:undefined} role="button" aria-pressed={on} aria-label={capFirst(fmtLong(x.d))} onClick={()=>pick(x,cur)}
+                  style={{position:"relative",minWidth:0,minHeight:0,overflow:"hidden",borderRadius:12,padding:"5px 6px",display:"flex",flexDirection:"column",gap:tall?4:3,cursor:"pointer",opacity:cur?1:.38,
+                    background:kk?kk.bg:x.kind==="closed"?"#f4f6fb":"#fff",border:`${t?2:1}px solid ${t?"#ff6a3d":kk?kk.bd:"#e6ebf3"}`,boxShadow:t?"0 0 0 3px rgba(255,106,61,.18)":"none"}}>
+                  {on&&<span aria-hidden="true" style={{position:"absolute",inset:0,border:"3px solid #ff6a3d",borderRadius:12,pointerEvents:"none",background:"rgba(255,106,61,.10)"}}/>}
+                  {multiSel&&on&&<span aria-hidden="true" style={{position:"absolute",top:3,right:7,fontSize:12,fontWeight:900,color:"#ff6a3d"}}>✓</span>}
+                  {tall?<div style={{display:"flex",justifyContent:"center"}}>{num}</div>:<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:3}}>{num}{cnt}</div>}
+                  {kk?<div style={{flex:1,minHeight:0,display:"flex",flexDirection:tall?"column":"row",alignItems:"center",justifyContent:"center",gap:tall?2:4,color:kk.fg}}><span style={{fontSize:tall?20:15,lineHeight:1}}>{kk.ico}</span><span style={{fontSize:10.5,fontWeight:800}}>{kk.lbl}</span></div>
+                  :<div style={{flex:1,minHeight:0,display:"flex",flexDirection:"column",justifyContent:"flex-end",gap:tall?4:3}}>
+                    {tall&&cnt&&<div style={{textAlign:"center"}}>{cnt}</div>}
+                    {x.kind==="open"&&!past&&<div style={{height:6,borderRadius:9,background:"#e6ebf3",overflow:"hidden",flexShrink:0}}><div style={{width:`${Math.min(100,Math.round(x.occ*100))}%`,height:"100%",borderRadius:9,background:barCol(x.occ)}}/></div>}
+                    {m.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:3,justifyContent:"center",fontSize:9.5,fontWeight:800,lineHeight:1.1}}>{m.map(([ic,n,c])=><span key={ic} style={{color:c,whiteSpace:"nowrap"}}>{ic}{n}</span>)}</div>}
+                  </div>}
+                </div>; };
+              const dows=(<div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:g,height:dowH,flexShrink:0}}>
+                {(big?["LUN","MAR","MIÉ","JUE","VIE","SÁB","DOM"]:["L","M","X","J","V","S","D"]).map((d,i)=><div key={d} style={{textAlign:"center",fontSize:11,lineHeight:"18px",fontWeight:800,color:i>=5?"#94a3b8":"#64748b",letterSpacing:.5}}>{d}</div>)}</div>);
+              const monthGrid=(<div data-mgrid style={{display:"flex",flexDirection:"column",gap:g,minWidth:0,...(side?{flex:"1.35 1 0",height:bodyH}:{height:gridH,flexShrink:0})}}>
+                {dows}
+                <div style={{flex:1,minHeight:0,display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gridTemplateRows:`repeat(${nRows},minmax(0,1fr))`,gap:g}}>{days.map((x,i)=>(big?bigCell:miniCell)(x,cells[i].cur,i))}</div>
+              </div>);
+              // Panel del día elegido: una línea por hora con sus plazas y quién viene (los que no caben, «+N»).
+              const first=(c)=>{ const n=String(c&&c.name||"").trim().split(/\s+/); return n[0]+(n[1]?" "+n[1][0]+".":""); };
+              const sum=k?`${k.ico} ${k.lbl}${s.conf.length?` · ${s.conf.length} reserva${s.conf.length>1?"s":""}`:""}`
+                :selD<TODAY?(s.conf.length?`${s.done} vinieron · ${s.conf.length} reserva${s.conf.length>1?"s":""}`:"Sin reservas")
+                :s.kind==="closed"&&!hrs.length?"Cerrado · sin horas":`${s.taken} de ${s.places} plazas${s.req.length?` · ⏳ ${s.req.length} por aprobar`:""}${s.vals.length?` · 📋 ${s.vals.length}`:""}${s.ops.length?` · 🔓 ${s.ops.length}`:""}`;
+              const panel=(
+                <div className="card" data-mpanel={selD} style={{height:panelH,boxSizing:"border-box",padding:side?"12px 14px":"10px 12px",display:"flex",flexDirection:"column",gap:6,flexShrink:0,overflow:"hidden",...(side?{flex:"1 1 0",minWidth:0}:{marginTop:10})}}>
+                  {multiSel
+                    ?<div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0,height:headP}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:side?17:16,fontWeight:900,color:"#0f172a"}}>✓ Elige varios días</div>
+                        <div style={{fontSize:12,fontWeight:700,color:"#64748b",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{selDays.length?`${selDays.length} elegido${selDays.length>1?"s":""} · abajo: abrir, cerrar o bloquear`:"Toca los días que quieras editar a la vez"}</div>
+                      </div>
+                      <button className="btn ghost" style={{fontSize:12,padding:"8px 12px",flexShrink:0}} onClick={()=>{ setSelDays([]); setMultiSel(false); }}>Listo</button>
+                    </div>
+                    :<div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0,height:headP}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:side?17:16,fontWeight:900,color:"#0f172a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{capFirst(fmtLong(selD))}{selD===TODAY&&<span style={{fontSize:10,fontWeight:900,color:"#fff",background:"#ff6a3d",borderRadius:20,padding:"2px 7px",marginLeft:7,verticalAlign:"middle"}}>HOY</span>}</div>
+                        <div data-msum style={{fontSize:12,fontWeight:700,color:"#64748b",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{sum}</div>
+                      </div>
+                      <button className="btn sky" style={{fontSize:12,padding:"8px 12px",flexShrink:0}} onClick={()=>{ setNavDir(0); setActiveDay(selD); setSchedView("day"); }}>Ver día ›</button>
+                    </div>}
+                  <div ref={mListRef} data-mlist style={{flex:1,minHeight:0,display:"flex",flexDirection:"column",gap:4,overflowY:listScroll?"auto":"hidden",overscrollBehavior:"contain"}}>
+                    {hrs.length===0&&<div style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:700,color:"#94a3b8",textAlign:"center"}}>{k?`${k.ico} ${k.lbl}`:"Sin clases este día"}</div>}
+                    {hrs.map(t=>{
+                      const sc=s.conf.filter(x=>x.time===t), rq=s.req.filter(x=>x.time===t), vl=s.vals.filter(l=>l.time===t), op=s.ops.filter(o=>String(o.time||"").slice(0,5)===t);
+                      const blk=isBlocked(selD,t), bi=blk?blockAt(selD,t):null, priv=!!bi&&bi.k==="Clase privada", cp=capOf(t)||0, nIn=sumUnits(sc)+op.length, nD=Math.max(cp,nIn);
+                      const now=selD===TODAY&&t<=nowHM&&nowHM<endOf(t), cli=(id)=>allClients.find(y=>y.id===id);
+                      const nw={whiteSpace:"nowrap"};
+                      const ppl=[...sc.map(x=>{ const done=x.status==="completed", gg=guestsOf(x); return <span key={x.id} style={{...nw,color:done?"#16a34a":"#0f172a"}}>{done?"✓ ":""}{first(cli(x.client_id))}{gg?<span style={{color:"#64748b"}}> +{gg}</span>:null}</span>; }),
+                        ...rq.map(x=><span key={x.id} style={{...nw,color:"#b45309"}}>⏳ {first(cli(x.client_id))}</span>),
+                        ...vl.map(l=><span key={l.id} style={{...nw,color:"#7c3aed"}}>📋 {String(l.name||"").trim().split(/\s+/).slice(0,2).join(" ")||"Valoración"}</span>),
+                        ...op.map(o=><span key={o.id} style={{...nw,color:"#0f766e"}}>🔓 {first(cli(o.client_id))}</span>)];
+                      const more=Math.min(ppl.length,mHide[t]||0); // los que no caben (medidos tras pintar)
                       return(
-                        <div key={i} style={{
-                          borderRadius:9,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,
-                          cursor:cell.cur?"pointer":"default",position:"relative",overflow:"hidden",
-                          background:isToday?"#dcebfb":isVac?"#eef8dd":isFest?"#fbf4e3":isBlk?"#fbe6e6":wknd?"#f4f6fb":cnt>0?"#e9f2fd":"#ffffff",
-                          border:isToday?"1.5px solid #0284c7":isVac?"1px solid #cbe8a4":isFest?"1px solid #eed7bd":isBlk?"1px solid #f2cccc":"1px solid #eef1f7",
-                          opacity:!cell.cur?0.35:1,
-                        }}
-                        role={cell.cur?"button":undefined} aria-pressed={cell.cur?selDays.includes(dateStr):undefined} data-selday={cell.cur?dateStr:undefined}
-                        onClick={()=>{
-                          if(!cell.cur) return;
-                          setSelDays(v=>v.includes(dateStr)?v.filter(x=>x!==dateStr):[...v,dateStr]);
-                        }}>
-                          {selDays.includes(dateStr)&&<span style={{position:"absolute",inset:0,border:"2.5px solid #0284c7",borderRadius:9,pointerEvents:"none"}}/>}
-                          <span style={{fontSize:13,fontWeight:isToday?800:600,color:!cell.cur?"#cbd5e1":isToday?"#0284c7":off?"#94a3b8":"#334155"}}>{cell.day}</span>
-                          {cnt>0&&!off&&<span style={{fontSize:10,fontWeight:800,color:"#0284c7",background:"#ffffff",border:"1px solid #bcd3ee",borderRadius:20,padding:"0 5px",lineHeight:"15px"}}>{cnt}</span>}
-                          {cnt>0&&(isBlk||isVac||isFest)&&<span style={{fontSize:9,fontWeight:700,color:"#64748b"}}>{cnt}</span>}
-                          {isBlk&&<span style={{fontSize:11}}>🚫</span>}
-                          {isVac&&<span style={{fontSize:11}}>🏖</span>}
-                          {isFest&&<span style={{fontSize:11}}>🎉</span>}
-                          {wknd&&!isBlk&&!isVac&&!isFest&&<span style={{fontSize:10,opacity:.75}}>🌴</span>}
-                          {wkOpen&&!isBlk&&!isVac&&!isFest&&cnt===0&&nOpen===0&&<span title="Abierto" style={{fontSize:9,fontWeight:800,color:"#4d7c0f"}}>abierto</span>}
-                          {nOpen>0&&!isBlk&&!isVac&&!isFest&&<span title={`${nOpen} open`} style={{fontSize:9,fontWeight:800,color:"#0f766e",background:"#f0faf7",border:"1px solid #b5e3da",borderRadius:20,padding:"0 4px",lineHeight:"13px"}}>🔓{nOpen}</span>}
-                        </div>
-                      );
+                        <div key={t} data-mline={t} role="button" title={blk&&!priv?"Hora bloqueada · toca para liberarla":"Toca para ver la clase o apuntar a alguien"} onClick={()=>{ if(blk&&!priv) setSlotMenu({date:selD,time:t}); else setClassView({date:selD,time:t}); }}
+                          style={{display:"flex",alignItems:"center",gap:10,height:lineH,flexShrink:0,borderRadius:10,padding:"0 10px",cursor:"pointer",background:now?"#fef2f2":blk&&!priv?(bi&&bi.bg)||"#fbecec":"#f8fafc",boxShadow:now?"inset 3px 0 0 #ef4444":"none"}}>
+                          <span className="mono" style={{fontSize:14,fontWeight:800,color:now?"#ef4444":"#64748b",width:44,flexShrink:0}}>{t}</span>
+                          {blk&&!priv
+                            ?<span style={{flex:1,minWidth:0,fontSize:13,fontWeight:800,color:(bi&&bi.fg)||"#b91c1c",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{bi?`${bi.ico} ${bi.k}${bi.note?` · ${bi.note}`:""}`:"🚫 Bloqueado"}</span>
+                            :<>
+                              <span data-mcount={nIn} aria-label={`${nIn} de ${cp} plazas`} style={{display:"flex",alignItems:"center",gap:3,flexShrink:0,fontSize:11,fontWeight:800,color:nIn>cp?"#ef4444":nIn>=cp?"#d97706":"#16a34a"}}>
+                                {nD>6?`${nIn}/${cp}`:Array.from({length:nD},(_,j)=><span key={j} style={{width:7,height:7,borderRadius:"50%",boxSizing:"border-box",background:j<nIn?(nIn>cp?"#ef4444":nIn>=cp?"#f59e0b":"#22c55e"):"transparent",border:j<nIn?"none":"1.5px solid #cbd5e1"}}/>)}
+                              </span>
+                              <span data-mnames={t} style={{flex:1,minWidth:0,maxHeight:nameRows*19+(nameRows-1)*2,overflow:"hidden",display:"flex",flexWrap:"wrap",alignItems:"center",alignContent:"flex-start",columnGap:8,rowGap:2,fontSize:14,lineHeight:"19px",fontWeight:800}}>
+                                {ppl.length?ppl:<span style={{color:"#94a3b8",fontWeight:700}}>{priv?`${bi.ico} Clase privada`:"Libre"}</span>}
+                              </span>
+                              {more>0&&<span data-mmore={more} style={{flexShrink:0,fontSize:12.5,fontWeight:800,color:"#64748b",whiteSpace:"nowrap"}}>+{more} más</span>}
+                            </>}
+                        </div>);
                     })}
                   </div>
-                </div>
-                <div style={{marginTop:8,display:"flex",gap:12,fontSize:11,color:"#94a3b8",flexWrap:"wrap",justifyContent:"center"}}>
-                  <span><b style={{color:"#0284c7"}}>3</b> nº de clases</span><span style={{color:"#0f766e",fontWeight:700}}>🔓2 open</span>
-                  <span>🌴 finde</span>
-                  <span>🚫 bloqueado</span>
-                  <span>🏖 vacaciones</span>
-                  <span style={{flexBasis:"100%",textAlign:"center"}}>Toca uno o varios días para verlos o editarlos a la vez</span>
-                </div>
-              </div>
-            )}
+                </div>);
+              return(
+                <div key={"m"+ym} className={navCls} data-month={side?"side":"stack"} style={side?{display:"flex",gap:14,height:bodyH,flexShrink:0}:{display:"flex",flexDirection:"column",height:bodyH,flexShrink:0}}>
+                  {monthGrid}{panel}
+                </div>);
+            })()}
             {selDays.length>0&&(schedView==="week"||schedView==="month")&&(()=>{ const ds=[...selDays].sort(), allBlk=ds.every(d=>blocked.some(b=>b.date===d&&b.time==="ALL")), anyBlk=ds.some(d=>blocked.some(b=>b.date===d&&b.time==="ALL")); return(
               ReactDOM.createPortal(<div data-selbar="1" style={{position:"fixed",left:12,right:12,bottom:"calc(92px + env(safe-area-inset-bottom))",zIndex:150,maxWidth:560,margin:"0 auto",background:"#fff",border:"1px solid #bcd3ee",borderRadius:16,boxShadow:"0 14px 34px rgba(15,23,42,.28)",padding:"10px 12px"}}>
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
@@ -3349,7 +3459,6 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                   {ds.length===1&&<button className="btn ghost" style={{fontSize:12,padding:"8px 11px"}} onClick={()=>{ setActiveDay(ds[0]); setSchedView("day"); setSelDays([]); }}>Ver el día ›</button>}
                 </div>
               </div>,document.body)); })()}
-            {schedView==="week"&&<p style={{fontSize:11,color:"#94a3b8",marginTop:10}}>💡 Toca una celda para añadir; toca los días de arriba para bloquearlos o abrir/cerrar horas de varios a la vez</p>}
           </div>
         )}
 
