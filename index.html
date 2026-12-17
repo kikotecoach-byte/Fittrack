@@ -32,6 +32,9 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<!-- Conexiones que la app va a usar: se abren ya, mientras se descarga el resto (arranca antes). -->
+<link rel="preconnect" href="https://enknfffiyexuvodqlfmh.supabase.co" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -949,6 +952,7 @@ function App() {
   const loadSeq = React.useRef(0), loadShown = React.useRef(0);
   const loadAll = React.useCallback(async () => {
     const my=++loadSeq.current;
+    const comm=authKind.current==="client"?loadCommunity():null; // atleta: aforo y comunidad a la vez que el resto
     try {
       // Todas las listas completas (selectAll: sin el corte de 1000 filas de Supabase) y a la vez.
       // Las tablas opcionales (comentarios, valoraciones, open…) solo dan error si aún no existen.
@@ -992,7 +996,7 @@ function App() {
       FORUM_C.missing=!!fc.error; put(setForumComments,fc);
       put(setLeads,lq);
       OPEN.missing=!!oq.error; if(!oq.error){ OPEN.list=oq.data||[]; setOpenSessions(OPEN.list); }
-      if(authKind.current==="client") await loadCommunity();
+      if(comm) await comm;
       setLoading(false);
       return {clients:c.data||[]};
     } catch(e) { notify("Error de conexión","err"); }
@@ -1000,22 +1004,27 @@ function App() {
     return {clients:[]};
   },[]);
   // Aforo y comunidad para el atleta (funciones seguras: no exponen datos privados).
+  const commSeq = React.useRef(0);
   const loadCommunity = async () => {
+    const my=++commSeq.current;
     try{
-      const r=await sb.rpc("slot_roster",{p_from:addDays(TODAY,-7),p_to:addDays(TODAY,120)});
+      // Las tres a la vez (antes, una detrás de otra). Si mientras tanto empezó otra recarga, manda la nueva.
+      const [r,m,o]=await Promise.all([
+        sb.rpc("slot_roster",{p_from:addDays(TODAY,-7),p_to:addDays(TODAY,120)}),
+        sb.rpc("community_members"),
+        sb.rpc("open_roster",{p_from:addDays(TODAY,-1),p_to:addDays(TODAY,120)})]);
+      if(my!==commSeq.current) return;
       if(!r.error) setRoster((r.data||[]).map(x=>({...x,time:String(x.time||"").slice(0,5),date:String(x.date||"").slice(0,10)})));
-      const m=await sb.rpc("community_members"); if(!m.error) setMembers(m.data||[]);
-      const o=await sb.rpc("open_roster",{p_from:addDays(TODAY,-1),p_to:addDays(TODAY,120)});
+      if(!m.error) setMembers(m.data||[]);
       setOpenRoster(o.error?null:(o.data||[]).map(x=>({...x,time:x.time?String(x.time).slice(0,5):null,date:String(x.date||"").slice(0,10)})));
     }catch(e){}
   };
   const clearData = () => { [setClients,setSessions,setHistory,setPayments,setForum,setProgress,setRecords,setAchievements,setClientWeights,setAssignedSessions,setAssignedExercises,setWeightHistory,setWaitlist,setLeads,setClientPlans,setForumComments].forEach(f=>f([])); setRoster(null); setMembers(null); setOpenRoster(null); };
   // Entra con la sesión segura: decide si es coach o atleta (lo dice el servidor).
   const enterWithAuth = async () => {
-    const a=await sb.rpc("is_admin");
+    const [a,m]=await Promise.all([sb.rpc("is_admin"),sb.rpc("my_client_id")]); // a la vez: ¿coach? y ¿qué atleta?
     if(a.error){ await sb.auth.signOut(); setLoading(false); setLoginErr("Falta preparar la seguridad en Supabase (docs/seguridad-1.sql)."); return false; }
     if(a.data===true){ authKind.current="admin"; await loadAll(); setMode("admin"); return true; }
-    const m=await sb.rpc("my_client_id");
     if(m.data){ authKind.current="client"; const {clients:cl}=await loadAll(); const me=cl.find(c=>c.id===m.data); if(me){ setLoggedClient(me); setMode("client"); return true; } }
     authKind.current=null; await sb.auth.signOut(); setLoading(false);
     setLoginErr("Esta cuenta no tiene acceso. Activa tu cuenta o habla con tu coach.");
@@ -12850,6 +12859,39 @@ function useForumLive(onChange){
       if(sb.channel) ch=sb.channel("comunidad-"+Math.random().toString(36).slice(2,7)).on("postgres_changes",{event:"*",schema:"public",table:"forum_posts"},go).on("postgres_changes",{event:"*",schema:"public",table:"forum_comments"},go).subscribe(); }catch(e){}
     return ()=>{ clearTimeout(t); try{ ch&&sb.removeChannel&&sb.removeChannel(ch); }catch(e){} }; },[]);
 }
+// Enlaces en la Comunidad: las direcciones web (y los correos) de publicaciones y comentarios se pueden
+// pulsar y se abren fuera de la app (en el iPhone, en Safari o en la app que toque: YouTube, Instagram…).
+// Solo se enlaza http(s) y mailto: nunca «javascript:». El resto del texto se queda tal cual.
+const LINK_TLD="com|es|net|org|eu|info|io|app|me|co|tv|be|ly|gl|fit|gym|club|shop|store|online|site|dev|ai|cat|link|pro|blog";
+const LINK_CH="[^\\s<>\"«»“”‘’\\[\\]{}\\u2190-\\u2BFF\\uD800-\\uDFFF\\uFE0F]"; // sin espacios, comillas ni emojis
+const LINK_RE=new RegExp("([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,})"          // 1 · correo
+  +"|((?:[Hh][Tt][Tt][Pp][Ss]?:\\/\\/|[Ww]{3}\\.)"+LINK_CH+"+)"                                             // 2 · https://… o www.…
+  +"|([A-Za-z0-9][A-Za-z0-9-]*(?:\\.[A-Za-z0-9-]+)*\\.(?:"+LINK_TLD+")(?![A-Za-z0-9-])(?:\\/"+LINK_CH+"*)?)","g"); // 3 · kikote.es/reto
+// Quita la puntuación pegada al final («mira https://x.com/a.» → sin el punto; un «)» solo si no abre otro «(»).
+const linkTrim=(u)=>{ for(;;){ const c=u.slice(-1); if(!c) return u;
+    if(".,;:!?¡¿…'\"*_~".includes(c)||(c===")"&&u.split("(").length<u.split(")").length)){ u=u.slice(0,-1); continue; }
+    return u; } };
+// Trozos del texto: cadenas sueltas y enlaces {href,label,mail}.
+const linkParts=(text)=>{ const s=String(text||""), out=[]; let last=0, m; LINK_RE.lastIndex=0;
+  while((m=LINK_RE.exec(s))){
+    const st=m.index, prev=st>0?s[st-1]:"";
+    if(!m[2]&&prev&&/[A-Za-z0-9\u00C0-\u024F@._\/-]/.test(prev)) continue; // a media palabra («ñandu.com») → texto
+    const mail=!!m[1], u=mail?m[0]:linkTrim(m[0]);
+    const href=mail?"mailto:"+u:/^https?:\/\//i.test(u)?u.replace(/^https?/i,x=>x.toLowerCase()):"https://"+u;
+    if(!mail&&!/^https?:\/\/[^\s\/?#.]+(?:\.[^\s\/?#.]+)+(?:[\/?#]|$)/.test(href)) continue; // «https://» sin web detrás
+    let label=mail?u:u.replace(/^https?:\/\//i,""); if(!mail&&/^[^\/]+\/$/.test(label)) label=label.slice(0,-1);
+    if(label.length>44) label=label.slice(0,42)+"…";
+    if(st>last) out.push(s.slice(last,st));
+    out.push({href,label,mail}); last=st+u.length; LINK_RE.lastIndex=last;
+  }
+  if(last<s.length) out.push(s.slice(last));
+  return out; };
+// El texto con sus enlaces ya pulsables (para meterlo dentro de un <p> o <div>).
+const linkify=(text)=>linkParts(text).map((p,i)=>typeof p==="string"?p:
+  <a key={i} href={p.href} {...(p.mail?{}:{target:"_blank",rel:"noopener noreferrer"})} data-link={p.mail?"mail":"web"} title={p.mail?p.label:p.href}
+    onClick={e=>e.stopPropagation()} style={{color:"#0284c7",fontWeight:700,textDecoration:"underline",textUnderlineOffset:2,overflowWrap:"anywhere",wordBreak:"break-word"}}>{p.label}</a>);
+// Primer vídeo de YouTube enlazado en un texto (para verlo dentro de la publicación).
+const linkYt=(text)=>{ for(const p of linkParts(text)) if(typeof p!=="string"&&!p.mail){ const y=ytId(p.href); if(y) return y; } return null; };
 // Comentarios de una publicación: el coach (marca COACH) y los atletas.
 function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, members}){
   const list=(comments||[]).filter(c=>c.post_id===post.id).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
@@ -12872,7 +12914,7 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, mem
           <div style={{flex:1,minWidth:0,background:byCoach?"rgba(242,68,29,.08)":"rgba(148,163,184,.1)",border:byCoach?"1px solid rgba(242,68,29,.3)":"1px solid transparent",borderRadius:12,padding:"6px 10px"}}>
             <div style={{fontSize:11.5,fontWeight:800,color:"#0f172a"}}>{byCoach?"Coach":String(c.author_name||"").split(" ")[0]}{byCoach&&<span style={{fontSize:8.5,fontWeight:800,color:"#fff",background:"#f2441d",borderRadius:20,padding:"0 6px",marginLeft:5}}>COACH</span>}
               <span style={{fontWeight:600,color:"#94a3b8",marginLeft:6}}>{c.created_at?new Date(c.created_at).toLocaleDateString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):""}</span></div>
-            <div style={{fontSize:13,color:"#334155",lineHeight:1.45,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{c.content}</div>
+            <div data-comtext style={{fontSize:13,color:"#334155",lineHeight:1.45,whiteSpace:"pre-wrap",wordBreak:"break-word",overflowWrap:"anywhere"}}>{linkify(c.content)}</div>
           </div>
           {(coach||mine)&&<button type="button" aria-label="Borrar comentario" onClick={()=>del(c)} style={{background:"none",border:"none",color:"#94a3b8",cursor:"pointer",fontSize:12,padding:"6px 2px"}}>✕</button>}
         </div>); })}
@@ -13012,7 +13054,10 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
                   </div>
                   {(coach||isMe)&&<button type="button" className="btn danger" aria-label="Borrar publicación" style={{fontSize:10,padding:"4px 8px"}} onClick={()=>delPost(post)}>🗑</button>}
                 </div>
-                {post.content&&<p style={{fontSize:13,color:"#64748b",lineHeight:1.55,marginBottom:post.image_url?10:8}}>{post.content}</p>}
+                {post.content&&<p data-posttext style={{fontSize:13,color:"#64748b",lineHeight:1.55,marginBottom:post.image_url?10:8,whiteSpace:"pre-wrap",wordBreak:"break-word",overflowWrap:"anywhere"}}>{linkify(post.content)}</p>}
+                {/* Si enlaza un vídeo de YouTube, se puede ver aquí mismo sin salir de la app. */}
+                {(()=>{ const y=post.content&&linkYt(post.content); return y?<div data-postyt={y} style={{position:"relative",paddingTop:"56.25%",borderRadius:10,overflow:"hidden",background:"#000",marginBottom:8}}>
+                  <iframe src={`https://www.youtube-nocookie.com/embed/${y}?rel=0&playsinline=1`} title={`Vídeo de ${byCoach?"Coach":post.client_name}`} loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:0}}/></div>:null; })()}
                 {/* La foto entera, con su encuadre: si es muy alta se ve más pequeña (con bandas a los lados), nunca recortada. Toca para verla en grande. */}
                 {post.image_url&&<img src={post.image_url} alt={`Foto de ${byCoach?"Coach":post.client_name}`} data-postimg loading="lazy" title="Toca para verla en grande" onClick={()=>setZoomImg(post.image_url)}
                   style={{display:"block",width:"100%",height:"auto",maxHeight:"min(70vh,520px)",objectFit:"contain",borderRadius:10,background:"#0c0c10",marginBottom:8,cursor:"zoom-in"}}/>}
