@@ -1,5 +1,5 @@
--- ⚠️ SEGURIDAD: si ya ejecutaste docs/seguridad-2.sql, NO vuelvas a ejecutar este archivo
---    (reabre la tabla a cualquiera). Si lo haces, ejecuta después docs/seguridad-3.sql.
+-- 🔒 Seguro de repetir: la tabla queda cerrada (solo el coach y, si es suyo, el atleta).
+--    Requiere docs/seguridad-1.sql (como el resto de la app).
 -- ─────────────────────────────────────────────────────────────────────────
 -- Kikote Gym — Lista de espera
 --
@@ -19,7 +19,14 @@ create table if not exists public.waitlist (
 
 create index if not exists waitlist_slot_idx on public.waitlist (date, time);
 
--- Igual que el resto de tablas: se usa desde el navegador con la clave pública.
-alter table public.waitlist enable row level security;
+-- El coach, todo; cada atleta ve, se apunta y se borra de la lista solo él.
 drop policy if exists waitlist_all on public.waitlist;
-create policy waitlist_all on public.waitlist for all using (true) with check (true);
+alter table public.waitlist enable row level security;
+drop policy if exists coach_todo on public.waitlist;
+drop policy if exists atleta_lee on public.waitlist;
+drop policy if exists atleta_insert on public.waitlist;
+drop policy if exists atleta_delete on public.waitlist;
+create policy coach_todo on public.waitlist for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy atleta_lee on public.waitlist for select to authenticated using (client_id = public.my_client_id());
+create policy atleta_insert on public.waitlist for insert to authenticated with check (client_id = public.my_client_id());
+create policy atleta_delete on public.waitlist for delete to authenticated using (client_id = public.my_client_id());

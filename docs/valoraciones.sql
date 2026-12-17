@@ -1,5 +1,5 @@
--- ⚠️ SEGURIDAD: si ya ejecutaste docs/seguridad-2.sql, NO vuelvas a ejecutar este archivo
---    (reabre la tabla a cualquiera). Si lo haces, ejecuta después docs/seguridad-3.sql.
+-- 🔒 Seguro de repetir: la tabla queda cerrada (solo el coach y, si es suyo, el atleta).
+--    Requiere docs/seguridad-1.sql (como el resto de la app).
 -- ─────────────────────────────────────────────────────────────────────────
 -- Kikote Gym — Valoraciones / Leads
 -- Ejecuta una vez en Supabase → SQL Editor (proyecto Fittrack).
@@ -26,6 +26,8 @@ create table if not exists public.leads (
   created_at          timestamptz not null default now()
 );
 
-alter table public.leads enable row level security;
+-- Solo el coach (datos de contacto de las valoraciones).
 drop policy if exists leads_all on public.leads;
-create policy leads_all on public.leads for all using (true) with check (true);
+alter table public.leads enable row level security;
+drop policy if exists coach_todo on public.leads;
+create policy coach_todo on public.leads for all to authenticated using (public.is_admin()) with check (public.is_admin());

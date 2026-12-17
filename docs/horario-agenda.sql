@@ -1,5 +1,5 @@
--- ⚠️ SEGURIDAD: si ya ejecutaste docs/seguridad-2.sql, NO vuelvas a ejecutar este archivo
---    (reabre la tabla a cualquiera). Si lo haces, ejecuta después docs/seguridad-3.sql.
+-- 🔒 Seguro de repetir: la tabla queda cerrada (solo el coach y, si es suyo, el atleta).
+--    Requiere docs/seguridad-1.sql (como el resto de la app).
 -- ─────────────────────────────────────────────────────────────────────────
 -- Kikote Gym — Configuración de horario y capacidad (atletas por hora)
 --
@@ -24,10 +24,10 @@ values (1, jsonb_build_object(
 ))
 on conflict (id) do nothing;
 
--- La app usa la clave pública (anon) desde el navegador, igual que con el resto
--- de tus tablas. Activamos RLS y permitimos lectura/escritura para que funcione.
-alter table public.app_settings enable row level security;
-
+-- La cambia solo el coach; la leen los miembros (atletas con cuenta).
 drop policy if exists app_settings_all on public.app_settings;
-create policy app_settings_all on public.app_settings
-  for all using (true) with check (true);
+alter table public.app_settings enable row level security;
+drop policy if exists coach_todo on public.app_settings;
+drop policy if exists miembro_lee on public.app_settings;
+create policy coach_todo on public.app_settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy miembro_lee on public.app_settings for select to authenticated using (public.is_member());

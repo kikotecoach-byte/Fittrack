@@ -1,5 +1,5 @@
--- ⚠️ SEGURIDAD: si ya ejecutaste docs/seguridad-2.sql, NO vuelvas a ejecutar este archivo
---    (reabre la tabla a cualquiera). Si lo haces, ejecuta después docs/seguridad-3.sql.
+-- 🔒 Seguro de repetir: la tabla queda cerrada (solo el coach y, si es suyo, el atleta).
+--    Requiere docs/seguridad-1.sql (como el resto de la app).
 -- ─────────────────────────────────────────────────────────────────────────
 -- Kikote Gym — Intensidad relativa (RIR) y RM estimado
 -- Ejecuta una vez en Supabase → SQL Editor (proyecto Fittrack).
@@ -25,6 +25,10 @@ create table if not exists public.rm_tests (
 );
 create index if not exists rm_tests_client_idx on public.rm_tests (client_id, exercise_name);
 
-alter table public.rm_tests enable row level security;
+-- El coach, todo; cada atleta ve los suyos.
 drop policy if exists rm_tests_all on public.rm_tests;
-create policy rm_tests_all on public.rm_tests for all using (true) with check (true);
+alter table public.rm_tests enable row level security;
+drop policy if exists coach_todo on public.rm_tests;
+drop policy if exists atleta_lee on public.rm_tests;
+create policy coach_todo on public.rm_tests for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy atleta_lee on public.rm_tests for select to authenticated using (client_id = public.my_client_id());
