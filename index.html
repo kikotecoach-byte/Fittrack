@@ -32,6 +32,9 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<!-- Conexiones que la app va a usar: se abren ya, mientras se descarga el resto (arranca antes). -->
+<link rel="preconnect" href="https://enknfffiyexuvodqlfmh.supabase.co" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -949,6 +952,7 @@ function App() {
   const loadSeq = React.useRef(0), loadShown = React.useRef(0);
   const loadAll = React.useCallback(async () => {
     const my=++loadSeq.current;
+    const comm=authKind.current==="client"?loadCommunity():null; // atleta: aforo y comunidad a la vez que el resto
     try {
       // Todas las listas completas (selectAll: sin el corte de 1000 filas de Supabase) y a la vez.
       // Las tablas opcionales (comentarios, valoraciones, open…) solo dan error si aún no existen.
@@ -992,7 +996,7 @@ function App() {
       FORUM_C.missing=!!fc.error; put(setForumComments,fc);
       put(setLeads,lq);
       OPEN.missing=!!oq.error; if(!oq.error){ OPEN.list=oq.data||[]; setOpenSessions(OPEN.list); }
-      if(authKind.current==="client") await loadCommunity();
+      if(comm) await comm;
       setLoading(false);
       return {clients:c.data||[]};
     } catch(e) { notify("Error de conexión","err"); }
@@ -1000,22 +1004,27 @@ function App() {
     return {clients:[]};
   },[]);
   // Aforo y comunidad para el atleta (funciones seguras: no exponen datos privados).
+  const commSeq = React.useRef(0);
   const loadCommunity = async () => {
+    const my=++commSeq.current;
     try{
-      const r=await sb.rpc("slot_roster",{p_from:addDays(TODAY,-7),p_to:addDays(TODAY,120)});
+      // Las tres a la vez (antes, una detrás de otra). Si mientras tanto empezó otra recarga, manda la nueva.
+      const [r,m,o]=await Promise.all([
+        sb.rpc("slot_roster",{p_from:addDays(TODAY,-7),p_to:addDays(TODAY,120)}),
+        sb.rpc("community_members"),
+        sb.rpc("open_roster",{p_from:addDays(TODAY,-1),p_to:addDays(TODAY,120)})]);
+      if(my!==commSeq.current) return;
       if(!r.error) setRoster((r.data||[]).map(x=>({...x,time:String(x.time||"").slice(0,5),date:String(x.date||"").slice(0,10)})));
-      const m=await sb.rpc("community_members"); if(!m.error) setMembers(m.data||[]);
-      const o=await sb.rpc("open_roster",{p_from:addDays(TODAY,-1),p_to:addDays(TODAY,120)});
+      if(!m.error) setMembers(m.data||[]);
       setOpenRoster(o.error?null:(o.data||[]).map(x=>({...x,time:x.time?String(x.time).slice(0,5):null,date:String(x.date||"").slice(0,10)})));
     }catch(e){}
   };
   const clearData = () => { [setClients,setSessions,setHistory,setPayments,setForum,setProgress,setRecords,setAchievements,setClientWeights,setAssignedSessions,setAssignedExercises,setWeightHistory,setWaitlist,setLeads,setClientPlans,setForumComments].forEach(f=>f([])); setRoster(null); setMembers(null); setOpenRoster(null); };
   // Entra con la sesión segura: decide si es coach o atleta (lo dice el servidor).
   const enterWithAuth = async () => {
-    const a=await sb.rpc("is_admin");
+    const [a,m]=await Promise.all([sb.rpc("is_admin"),sb.rpc("my_client_id")]); // a la vez: ¿coach? y ¿qué atleta?
     if(a.error){ await sb.auth.signOut(); setLoading(false); setLoginErr("Falta preparar la seguridad en Supabase (docs/seguridad-1.sql)."); return false; }
     if(a.data===true){ authKind.current="admin"; await loadAll(); setMode("admin"); return true; }
-    const m=await sb.rpc("my_client_id");
     if(m.data){ authKind.current="client"; const {clients:cl}=await loadAll(); const me=cl.find(c=>c.id===m.data); if(me){ setLoggedClient(me); setMode("client"); return true; } }
     authKind.current=null; await sb.auth.signOut(); setLoading(false);
     setLoginErr("Esta cuenta no tiene acceso. Activa tu cuenta o habla con tu coach.");
