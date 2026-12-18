@@ -53,7 +53,8 @@ self.addEventListener("notificationclick", e => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || "/";
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
-    for (const c of cs) if ("focus" in c) return c.focus();
+    // App ya abierta: se le dice qué abrir (p. ej. el resumen del año) y se pone delante.
+    for (const c of cs) if ("focus" in c) { try { c.postMessage({ type: "kk-open", url }); } catch (_) {} return c.focus(); }
     return self.clients.openWindow(url);
   }));
 });
