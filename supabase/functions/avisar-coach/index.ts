@@ -20,6 +20,8 @@
 //   {action:"audience"}                    → coach: cuántos atletas tienen los avisos activados
 //   {action:"vacation", ids}               → el coach ha enviado un plan de vacaciones:
 //                                            aviso al móvil de esos atletas (solo el coach)
+//   {action:"wrapped", ids}                → el coach ha enviado el resumen del año («Tu año
+//                                            en Kikote»): aviso al móvil de esos atletas (solo el coach)
 //   {action:"cancel", id}                  → un atleta ha anulado su clase (lo llama la
 //                                            base de datos; id de booking_cancels)
 //   {action:"booking", ids}                → lo llama la base de datos cuando un
@@ -323,6 +325,23 @@ export async function handle(req: Request): Promise<Response> {
               body: `Del ${fmtDay(String(v.from))} al ${fmtDay(String(v.to))} · entrenos, hábitos y recursos en tu Inicio`, tag: `kk-vac-${id}`, url: "/?aviso=vacaciones" }, `client:${id}`);
           }
           return json({ sent });
+        }
+        if (b.action === "wrapped") {
+          // Resumen del año: el coach ya lo ha guardado en el perfil de cada atleta (profile.wrapped).
+          if (!me.admin) return json({ error: "solo el coach" }, 403);
+          const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x: string) => /^[0-9a-f-]{8,40}$/i.test(x)).slice(0, 50);
+          if (!ids.length) return json({ sent: 0, people: 0 });
+          const c = await rest(`clients?id=in.(${ids.join(",")})&select=id,name,profile`);
+          let sent = 0, people = 0;
+          for (const row of (c.data || [])) {
+            const w = row && row.profile && row.profile.wrapped, n = Number(w && w.n) || 0, y = parseInt(String(w && w.y)) || 0;
+            if (!w || !y || n < 1) continue;
+            const first = String(row.name || "").trim().split(/\s+/)[0] || "Hola", st = Number(w.streak) || 0;
+            const k = await sendAll({ title: `🎁 ¡${first}, tu ${y} en Kikote Gym está listo!`,
+              body: `${n} entreno${n === 1 ? "" : "s"}${st >= 2 ? `, ${st} semanas seguidas` : ""} y mucho más. Toca para verlo 👀`, tag: `kk-wrapped-${row.id}`, url: "/?aviso=resumen" }, `client:${row.id}`);
+            sent += k; if (k) people++;
+          }
+          return json({ sent, people });
         }
         return json({ error: "acción desconocida" }, 400);
       }

@@ -12,7 +12,7 @@
 ## Cómo queda
 
 - **Coach**: entra con **email + contraseña** (usuario de Supabase). Lo que puede hacer lo decide el servidor (tabla `admins`).
-- **Atleta**: la primera vez **activa su cuenta** con su nombre y su código y elige su contraseña (mín. 8). Después entra con **código + contraseña**. El coach no conoce su contraseña.
+- **Atleta**: entra con **su nombre + su código** (desde `docs/acceso-codigo.sql`; la primera vez su cuenta se activa sola). La seguridad depende del código: **6 caracteres** (botón 🎲 en la ficha) y sin repetir.
 - **Sin iniciar sesión no se descarga nada.**
 - Con el paso 2, la **base de datos solo da a cada uno lo suyo**:
   - Coach: todo.
@@ -58,7 +58,22 @@ SQL Editor: ejecuta `docs/seguridad-3.sql` (se puede repetir):
 
 En la app: los enlaces de fotos y vídeos solo abren direcciones `https://` (un enlace `javascript:` guardado por alguien ya no ejecuta nada).
 
+### Paso 4 — barrido de diciembre de 2026
+SQL Editor: ejecuta `docs/seguridad-4.sql` (se puede repetir). Al final sale una tabla de comprobación.
+- **Fotos de progreso**: cada atleta solo puede ver (y listar) **las suyas**. Antes, un atleta con cuenta podía sacar la lista de las fotos de progreso de todos.
+- **Foto de perfil**: el atleta puede subir y cambiar **la suya** (con el paso 3 el almacén no le dejaba).
+- **Almacenes de fotos**: solo imágenes (nada de `svg` ni `html`) y como mucho 20 MB.
+- **Comunidad**: el nombre de quien publica o comenta lo pone el servidor (nadie firma como otro) y se guarda **nombre + inicial**. Publicaciones de 5000 letras como mucho y fotos solo de vuestro almacén.
+- Los SQL antiguos (`fotos-storage`, `fotos`, `horario-agenda`, `lista-espera`, `notas`, `rir-rm`, `valoraciones`) ya **no reabren nada** si se vuelven a ejecutar.
+
+En la versión publicada (sin hacer nada):
+- **Política de seguridad (CSP)**: el navegador solo ejecuta el código de la propia app; un código inyectado no se ejecuta.
+- **Cabeceras de seguridad** (`vercel.json`): nadie puede meter la app dentro de otra web (engaños de «clic»), los archivos no se interpretan como otra cosa, y no se piden ubicación, micrófono ni pagos.
+- **React, ReactDOM y Supabase** se sirven desde la propia web con la versión exacta (antes, Supabase venía de otra web en la última versión que hubiera). Las **letras** también: ya no se pide nada a Google al abrir la app.
+- Ya no se publican `docs/` (SQL y estas notas) ni el código de los avisos (`supabase/`).
+
 ## Lo que queda por mejorar (opcional)
+- Pon el repositorio de GitHub en **privado**. Su historial antiguo guarda datos del primer acceso de coach (anterior a Supabase): si reutilizas aquellas contraseñas en otro sitio o en tu cuenta de Supabase, cámbialas.
 - Las fotos ya subidas se abren con su enlace directo (largo e imposible de adivinar). Para que ni con el enlace se vean, habría que pasar el almacenamiento a privado con enlaces temporales.
-- Las reglas de aforo y de bono se comprueban en la app. Un atleta con conocimientos técnicos podría reservarse a sí mismo por encima del aforo, aunque nunca para otra persona.
-- Pon el repositorio de GitHub en **privado**.
+- Las reglas del bono se comprueban en la app (el aforo y las reservas ya los revisa el servidor desde el paso 3).
+- Los logros (XP) los apunta la app del propio atleta: alguien con conocimientos técnicos podría darse XP de más (solo a sí mismo).

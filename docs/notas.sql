@@ -1,5 +1,5 @@
--- ⚠️ SEGURIDAD: si ya ejecutaste docs/seguridad-2.sql, NO vuelvas a ejecutar este archivo
---    (reabre la tabla a cualquiera). Si lo haces, ejecuta después docs/seguridad-3.sql.
+-- 🔒 Seguro de repetir: la tabla queda cerrada (solo el coach y, si es suyo, el atleta).
+--    Requiere docs/seguridad-1.sql (como el resto de la app).
 -- ─────────────────────────────────────────────────────────────────────────
 -- Kikote Gym — Notas del gesto (por cliente y ejercicio)
 -- Ejecuta una vez en Supabase → SQL Editor (proyecto Fittrack).
@@ -16,6 +16,8 @@ create table if not exists public.exercise_notes (
 );
 create index if not exists exercise_notes_client_idx on public.exercise_notes (client_id, exercise_name);
 
-alter table public.exercise_notes enable row level security;
+-- Solo el coach.
 drop policy if exists exercise_notes_all on public.exercise_notes;
-create policy exercise_notes_all on public.exercise_notes for all using (true) with check (true);
+alter table public.exercise_notes enable row level security;
+drop policy if exists coach_todo on public.exercise_notes;
+create policy coach_todo on public.exercise_notes for all to authenticated using (public.is_admin()) with check (public.is_admin());

@@ -370,6 +370,52 @@ body{background:radial-gradient(120% 40% at 85% -10%,rgba(242,68,29,.10),transpa
 .pbar{background:#24242c;}
 .ico3d{filter:drop-shadow(0 3px 5px rgba(0,0,0,.45));}
 ::-webkit-scrollbar-thumb{background:#33333d;}
+/* ── Resumen del año («Tu año en Kikote»): historias a pantalla completa ── */
+.wr{position:fixed;inset:0;z-index:2100;background:#050507;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;animation:fadeIn .25s ease both;}
+.wr-frame{position:relative;width:100%;height:100%;max-width:520px;overflow:hidden;background:var(--wbg);color:var(--wfg);transition:background-color .45s ease,color .45s ease;font-family:'Plus Jakarta Sans',sans-serif;cursor:pointer;}
+@media(min-width:640px) and (min-height:700px){.wr-frame{height:min(calc(100% - 48px),940px);border-radius:30px;box-shadow:0 30px 90px rgba(0,0,0,.65);}}
+.wr-bars{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;gap:4px;z-index:6;color:var(--wfg);}
+.wr-bar{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.32);overflow:hidden;}
+.wr-dark .wr-bar{background:rgba(0,0,0,.2);}
+.wr-bar>i{display:block;height:100%;width:0;background:currentColor;}
+.wr-bar.done>i{width:100%;}
+.wr-bar.on>i{animation:wrFill var(--dur,6500ms) linear forwards;}
+@keyframes wrFill{from{width:0}to{width:100%}}
+.wr-top{position:absolute;left:14px;right:6px;top:calc(env(safe-area-inset-top,0px) + 20px);display:flex;align-items:center;gap:8px;z-index:6;font-size:11.5px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;}
+.wr-x{margin-left:auto;width:44px;height:44px;border:none;background:radial-gradient(circle,rgba(0,0,0,.3) 0 17px,transparent 18px);color:#fff;font-size:18px;font-weight:700;cursor:pointer;display:grid;place-items:center;border-radius:50%;font-family:inherit;}
+.wr-body{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 76px) 26px calc(env(safe-area-inset-bottom,0px) + 30px);}
+.wr-shape{position:absolute;z-index:1;pointer-events:none;animation:wrFloat 8s ease-in-out infinite alternate;}
+.wr-shape.c{border-radius:50%;background:var(--wac);}
+.wr-shape.c2{border-radius:50%;background:var(--wac2);}
+.wr-shape.r{border-radius:50%;border:26px solid var(--wac2);box-sizing:border-box;}
+.wr-shape.sq{background:var(--wac);border-radius:36px;}
+.wr-shape.st{background:repeating-linear-gradient(135deg,var(--wac) 0 9px,transparent 9px 21px);}
+.wr-shape.hc{border-radius:999px 999px 0 0;background:var(--wac2);}
+@keyframes wrFloat{from{transform:translate(0,0) rotate(0deg)}to{transform:translate(var(--fx,12px),var(--fy,-16px)) rotate(var(--fr,14deg))}}
+.wr-in{animation:wrIn .7s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s);}
+@keyframes wrIn{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+.wr-pop{animation:wrPop .75s cubic-bezier(.2,1.35,.4,1) both;animation-delay:var(--d,0s);}
+@keyframes wrPop{from{opacity:0;transform:scale(.55) rotate(-5deg)}to{opacity:1;transform:none}}
+.wr.hold .wr-bar.on>i,.wr.hold .wr-shape,.wr.hold .wr-in,.wr.hold .wr-pop{animation-play-state:paused;}
+.wr-k{font-size:13px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;opacity:.9;}
+.wr-h{font-weight:800;line-height:1.06;letter-spacing:-.8px;}
+.wr-big{font-weight:800;line-height:.95;letter-spacing:-.04em;font-variant-numeric:tabular-nums;white-space:nowrap;margin:8px 0 4px -.03em;}
+.wr-p{font-size:17px;font-weight:700;line-height:1.38;}
+.wr-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;font-size:14.5px;font-weight:800;background:rgba(255,255,255,.17);}
+.wr-card{border-radius:20px;padding:14px 16px;background:rgba(255,255,255,.14);}
+.wr-dark .wr-chip,.wr-dark .wr-card{background:rgba(0,0,0,.09);}
+.wr-cell{display:block;aspect-ratio:1/1;border-radius:4px;opacity:var(--o,1);}
+.wr-barv{display:block;width:100%;max-width:24px;border-radius:7px 7px 3px 3px;transform-origin:bottom;animation:wrGrow .8s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s);}
+.wr-barh{display:block;height:10px;border-radius:6px;margin-top:8px;background:var(--wac);transform-origin:left;animation:wrGrowX .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s);}
+@keyframes wrGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes wrGrowX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.wr-line{stroke-dasharray:1;stroke-dashoffset:1;animation:wrDraw 1.5s ease-out forwards;animation-delay:var(--d,0s);}
+@keyframes wrDraw{to{stroke-dashoffset:0}}
+.wr-badge{display:grid;place-items:center;width:54px;height:54px;border-radius:17px;background:rgba(255,255,255,.1);font-size:29px;}
+.wr-sum{border-radius:26px;padding:18px;background:linear-gradient(160deg,rgba(255,122,69,.24),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.12);}
+.wr-btn{appearance:none;-webkit-appearance:none;border:none;border-radius:999px;padding:15px 18px;font:800 16px 'Plus Jakarta Sans',sans-serif;color:#fff;background:linear-gradient(135deg,#ff7a45,#f2441d);cursor:pointer;box-shadow:0 10px 26px rgba(242,68,29,.35);}
+.wr-btn.ghost{background:rgba(255,255,255,.1);box-shadow:none;}
+@media(prefers-reduced-motion:reduce){.wr-shape,.wr-in,.wr-pop,.wr-barv,.wr-barh{animation:none !important;}.wr-line{animation:none;stroke-dashoffset:0;}}
 </style>
 </head>
 <body>
@@ -572,6 +618,17 @@ const ini = n => n.split(" ").map(w=>w[0]).join("").toUpperCase().slice(0,2);
 const daysUntil = d => Math.ceil((new Date(d+"T12:00:00") - new Date(TODAY+"T12:00:00")) / 86400000);
 // Fin de semana = sábado o domingo (por defecto sin horario fijo: se abre en ⚙️ Horario o por día).
 const isWeekend = d => { const g=new Date(d+"T12:00:00").getDay(); return g===0||g===6; };
+// Fechas en español: el navegador crea un formateador nuevo en cada toLocaleDateString con opciones
+// (unas 80 veces más lento que reutilizarlo) y en listas largas (agenda, clientes, comunidad) se notaba.
+// Se guarda uno por formato; el texto es exactamente el mismo (sin día/mes/año pedidos, añade la fecha
+// numérica, como el original; una fecha no válida la deja al original).
+(()=>{ const orig=Date.prototype.toLocaleDateString, cache=new Map(), DATE=["weekday","year","month","day","dateStyle","timeStyle"];
+  Date.prototype.toLocaleDateString=function(loc,opts){
+    if(loc!=="es-ES"||!opts||typeof opts!=="object"||isNaN(this.getTime())) return orig.call(this,loc,opts);
+    let k; try{ k=JSON.stringify(opts); }catch(e){ return orig.call(this,loc,opts); }
+    let f=cache.get(k);
+    if(!f){ const o=DATE.some(p=>opts[p]!==undefined)?opts:{...opts,year:"numeric",month:"numeric",day:"numeric"}; f=new Intl.DateTimeFormat(loc,o); cache.set(k,f); }
+    return f.format(this); }; })();
 const fmtDate = d => new Date(d+"T12:00:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric",month:"short"});
 const fmtLong = d => new Date(d+"T12:00:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
 const fmtMonth = d => new Date(d+"T12:00:00").toLocaleDateString("es-ES",{month:"long",year:"numeric"});
@@ -584,6 +641,17 @@ const owedOf = c => Math.max(0, -(parseInt(c&&c.sessions_left)||0));
 const guestsOf = s => Math.max(0, Math.min(5, parseInt(s&&s.guests)||0));
 const unitsOf = s => 1 + guestsOf(s);
 const sumUnits = arr => (arr||[]).reduce((n,s)=>n+unitsOf(s),0);
+// Filas de un cliente (sesiones, historial…) agrupadas una sola vez por lista, en el mismo orden.
+// Antes cada ficha recorría todas las sesiones o todo el historial del gimnasio; con muchos
+// clientes eso se notaba al abrir Clientes y en cada recarga. Si la lista cambia, se vuelve a agrupar.
+const GROUPS = new WeakMap();
+const groupOf = (arr,key) => { if(!Array.isArray(arr)) return null; let g=GROUPS.get(arr); if(!g) GROUPS.set(arr,g={});
+  let e=g[key]; if(!e||e.n!==arr.length){ const m=new Map(); for(const r of arr){ const k=r?r[key]:undefined; const l=m.get(k); if(l) l.push(r); else m.set(k,[r]); } e=g[key]={n:arr.length,m}; }
+  return e.m; };
+const NO_ROWS = Object.freeze([]);
+const rowsOf = (arr,clientId) => { const m=groupOf(arr,"client_id"); return (m&&m.get(clientId))||NO_ROWS; };
+// La fila con ese id (la primera, como find), sin recorrer la lista cada vez.
+const rowById = (arr,id) => { const m=groupOf(arr,"id"); const l=m&&m.get(id); return l?l[0]:undefined; };
 const guestTxt = g => g===1?"con 1 invitado":`con ${g} invitados`;
 // Invitado → valoración (lead) → cliente. La valoración guarda en profile.guest {sid, n, host}:
 // la reserva con la que vino (sid), qué invitado es (n = 1, 2…) y quién lo trajo (host).
@@ -596,7 +664,7 @@ const inGuestLine = (l,sessions) => { const g=guestLink(l); if(!g) return false;
 const guestLeadTag = l => l.status==="cliente"?["🎉 cliente","#0f766e","#e6f6f3","#b5e3da"]:l.status==="descartado"?["descartado","#64748b","#f1f5f9","#dbe2ec"]:valDone(l)?["✓ valorado","#15803d","#e2f4e8","#c9e6d1"]:["📋 lead","#7c3aed","#f3ecfb","#e0d2f5"];
 // Reservas que ya "gastan" bono: clases de hoy en adelante aún sin marcar como hechas.
 // El bono se descuenta al marcar "Vino"; esto solo sirve para mostrar lo que queda libre.
-const bookedAhead = (c, sessions) => sumUnits((sessions||[]).filter(s=>s.client_id===c.id&&s.date>=TODAY&&s.status!=="completed"));
+const bookedAhead = (c, sessions) => sumUnits(rowsOf(sessions,c.id).filter(s=>s.date>=TODAY&&s.status!=="completed"));
 const freeToBook = (c, sessions) => isFree(c) ? 99 : Math.max(0,(parseInt(c.sessions_left)||0)-bookedAhead(c,sessions));
 const bonoTxt = c => isFree(c) ? "gratis" : owedOf(c) ? `debe ${owedOf(c)}` : `${c.sessions_left}/${c.total_sessions}`;
 // ── BONO CONTADO DESDE EL HISTORIAL ─────────────────────────────────────────
@@ -611,9 +679,9 @@ const hKey = (d,t) => `${d||""} ${t||""}`;
 const bonoOf = c => { const b=profileOf(c).bono; return b&&b.start?b:null; };
 const isFree = c => !!profileOf(c).free;
 const bonoFrom = b => (b&&(b.from||b.start))||"";
-const histKeys = (c,history,from) => [...new Set((history||[]).filter(h=>h.client_id===c.id&&h.date&&(!from||hKey(h.date,h.time)>=from)).map(h=>hKey(h.date,h.time)))].sort();
+const histKeys = (c,history,from) => [...new Set(rowsOf(history,c.id).filter(h=>h.date&&(!from||hKey(h.date,h.time)>=from)).map(h=>hKey(h.date,h.time)))].sort();
 // Sesiones del bono que gasta cada asistencia (día+hora): 1 + invitados (con 1 invitado = 2).
-const histUnitMap = (c,history,from) => { const u={}; (history||[]).forEach(h=>{ if(h.client_id!==c.id||!h.date) return; const k=hKey(h.date,h.time); if(from&&k<from) return; u[k]=Math.max(u[k]||0,unitsOf(h)); }); return u; };
+const histUnitMap = (c,history,from) => { const u={}; rowsOf(history,c.id).forEach(h=>{ if(!h.date) return; const k=hKey(h.date,h.time); if(from&&k<from) return; u[k]=Math.max(u[k]||0,unitsOf(h)); }); return u; };
 // Lo que cuenta la base de datos (docs/bono-historial.sql + sesion-doble.sql): suma de lo anterior desde «from».
 const histUnits = (c,history,from) => Object.values(histUnitMap(c,history,from)).reduce((a,b)=>a+b,0);
 // Bono nuevo al renovar. Si debía sesiones (hechas sin bono, p. ej. empezó antes de pagar),
@@ -902,6 +970,22 @@ function calcStreak(history) {
   return streak;
 }
 
+// ¿Mismos datos? Comparación completa (también lo que va dentro de cada fila). Si una recarga trae
+// exactamente lo que ya se ve, se deja la lista de antes y la pantalla no se vuelve a dibujar.
+function sameData(a,b){
+  if(a===b) return true;
+  if(!a||!b||typeof a!=="object"||typeof b!=="object") return false;
+  const arr=Array.isArray(a); if(arr!==Array.isArray(b)) return false;
+  if(arr){ if(a.length!==b.length) return false; for(let i=0;i<a.length;i++) if(!sameData(a[i],b[i])) return false; return true; }
+  const ka=Object.keys(a); if(ka.length!==Object.keys(b).length) return false;
+  for(const k of ka) if(!Object.prototype.hasOwnProperty.call(b,k)||!sameData(a[k],b[k])) return false;
+  return true; }
+// Pone un dato nuevo solo si ha cambiado (si no, React ni siquiera vuelve a dibujar).
+const setIfChanged = (set,v) => set(prev=>sameData(prev,v)?prev:v);
+// Varios cambios de golpe = un solo dibujo. Con ReactDOM.render, lo que llega tras esperar a la red
+// no se agrupa solo: cada lista nueva redibujaba toda la app (unas 23 veces seguidas en cada recarga).
+const inOneRender = fn => { const b=ReactDOM.unstable_batchedUpdates; return b?b(fn):fn(); };
+
 // ── ROOT ───────────────────────────────────────────────────────────────────
 function App() {
   const [mode, setMode] = React.useState("login");
@@ -984,18 +1068,22 @@ function App() {
       if(my<loadShown.current) return {clients:c.data||[]}; // ya se enseña una recarga más nueva
       loadShown.current=my;
       // Si una lista falla (p. ej. un corte de red) se queda la que había, en vez de vaciar la pantalla.
-      const put=(set,r)=>{ if(r&&!r.error) set(r.data||[]); };
-      put(setClients,c); put(setSessions,s); put(setHistory,h);
-      put(setPayments,p); put(setBlocked,b); put(setForum,f);
-      put(setExercises,ex); put(setPlans,pl); put(setClientPlans,cp);
-      put(setProgress,pr); put(setRecords,rec); put(setAchievements,ach);
-      put(setAnnualBlocks,ab); put(setSessionTemplates,st); put(setTemplateExercises,te);
-      put(setClientWeights,cw); put(setAssignedSessions,as_); put(setAssignedExercises,ae);
-      if(!as_.error) ASG.list=as_.data||[]; if(!ae.error) ASG.ex=ae.data||[]; if(!te.error) ASG.tpl=te.data||[];
-      put(setWeightHistory,wh); put(setWaitlist,wl);
-      FORUM_C.missing=!!fc.error; put(setForumComments,fc);
-      put(setLeads,lq);
-      OPEN.missing=!!oq.error; if(!oq.error){ OPEN.list=oq.data||[]; setOpenSessions(OPEN.list); }
+      // Todo de golpe (un solo dibujo) y solo lo que ha cambiado: la recarga de cada 30 s, si no hay
+      // nada nuevo, ya no vuelve a dibujar la app.
+      const put=(set,r)=>{ if(r&&!r.error) setIfChanged(set,r.data||[]); };
+      inOneRender(()=>{
+        put(setClients,c); put(setSessions,s); put(setHistory,h);
+        put(setPayments,p); put(setBlocked,b); put(setForum,f);
+        put(setExercises,ex); put(setPlans,pl); put(setClientPlans,cp);
+        put(setProgress,pr); put(setRecords,rec); put(setAchievements,ach);
+        put(setAnnualBlocks,ab); put(setSessionTemplates,st); put(setTemplateExercises,te);
+        put(setClientWeights,cw); put(setAssignedSessions,as_); put(setAssignedExercises,ae);
+        if(!as_.error) ASG.list=as_.data||[]; if(!ae.error) ASG.ex=ae.data||[]; if(!te.error) ASG.tpl=te.data||[];
+        put(setWeightHistory,wh); put(setWaitlist,wl);
+        FORUM_C.missing=!!fc.error; put(setForumComments,fc);
+        put(setLeads,lq);
+        OPEN.missing=!!oq.error; if(!oq.error){ OPEN.list=oq.data||[]; setIfChanged(setOpenSessions,OPEN.list); }
+      });
       if(comm) await comm;
       setLoading(false);
       return {clients:c.data||[]};
@@ -1014,9 +1102,11 @@ function App() {
         sb.rpc("community_members"),
         sb.rpc("open_roster",{p_from:addDays(TODAY,-1),p_to:addDays(TODAY,120)})]);
       if(my!==commSeq.current) return;
-      if(!r.error) setRoster((r.data||[]).map(x=>({...x,time:String(x.time||"").slice(0,5),date:String(x.date||"").slice(0,10)})));
-      if(!m.error) setMembers(m.data||[]);
-      setOpenRoster(o.error?null:(o.data||[]).map(x=>({...x,time:x.time?String(x.time).slice(0,5):null,date:String(x.date||"").slice(0,10)})));
+      inOneRender(()=>{
+        if(!r.error) setIfChanged(setRoster,(r.data||[]).map(x=>({...x,time:String(x.time||"").slice(0,5),date:String(x.date||"").slice(0,10)})));
+        if(!m.error) setIfChanged(setMembers,m.data||[]);
+        setIfChanged(setOpenRoster,o.error?null:(o.data||[]).map(x=>({...x,time:x.time?String(x.time).slice(0,5):null,date:String(x.date||"").slice(0,10)})));
+      });
     }catch(e){}
   };
   const clearData = () => { [setClients,setSessions,setHistory,setPayments,setForum,setProgress,setRecords,setAchievements,setClientWeights,setAssignedSessions,setAssignedExercises,setWeightHistory,setWaitlist,setLeads,setClientPlans,setForumComments].forEach(f=>f([])); setRoster(null); setMembers(null); setOpenRoster(null); };
@@ -1160,14 +1250,16 @@ function App() {
   // ── EN DIRECTO (coach): cualquier cambio hecho en otro dispositivo (iPad, otro móvil,
   // la app del atleta) se ve aquí al momento. Con Realtime (docs/tiempo-real-2.sql) es
   // instantáneo; además se repasa al volver a la app, al recuperar la conexión y cada 30 s.
-  React.useEffect(()=>{ if(mode!=="admin") return; let t=null, ch=null;
-    const go=()=>{ clearTimeout(t); t=setTimeout(()=>{ if(document.visibilityState!=="hidden"&&navigator.onLine!==false) loadAll(); },500); };
+  // Cada repaso descarga todos los datos: con el directo conectado (avisa de cada cambio al
+  // momento) basta un repaso cada 2 min; si se corta, vuelve a ser cada 30 s.
+  React.useEffect(()=>{ if(mode!=="admin") return; let t=null, ch=null, live=false, last=Date.now();
+    const go=()=>{ clearTimeout(t); t=setTimeout(()=>{ if(document.visibilityState!=="hidden"&&navigator.onLine!==false){ last=Date.now(); loadAll(); } },500); };
     try{ if(sb.channel){ ch=sb.channel("coach-live");
       LIVE_TABLES.forEach(tb=>ch.on("postgres_changes",{event:"*",schema:"public",table:tb},()=>{ liveTouch(tb); if(LIVE_FULL.has(tb)) go(); }));
-      ch.subscribe(); } }catch(e){}
+      ch.subscribe(st=>{ live=st==="SUBSCRIBED"; }); } }catch(e){}
     const back=()=>{ if(document.visibilityState==="visible"){ go(); liveTouch("*"); } };
     document.addEventListener("visibilitychange",back); window.addEventListener("online",back);
-    const iv=setInterval(()=>{ if(document.visibilityState==="visible") go(); },30000);
+    const iv=setInterval(()=>{ if(document.visibilityState==="visible"&&(!live||Date.now()-last>=115000)) go(); },30000);
     return ()=>{ clearTimeout(t); clearInterval(iv); document.removeEventListener("visibilitychange",back); window.removeEventListener("online",back); try{ ch&&sb.removeChannel&&sb.removeChannel(ch); }catch(e){} }; },[mode]);
   const clientWeightsEff = React.useMemo(()=>effectiveWeights(clientWeights,assignedSessions,assignedExercises),[clientWeights,assignedSessions,assignedExercises]);
   React.useEffect(()=>{ ASG.list=assignedSessions||[]; ASG.ex=assignedExercises||[]; },[assignedSessions,assignedExercises]);
@@ -2655,13 +2747,14 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                 ["bell","Alertas",go("reminders"),reminders.length],
                 ["forum","Comunidad",go("forum"),forumNew],
                 ["gear","Horario",()=>{ setView("schedule"); setShowSched(true); }],
+                ...(wrSeason()?[["🎁","Resumen",go("wrapped")]]:[]), // resumen del año (temporada)
               ];
               return(
                 <div data-atajos style={{display:"grid",gridTemplateColumns:`repeat(${items.length},minmax(0,1fr))`,gap:10,marginBottom:dashFixed?10:14,flexShrink:0}}>
                   {items.map(([ic,l,fn,n])=>(
                     <button key={l} type="button" onClick={fn} className="card tilt" style={{position:"relative",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:dk>=2?5:7,padding:dk>=2?"8px 4px 7px":"12px 4px 10px",cursor:"pointer",fontFamily:"inherit",border:"1px solid #e6ebf3",minHeight:dk>=3?60:dk>=2?"clamp(70px,8vh,92px)":dk>=1?"clamp(78px,9.5vh,104px)":"clamp(84px,11vh,112px)"}}>
                       {ICO3D[ic]?<Ico k={ic} size={dk>=3?30:dk>=2?34:42}/>:<span style={{fontSize:36,lineHeight:1}}>{ic}</span>}
-                      <span style={{fontSize:13.5,fontWeight:800,color:"#334155",textAlign:"center",lineHeight:1.15}}>{l}</span>
+                      <span style={{fontSize:items.length>4?12.5:13.5,fontWeight:800,color:"#334155",textAlign:"center",lineHeight:1.15}}>{l}</span>
                       {n>0&&<span style={{position:"absolute",top:6,right:7,minWidth:20,height:20,borderRadius:10,background:"#dc2626",color:"#fff",fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 5px"}}>{n}</span>}
                     </button>))}
                 </div>); })()}
@@ -2710,7 +2803,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(300px,1fr))",gap:12}}>
               {clients.map(c=>{
-                const nextSess=sessions.filter(s=>s.client_id===c.id&&!s.requested&&s.status!=="completed"&&s.date>=TODAY)
+                const nextSess=rowsOf(sessions,c.id).filter(s=>!s.requested&&s.status!=="completed"&&s.date>=TODAY)
                   .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0];
                 return {c,nextSess,today:!!nextSess&&nextSess.date===TODAY};
               }).sort((a,b)=>{
@@ -2720,7 +2813,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
               }).map(({c,nextSess,today})=>{
                 const st=statusOf(c);
                 const ex=bonoExpiry(c,history,blocked,config.bonoWeeks); // desde su primera sesión del bono
-                const cHist=history.filter(h=>h.client_id===c.id).sort((a,b)=>(b.date+(b.time||"")).localeCompare(a.date+(a.time||"")));
+                const cHist=rowsOf(history,c.id).slice().sort((a,b)=>(b.date+(b.time||"")).localeCompare(a.date+(a.time||"")));
                 const last=cHist[0];
                 return(
                   <div key={c.id} className="card" style={{border:`1px solid ${today?"#bcd3ee":"var(--border)"}`}}>
@@ -2822,8 +2915,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             {(cliTab==="act"||!bajaClients.length)&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:12}}>
               {cliShown.map(c=>{
                 const st=statusOf(c),pct=Math.max(0,Math.round(c.sessions_left/c.total_sessions*100)),pd=daysUntil(c.next_payment),open=expanded===c.id;
-                const cSess=sessions.filter(s=>s.client_id===c.id&&s.date>=TODAY);
-                const cHist=history.filter(h=>h.client_id===c.id);
+                const cSess=rowsOf(sessions,c.id).filter(s=>s.date>=TODAY);
+                const cHist=rowsOf(history,c.id);
                 const streak=calcStreak(cHist);
                 return(
                   <div key={c.id} data-client={c.id} className={"card"+(open?"":" tilt")} style={{cursor:"pointer",border:`1px solid ${open?"#bcd3ee":"var(--border)"}`}} onClick={()=>setExpanded(open?null:c.id)}>
@@ -3536,6 +3629,9 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
           </div>
         )}
 
+        {/* RESUMEN DEL AÑO («Tu año en Kikote») */}
+        {view==="wrapped"&&<WrappedAdmin clients={clients} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} records={records} progress={progress} forum={forum} forumComments={forumComments} loadAll={loadAll} notify={notify} onBack={()=>setView("dashboard")}/>}
+
         {/* INCOME */}
         {view==="income"&&(
           <FinanceView clients={clients} sessions={sessions} history={history} payments={payments} blocked={blocked} config={config} onSaveWeeks={(n)=>{ saveConfig({...config,bonoWeeks:n},true); notify(`Caducidad general: ${n} semanas desde la primera sesión de cada bono ✓`); }}/>
@@ -4243,9 +4339,9 @@ async function prepImage(file, maxSide=1600, quality=0.82){
 // Explica en claro por qué no se pudo subir una imagen.
 const uploadErrMsg = (err) => { const m=String((err&&(err.message||err.error||err.statusCode))||err||"");
   if(/bucket not found/i.test(m)) return "No existe el almacén de fotos en Supabase. Ejecuta docs/fotos-storage.sql.";
-  if(/row-level security|unauthorized|not allowed|permission|403/i.test(m)) return "Supabase no da permiso para subir fotos. Ejecuta docs/fotos-storage.sql.";
-  if(/mime|content type|invalid.*type/i.test(m)) return "Supabase no acepta ese tipo de imagen. Ejecuta docs/fotos-storage.sql.";
-  if(/too large|size|payload/i.test(m)) return "La foto es demasiado grande para Supabase. Ejecuta docs/fotos-storage.sql.";
+  if(/mime|content type|invalid.*type/i.test(m)) return "Ese archivo no se puede subir: elige una foto (JPG, PNG o HEIC).";
+  if(/too large|size|payload|413/i.test(m)) return "La foto es demasiado grande (máximo 20 MB). Prueba con otra o haz una captura.";
+  if(/row-level security|unauthorized|not allowed|permission|403/i.test(m)) return "Supabase no deja subir esta foto (falta un permiso). Coach: ejecuta docs/seguridad-4.sql en Supabase.";
   if(/fetch|network|failed/i.test(m)) return "Sin conexión al subir la foto. Revisa internet y vuelve a intentarlo.";
   return "No se pudo subir la foto: "+m; };
 // Sube una imagen al bucket indicado y devuelve su URL pública (o null avisando el motivo).
@@ -10921,6 +11017,23 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const tutKey=`kk_tutorial_${client.id}`;
   const [showTut,setShowTut]=React.useState(()=>{ if(preview) return false; try{ return !localStorage.getItem(tutKey); }catch(e){ return false; } });
   const closeTut=()=>{ setShowTut(false); if(!preview){ try{ localStorage.setItem(tutKey,TODAY); }catch(e){} } };
+  // Resumen del año («Tu año en Kikote»): lo manda el coach. Se abre solo la primera vez en este móvil, desde
+  // Inicio y al tocar el aviso del móvil (?aviso=resumen, o mensaje del service worker si la app ya estaba abierta).
+  const wr=wrappedOf(client);
+  const [showWr,setShowWr]=React.useState(false);
+  const clientRef=React.useRef(client); clientRef.current=client;
+  const openAviso=(u)=>{ if(/aviso=resumen/.test(u)) setShowWr(true); else if(/aviso=vacaciones/.test(u)&&vacOf(clientRef.current)) setShowVac(true); };
+  React.useEffect(()=>{ if(preview) return; let q=""; try{ q=window.location.search||""; }catch(e){} if(!/aviso=/.test(q)) return; openAviso(q);
+    try{ const u=new URL(window.location.href); u.searchParams.delete("aviso"); window.history.replaceState(window.history.state,"",u.pathname+u.search+u.hash); }catch(e){} },[]);
+  React.useEffect(()=>{ if(showWr&&wr&&!preview){ try{ localStorage.setItem(`kk-wr-${client.id}-${wr.y}`,TODAY); }catch(e){} } },[showWr,wr&&wr.y]);
+  React.useEffect(()=>{ if(preview||!wr||showWr||showTut||showRenew||showVac||gameEv) return;
+    try{ if(localStorage.getItem(`kk-wr-${client.id}-${wr.y}`)) return; }catch(e){ return; }
+    const t=setTimeout(()=>setShowWr(true),900); return ()=>clearTimeout(t); },[wr&&wr.y,showWr,showTut,showRenew,showVac,!!gameEv]);
+  React.useEffect(()=>{ if(preview||!("serviceWorker" in navigator)) return;
+    const h=(e)=>{ const m=e&&e.data; if(!m) return;
+      if(m.type==="kk-open"&&typeof m.url==="string") openAviso(m.url);
+      else if(m.type==="kk-push"&&m.data&&/kk-(wrapped|vac)/.test(m.data.tag||"")) loadAll(); };
+    navigator.serviceWorker.addEventListener("message",h); return ()=>navigator.serviceWorker.removeEventListener("message",h); },[]);
   // Aviso cuando el coach confirma (o no) una reserva que estaba pendiente.
   React.useEffect(()=>{ if(preview) return; const k=`kk_pend_${client.id}`; let prev=[]; try{ prev=JSON.parse(localStorage.getItem(k)||"[]"); }catch(e){}
     const mine=allSessions.filter(s=>s.client_id===client.id), pendNow=mine.filter(s=>s.requested).map(s=>s.id);
@@ -10987,6 +11100,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
         <div ref={homeRef} data-homefit="1" style={{display:"flex",flexDirection:"column",gap:6,...(homeH?{height:homeH}:{})}}>
         <RenewStrip client={client} exp={bonoExp} onOpen={()=>setShowRenew(true)}/>
         <VacationStrip client={client} onOpen={()=>setShowVac(true)}/>
+        <WrappedStrip client={client} onOpen={()=>setShowWr(true)}/>
         {!preview&&<PushSetup athlete compact dark notify={notify}/>}
         {client.sessions_left===1 && !bonoState(client).caducado && (
           <div className="dk-note" style={{borderColor:client.sessions_left<=0?"rgba(248,113,113,.45)":"rgba(251,191,36,.4)"}}>
@@ -11093,8 +11207,9 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
     {showRenew&&<RenewSheet client={client} history={myHistory} exp={bonoExp} onClose={()=>setShowRenew(false)}/>}
     {showVac&&<VacationSheet client={client} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} onClose={()=>setShowVac(false)}
       onGoTrain={(d)=>{ setShowVac(false); setPpView(d===TODAY?"hoy":"next"); go("entreno"); }}/>}
+    {showWr&&wr&&<YearWrapped client={client} data={wr} onClose={()=>setShowWr(false)}/>}
     {showTut&&<AthleteTutorial client={client} config={config} hybrid={hyb} approve={needsApproval(config)} onClose={closeTut} onGo={go}/>}
-    {avatarSheet&&!showTut&&!showRenew&&!showVac&&!gameEv&&<AvatarSheet client={client} mode={avatarSheet} comments={forumComments} loadAll={loadAll} notify={notify} onGoCommunity={()=>go("comunidad")} onClose={closeAvatar}/>}
+    {avatarSheet&&!showTut&&!showRenew&&!showVac&&!gameEv&&!(showWr&&wr)&&<AvatarSheet client={client} mode={avatarSheet} comments={forumComments} loadAll={loadAll} notify={notify} onGoCommunity={()=>go("comunidad")} onClose={closeAvatar}/>}
     {/* Navegación inferior: 5 secciones, siempre a mano */}
     <nav className="portal-nav dk">
       <div className="portal-nav-in">
@@ -11246,8 +11361,9 @@ const TONNAGE_REFS = [[4,"🐈","un gato","gatos"],[25,"🎒","una maleta cargad
 const tonnageComparison = (kg) => { if(!kg||kg<4) return null; let b=TONNAGE_REFS[0]; for(const r of TONNAGE_REFS){ if(kg/r[0]>=1) b=r; else break; } const n=Math.max(1,Math.round(kg/b[0])); return {emoji:b[1],text:n===1?`≈ ${b[2]}`:`≈ ${n} ${b[3]}`}; };
 const gNum = (n) => String(Math.round(n||0)).replace(/\B(?=(\d{3})+(?!\d))/g,".");
 const GAME_MAIN = [["squat",/sentadilla|squat/i,/hack|b[úu]lgara|pistol|sissy|goblet|isom|wall|profunda|aire|air/i],["bench",/press de banca|press banca|bench/i,/militar|incl|isom/i],["deadlift",/peso muerto|deadlift/i,/rumano|rdl|piernas? r[íi]gidas?|isom/i],["ohp",/press militar|overhead|\bohp\b/i,/banca/i]];
-function gameStats(client, {history, assignedSessions, assignedExercises, progress, records, comments}){
-  const days=athleteSessions(client,history,assignedSessions,assignedExercises).filter(x=>x.date<=TODAY).sort((a,b)=>a.date.localeCompare(b.date));
+function gameStats(client, {history, assignedSessions, assignedExercises, progress, records, comments, allDays}){
+  // allDays (opcional): sus entrenos ya calculados con athleteSessions (el resumen del año no los repite).
+  const days=(allDays||athleteSessions(client,history,assignedSessions,assignedExercises)).filter(x=>x.date<=TODAY).sort((a,b)=>a.date.localeCompare(b.date));
   const sessions=days.length;
   // Semanas (lunes) con entreno, rachas y semanas en las que cumple su plan
   const wk={}; days.forEach(d=>{ const m=mondayOfDate(d.date); wk[m]=(wk[m]||0)+1; });
@@ -12892,6 +13008,10 @@ const linkify=(text)=>linkParts(text).map((p,i)=>typeof p==="string"?p:
     onClick={e=>e.stopPropagation()} style={{color:"#0284c7",fontWeight:700,textDecoration:"underline",textUnderlineOffset:2,overflowWrap:"anywhere",wordBreak:"break-word"}}>{p.label}</a>);
 // Primer vídeo de YouTube enlazado en un texto (para verlo dentro de la publicación).
 const linkYt=(text)=>{ for(const p of linkParts(text)) if(typeof p!=="string"&&!p.mail){ const y=ytId(p.href); if(y) return y; } return null; };
+// Nombre de quien publica o comenta: el de su ficha (el coach ve el nombre completo; los atletas,
+// nombre e inicial, como en el resto de la comunidad). El guardado en la publicación solo si no
+// está en la lista (así nadie aparece con el nombre de otro).
+const authorName=(saved,m)=>String((m&&m.name)||saved||"").trim();
 // Comentarios de una publicación: el coach (marca COACH) y los atletas.
 function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, members}){
   const list=(comments||[]).filter(c=>c.post_id===post.id).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
@@ -12905,14 +13025,14 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, mem
   return(
     <div data-comments={post.id} style={{marginTop:8,borderTop:"1px solid var(--border, #e6ebf3)",paddingTop:8}}>
       {list.length>2&&!all&&<button type="button" onClick={()=>setAll(true)} style={{background:"none",border:"none",color:"#64748b",fontSize:12,fontWeight:700,cursor:"pointer",padding:"0 0 6px",fontFamily:"inherit"}}>Ver los {list.length} comentarios</button>}
-      {shown.map(c=>{ const byCoach=!c.client_id, mine=coach?byCoach:c.client_id===me.id; return(
+      {shown.map(c=>{ const byCoach=!c.client_id, mine=coach?byCoach:c.client_id===me.id, who=byCoach?"Coach":authorName(c.author_name,c.client_id===me.id?me:rowById(members,c.client_id)); return(
         <div key={c.id} data-comment={c.id} style={{display:"flex",gap:7,alignItems:"flex-start",marginBottom:6}}>
           {(()=>{ const au=byCoach?null:(c.client_id===me.id?me:(members||[]).find(m=>m.id===c.client_id))||{}, col=byCoach?"#f2441d":au.color||"#94a3b8";
             return byCoach?(coachPhoto()?<img src={coachPhoto()} alt="" data-comav="coach" style={{width:26,height:26,borderRadius:"50%",objectFit:"cover",flexShrink:0,border:"1.5px solid #ff7a45",marginTop:2}}/>:<div className="ring" data-comav="coach" style={{width:26,height:26,flexShrink:0,background:"linear-gradient(135deg,#ff7a45,#f2441d)",color:"#fff",fontSize:12,border:"1.5px solid #ff7a45",marginTop:2}}>🏋️</div>)
               :au.avatar_url?<img src={au.avatar_url} alt="" data-comav="foto" style={{width:26,height:26,borderRadius:"50%",objectFit:"cover",flexShrink:0,border:`1.5px solid ${col}`,marginTop:2}}/>
-              :<div className="ring" data-comav="ini" style={{width:26,height:26,flexShrink:0,background:col+"20",color:col,fontSize:10,border:`1.5px solid ${col}40`,marginTop:2}}>{ini(String(c.author_name||au.name||"?"))}</div>; })()}
+              :<div className="ring" data-comav="ini" style={{width:26,height:26,flexShrink:0,background:col+"20",color:col,fontSize:10,border:`1.5px solid ${col}40`,marginTop:2}}>{ini(who||"?")}</div>; })()}
           <div style={{flex:1,minWidth:0,background:byCoach?"rgba(242,68,29,.08)":"rgba(148,163,184,.1)",border:byCoach?"1px solid rgba(242,68,29,.3)":"1px solid transparent",borderRadius:12,padding:"6px 10px"}}>
-            <div style={{fontSize:11.5,fontWeight:800,color:"#0f172a"}}>{byCoach?"Coach":String(c.author_name||"").split(" ")[0]}{byCoach&&<span style={{fontSize:8.5,fontWeight:800,color:"#fff",background:"#f2441d",borderRadius:20,padding:"0 6px",marginLeft:5}}>COACH</span>}
+            <div style={{fontSize:11.5,fontWeight:800,color:"#0f172a"}}>{byCoach?"Coach":who.split(" ")[0]}{byCoach&&<span style={{fontSize:8.5,fontWeight:800,color:"#fff",background:"#f2441d",borderRadius:20,padding:"0 6px",marginLeft:5}}>COACH</span>}
               <span style={{fontWeight:600,color:"#94a3b8",marginLeft:6}}>{c.created_at?new Date(c.created_at).toLocaleDateString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):""}</span></div>
             <div data-comtext style={{fontSize:13,color:"#334155",lineHeight:1.45,whiteSpace:"pre-wrap",wordBreak:"break-word",overflowWrap:"anywhere"}}>{linkify(c.content)}</div>
           </div>
@@ -12924,6 +13044,7 @@ function ForumComments({post, comments, me, coach, likeKey, loadAll, notify, mem
       </form>
     </div>);
 }
+const POSTS_STEP = 25;
 function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, onAvatar}) {
   // Coach: cuántos atletas tienen los avisos activados (les llega cada publicación al móvil).
   const [aud,setAud]=React.useState(null);
@@ -12936,6 +13057,9 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
   const [imgPreview, setImgPreview] = React.useState(null);
   const [posting, setPosting] = React.useState(false);
   const [zoomImg, setZoomImg] = React.useState(null); // foto abierta en grande
+  // Se pintan las publicaciones de 25 en 25 (las más nuevas primero): con cientos de publicaciones
+  // y comentarios, pintarlas todas a la vez tardaba varios segundos en abrir Comunidad en el móvil.
+  const [nPosts, setNPosts] = React.useState(POSTS_STEP);
   React.useEffect(()=>{ if(!zoomImg) return; const k=(e)=>{ if(e.key==="Escape") setZoomImg(null); }; window.addEventListener("keydown",k); return ()=>window.removeEventListener("keydown",k); },[zoomImg]);
 
   const handleImg = async(e) => {
@@ -13011,7 +13135,7 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
             ? <img src={client.avatar_url} style={{width:36,height:36,borderRadius:"50%",objectFit:"cover",border:`2px solid ${client.color}`,flexShrink:0}}/>
             : <div className="ring" style={{width:36,height:36,background:client.color+"20",color:client.color,fontSize:12,border:`1.5px solid ${client.color}40`,flexShrink:0}}>{ini(client.name)}</div>
           }
-          <textarea className="inp" rows={3} style={{resize:"none",fontSize:13}} aria-label="Escribe una publicación"
+          <textarea className="inp" rows={3} maxLength={5000} style={{resize:"none",fontSize:13}} aria-label="Escribe una publicación"
             placeholder={coach?"Escribe a tu comunidad: avisos, retos, felicitaciones… 📣 (les llega un aviso)":"Comparte tu progreso, pregunta algo, motiva al equipo... 💪"}
             value={text} onChange={e=>setText(e.target.value)}/>
         </div>
@@ -13037,8 +13161,8 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
             <div style={{fontSize:28,marginBottom:8}}>💬</div>
             <div style={{color:"#64748b",fontSize:13}}>Sé el primero en publicar algo 💪</div>
           </div>
-        : forum.map(post=>{
-            const c=allClients.find(x=>x.id===post.client_id), byCoach=!post.client_id;
+        : forum.slice(0,nPosts).map(post=>{
+            const c=rowById(allClients,post.client_id), byCoach=!post.client_id, who=byCoach?"Coach":authorName(post.client_name,c);
             const liked=(post.liked_by||[]).includes(likeKey);
             const isMe=coach?byCoach:post.client_id===client.id;
             return(
@@ -13046,10 +13170,10 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
                 <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
                   {byCoach?coachAv:c?.avatar_url
                     ? <img src={c.avatar_url} style={{width:38,height:38,borderRadius:"50%",objectFit:"cover",border:`2px solid ${c.color||"#0284c7"}`}}/>
-                    : <div className="ring" style={{width:38,height:38,background:(c?.color||"#0284c7")+"20",color:c?.color||"#0284c7",fontSize:12,border:`1.5px solid ${c?.color||"#0284c7"}35`}}>{ini(post.client_name)}</div>
+                    : <div className="ring" style={{width:38,height:38,background:(c?.color||"#0284c7")+"20",color:c?.color||"#0284c7",fontSize:12,border:`1.5px solid ${c?.color||"#0284c7"}35`}}>{ini(who)}</div>
                   }
                   <div style={{flex:1}}>
-                    <div style={{fontWeight:700,fontSize:13}}>{byCoach?"Coach":post.client_name}{byCoach&&<span style={{fontSize:9,fontWeight:800,color:"#fff",background:"#f2441d",borderRadius:20,padding:"1px 7px",marginLeft:6}}>COACH</span>} {isMe&&<span style={{fontSize:10,color:"#0284c7"}}>· tú</span>}</div>
+                    <div style={{fontWeight:700,fontSize:13}}>{who}{byCoach&&<span style={{fontSize:9,fontWeight:800,color:"#fff",background:"#f2441d",borderRadius:20,padding:"1px 7px",marginLeft:6}}>COACH</span>} {isMe&&<span style={{fontSize:10,color:"#0284c7"}}>· tú</span>}</div>
                     <div style={{fontSize:11,color:"#94a3b8"}}>{new Date(post.created_at).toLocaleDateString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
                   </div>
                   {(coach||isMe)&&<button type="button" className="btn danger" aria-label="Borrar publicación" style={{fontSize:10,padding:"4px 8px"}} onClick={()=>delPost(post)}>🗑</button>}
@@ -13057,9 +13181,9 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
                 {post.content&&<p data-posttext style={{fontSize:13,color:"#64748b",lineHeight:1.55,marginBottom:post.image_url?10:8,whiteSpace:"pre-wrap",wordBreak:"break-word",overflowWrap:"anywhere"}}>{linkify(post.content)}</p>}
                 {/* Si enlaza un vídeo de YouTube, se puede ver aquí mismo sin salir de la app. */}
                 {(()=>{ const y=post.content&&linkYt(post.content); return y?<div data-postyt={y} style={{position:"relative",paddingTop:"56.25%",borderRadius:10,overflow:"hidden",background:"#000",marginBottom:8}}>
-                  <iframe src={`https://www.youtube-nocookie.com/embed/${y}?rel=0&playsinline=1`} title={`Vídeo de ${byCoach?"Coach":post.client_name}`} loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:0}}/></div>:null; })()}
+                  <iframe src={`https://www.youtube-nocookie.com/embed/${y}?rel=0&playsinline=1`} title={`Vídeo de ${who}`} loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:0}}/></div>:null; })()}
                 {/* La foto entera, con su encuadre: si es muy alta se ve más pequeña (con bandas a los lados), nunca recortada. Toca para verla en grande. */}
-                {post.image_url&&<img src={post.image_url} alt={`Foto de ${byCoach?"Coach":post.client_name}`} data-postimg loading="lazy" title="Toca para verla en grande" onClick={()=>setZoomImg(post.image_url)}
+                {post.image_url&&<img src={post.image_url} alt={`Foto de ${who}`} data-postimg loading="lazy" title="Toca para verla en grande" onClick={()=>setZoomImg(post.image_url)}
                   style={{display:"block",width:"100%",height:"auto",maxHeight:"min(70vh,520px)",objectFit:"contain",borderRadius:10,background:"#0c0c10",marginBottom:8,cursor:"zoom-in"}}/>}
                 <div style={{display:"flex",alignItems:"center",gap:10}}>
                   <button onClick={()=>toggleLike(post)} style={{background:"none",border:"none",cursor:"pointer",fontSize:13,color:liked?"#dc2626":"#64748b",display:"flex",alignItems:"center",gap:4,padding:"4px 8px",borderRadius:8,transition:"all .15s"}}>
@@ -13071,6 +13195,8 @@ function ForumTab({client, forum, comments, allClients, loadAll, notify, coach, 
             );
           })
       }
+      {forum.length>nPosts&&<button type="button" data-moreposts="1" className="btn ghost" style={{width:"100%",padding:11,marginBottom:10,fontSize:12.5}} onClick={()=>setNPosts(n=>n+POSTS_STEP)}>
+        Ver más publicaciones ({forum.length-nPosts})</button>}
       {zoomImg&&ReactDOM.createPortal(
         <div data-photozoom role="dialog" aria-label="Foto en grande" onClick={()=>setZoomImg(null)}
           style={{position:"fixed",inset:0,zIndex:1700,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,.92)",cursor:"zoom-out"}}>
@@ -16499,8 +16625,473 @@ function ExerciseCard({ae, index, onComplete, saving, client, ss}) {
   );
 }
 
+// ── RESUMEN DEL AÑO · «Tu año en Kikote» ─────────────────────────────────────
+// Historias a pantalla completa con el año de entreno de cada atleta: la misma plantilla y la
+// misma estética para todos, cada uno con sus datos. El coach lo calcula con los datos de todo el
+// gym y lo guarda en el perfil del atleta (profile.wrapped): así sale también su puesto en el gym,
+// se manda cuando el coach quiere (con aviso al móvil) y no hace falta SQL nuevo. El atleta solo
+// lo enseña (y lo puede compartir como imagen).
+const WR_V = 1;
+// Año del resumen: en enero y febrero, todavía el anterior.
+const wrYearNow = () => { const d=new Date(TODAY+"T12:00:00"); return d.getMonth()<=1?d.getFullYear()-1:d.getFullYear(); };
+// Acceso del coach en Inicio: del 15 de noviembre al 28 de febrero. El atleta lo tiene en Inicio hasta el 31 de enero.
+const wrSeason = () => { const y=wrYearNow(); return TODAY>=`${y}-11-15`&&TODAY<=`${y+1}-02-28`; };
+const wrappedOf = (c) => { const w=profileOf(c).wrapped; if(!w||typeof w!=="object"||!(Number(w.y)>2000)||!(Number(w.n)>0)) return null;
+  return TODAY<=`${Number(w.y)+1}-01-31`?w:null; };
+const WR_MES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const WR_DIAS = ["lunes","martes","miércoles","jueves","viernes","sábados","domingos"];
+const WR_INI = "EFMAMJJASOND";
+// Tipo de atleta (textos válidos para cualquier persona)
+const WR_TYPES = {
+  inicio:["🌱","En plena forja","Este año has puesto la primera piedra. Lo mejor está por llegar."],
+  motor:["⚡","Motor incansable","Más de dos entrenos por semana durante todo el año. Lo tuyo es otro nivel."],
+  madrugador:["🌅","Alma madrugadora","Mientras la ciudad duerme, tú ya has entrenado."],
+  noche:["🌙","Ave nocturna","Cuando cae el sol, tú enciendes el motor."],
+  libre:["🔓","Espíritu libre","Tu entreno, tu horario, tus reglas. El open es tu casa."],
+  social:["💬","Corazón de la comunidad","Entrenas, animas y compartes. Contigo el gym es más gym."],
+  fuerza:["🦍","Fuerza imparable","Récord tras récord. Las barras ya te tienen respeto."],
+  constancia:["🔥","Pura constancia","Semana tras semana, sin excusas. Así se construye todo."],
+  guerrero:["💪","Corazón guerrero","Has peleado cada entreno, y se nota."],
+};
+const wrTypeOf = (s) => { const n=s.n||0; if(n<8) return "inicio"; if(n>=110) return "motor";
+  if((s.early||0)/n>=.4) return "madrugador"; if((s.late||0)/n>=.4) return "noche"; if((s.opens||0)/n>=.4) return "libre";
+  if((s.posts||0)+(s.coms||0)>=12) return "social"; if((s.prs||0)>=8) return "fuerza"; if((s.streak||0)>=10) return "constancia"; return "guerrero"; };
+const wrNum = (n,dec) => dec?String(Math.round((Number(n)||0)*10)/10).replace(".",","):gNum(n);
+const wrKg = (kg) => { const t=(Number(kg)||0)/1000; return t>=1000?`${gNum(t)} t`:t>=10?`${String(Math.round(t*10)/10).replace(".",",")} t`:`${gNum(kg)} kg`; };
+// El año de un atleta (todo con sus filas: rápido aunque el gym tenga decenas de miles de ejercicios).
+function wrappedStats(client,{history,assignedSessions,assignedExercises,records,forum,comments,progress},year){
+  const y=Number(year), from=`${y}-01-01`, to=`${y}-12-31`, inY=(d)=>!!d&&d>=from&&d<=to;
+  const myS=rowsOf(assignedSessions,client.id), bySess=groupOf(assignedExercises,"session_id"), myE=[];
+  myS.forEach(a=>{ const l=bySess&&bySess.get(a.id); if(l) for(const e of l) myE.push(e); });
+  const myH=rowsOf(history,client.id);
+  const allDays=athleteSessions(client,myH,myS,myE), days=allDays.filter(d=>inY(d.date)).sort((a,b)=>a.date.localeCompare(b.date));
+  const s={v:WR_V,y,at:TODAY,n:days.length};
+  if(!s.n) return s;
+  s.h=Math.round(days.reduce((t,d)=>t+sessionMinutes(d.exs),0)/60);
+  const f=days[0]; s.first={d:f.date,t:String(f.time||"").slice(0,5),l:String(f.label||"").slice(0,60)};
+  // Semanas: activas, mejor racha seguida y cuadrícula del año (0–4 entrenos; «.» = semana aún por llegar)
+  const wk={}; days.forEach(d=>{ const m=mondayOfDate(d.date); wk[m]=(wk[m]||0)+1; });
+  const mons=Object.keys(wk).sort(); let run=0, prev=null; s.streak=0;
+  mons.forEach(m=>{ run=(prev&&addDays(prev,7)===m)?run+1:1; s.streak=Math.max(s.streak,run); prev=m; });
+  s.weeks=mons.length;
+  const w0=mondayOfDate(from); let grid=""; for(let i=0;i<54;i++){ const m=addDays(w0,7*i); if(m>to) break; grid+=m>TODAY?".":String(Math.min(4,wk[m]||0)); }
+  s.wk=grid;
+  // Cuándo: meses, días de la semana, hora favorita, madrugones, noches y opens
+  s.mo=Array(12).fill(0); s.dow=Array(7).fill(0); s.early=0; s.late=0; s.opens=0; const hc={};
+  days.forEach(d=>{ s.mo[+d.date.slice(5,7)-1]++; s.dow[(new Date(d.date+"T12:00:00").getDay()+6)%7]++;
+    const m=/^(\d{1,2}):(\d\d)/.exec(String(d.time||""));
+    if(m){ const hh=+m[1], t=String(hh).padStart(2,"0")+":"+m[2]; hc[hh]=(hc[hh]||0)+1; if(t<"09:00") s.early++; if(t>="20:00") s.late++; }
+    if(d.open) s.opens++; });
+  const hk=Object.keys(hc).sort((a,b)=>hc[b]-hc[a]||a-b)[0]; s.hour=hk!=null?+hk:null;
+  // Fuerza: kilos levantados, series, ejercicio del año, músculos, récords y su marca más pesada
+  const logAll=strengthLog(client,myS,myE), log=logAll.filter(r=>inY(r.date));
+  s.ton=Math.round(log.reduce((t,r)=>t+(r.kg>0&&r.ton>0?r.ton:0),0));
+  s.sets=0; days.forEach(d=>(d.exs||[]).forEach(e=>{ if(exDone(e)&&!isWodHeader(e)) s.sets+=parseInt(e.sets)||1; }));
+  const tx=strengthByExercise(log).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n||b.ton-a.ton)[0];
+  if(tx){ const val=(p)=>tx.iso?(p.secs||0):(p.kg||0); let best=0; const runMax=tx.pts.map(p=>(best=Math.max(best,val(p))));
+    const a=tx.pts.map(val).find(v=>v>0)||0, step=Math.max(1,Math.ceil(runMax.length/16)), pts=[];
+    for(let i=0;i<runMax.length;i+=step) pts.push(Math.round(runMax[Math.min(runMax.length-1,i+step-1)]*10)/10);
+    s.top={name:String(tx.name).slice(0,48),days:tx.n,iso:tx.iso?1:0,a:Math.round(a*10)/10,b:Math.round(best*10)/10,pts}; }
+  s.mus=Object.entries(muscleSetsOf(log)).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([m,v])=>[m,Math.round(v)]).filter(x=>x[1]>0);
+  s.prs=strengthByExercise(logAll).reduce((t,x)=>t+x.prs.filter(p=>inY(p.date)).length,0)
+    +rowsOf(records,client.id).filter(r=>inY(String(r.date||"").slice(0,10))).length;
+  // Su mejor marca: la más pesada en un básico (sentadilla, banca, peso muerto, press militar); si no hace básicos, la más pesada del año
+  const heavier=(a,b)=>!a||b.kg>a.kg||(b.kg===a.kg&&(b.reps||0)>(a.reps||0)), isMain=(nm)=>GAME_MAIN.some(([,re,ex])=>re.test(nm)&&!ex.test(nm));
+  let hb=null, hm=null; log.forEach(r=>{ if(r.iso||!(r.kg>0)) return; if(heavier(hb,r)) hb=r; if(isMain(r.name)&&heavier(hm,r)) hm=r; });
+  const bm=hm||hb; if(bm) s.best={name:String(bm.name).slice(0,48),kg:Math.round(bm.kg*10)/10,reps:bm.reps||null};
+  // Comunidad
+  const yr=(x)=>inY(String((x&&x.created_at)||"").slice(0,10));
+  const posts=(forum||[]).filter(p=>p&&p.client_id===client.id&&yr(p));
+  s.posts=posts.length; s.likes=posts.reduce((t,p)=>t+(parseInt(p.likes)||0),0);
+  s.coms=(comments||[]).filter(c=>c&&c.client_id===client.id&&yr(c)).length;
+  // Nivel y logros (los de siempre de la app)
+  const g=gameStats(client,{history:myH,assignedSessions:myS,assignedExercises:myE,progress:rowsOf(progress,client.id),records:rowsOf(records,client.id),comments,allDays});
+  s.lvl={n:g.level,name:g.levelName,color:g.levelColor};
+  const ub=g.badges.filter(b=>b.unlocked).sort((a,b)=>b.xp-a.xp); s.badges=ub.length; s.bd=ub.slice(0,6).map(b=>b.emoji);
+  s.type=wrTypeOf(s);
+  return s;
+}
+// Puesto de cada atleta (solo en positivo) y totales del gym, con el año de todos ya calculado.
+function wrappedRank(list){
+  const act=list.filter(x=>x.s.n>0), tot=act.length;
+  const gym={n:act.reduce((t,x)=>t+x.s.n,0),people:tot,ton:act.reduce((t,x)=>t+(x.s.ton||0),0)};
+  act.forEach(x=>{ let more=0, less=0; act.forEach(o=>{ if(o.s.n>x.s.n) more++; else if(o.s.n<x.s.n) less++; });
+    x.s.rank={pos:more+1,total:tot,pct:tot>1?Math.round(less/(tot-1)*100):0}; x.s.gym=gym; });
+  return {list,gym};
+}
+// Colores de cada pantalla (los mismos para todos los atletas)
+const WR_THEMES = [
+  {bg:"#0b0b0e",fg:"#ffffff",ac:"#ff7a45",ac2:"#f2441d"},          // 0 noche (Kikote)
+  {bg:"#f2441d",fg:"#ffffff",ac:"#ffd23f",ac2:"#ff9a6b"},          // 1 brasa
+  {bg:"#5b21b6",fg:"#ffffff",ac:"#c4f82a",ac2:"#8b5cf6"},          // 2 violeta
+  {bg:"#c4f82a",fg:"#1c0b3f",ac:"#5b21b6",ac2:"#8b5cf6",dark:1},   // 3 lima
+  {bg:"#f0337f",fg:"#ffffff",ac:"#ffe14d",ac2:"#ff8fbf"},          // 4 rosa
+  {bg:"#1e3cff",fg:"#ffffff",ac:"#ff7a45",ac2:"#6f86ff"},          // 5 azul
+  {bg:"#ffcf2e",fg:"#2a1400",ac:"#f2441d",ac2:"#ff9a40",dark:1},   // 6 oro
+  {bg:"#0c8a79",fg:"#ffffff",ac:"#ffd23f",ac2:"#5fe0c8"},          // 7 turquesa
+];
+// Formas de cada pantalla
+const WR_DECO = [
+  [["c",{width:250,height:250,right:-118,top:-96}],["r",{width:200,height:200,left:-112,bottom:-74,"--fr":"-10deg"}],["c2",{width:34,height:34,right:40,bottom:118}]],
+  [["sq",{width:200,height:200,right:-84,bottom:-78,"--fr":"26deg"}],["c",{width:104,height:104,left:-52,top:92}],["st",{width:120,height:74,right:22,top:96,"--fx":"-10px"}]],
+  [["r",{width:270,height:270,right:-158,top:-70}],["c2",{width:150,height:150,left:-76,bottom:-64}],["sq",{width:40,height:40,left:34,top:104,borderRadius:12,"--fr":"40deg"}]],
+  [["hc",{width:400,height:180,left:"50%",bottom:-104,marginLeft:-200,"--fx":"0px","--fy":"-10px","--fr":"0deg"}],["c",{width:56,height:56,right:28,top:96}],["r",{width:92,height:92,left:-34,top:74,borderWidth:18}]],
+];
+const WR_DECO_OF = {intro:0,first:1,count:2,streak:3,when:1,ton:0,top:2,mus:3,prs:0,comm:2,rank:1,lvl:3,type:0,msg:2,sum:3};
+// Qué pantallas salen (las que no tienen datos se saltan) y su duración
+function wrSlides(s){
+  const L=[], add=(k,t,d)=>L.push({k,t,d:d||6500}), arr=(a,n)=>Array.isArray(a)&&a.length===n;
+  add("intro",0,4800);
+  if(s.first&&s.first.d) add("first",1);
+  add("count",2);
+  if(s.streak>=2&&typeof s.wk==="string") add("streak",3);
+  if(s.n>=4&&arr(s.dow,7)&&arr(s.mo,12)) add("when",4);
+  if(s.ton>=200) add("ton",5);
+  if(s.top&&s.top.name) add("top",6);
+  if(Array.isArray(s.mus)&&s.mus.length>=2) add("mus",7);
+  if(s.prs>0) add("prs",1);
+  if((s.posts||0)+(s.coms||0)+(s.likes||0)>0) add("comm",2);
+  if(s.rank&&s.rank.total>=3&&s.rank.pos>0) add("rank",5);
+  if(s.lvl&&s.lvl.n) add("lvl",0);
+  add("type",3,7000);
+  if(typeof s.msg==="string"&&s.msg.trim()) add("msg",1,Math.min(13000,5500+s.msg.length*45));
+  add("sum",0,6000);
+  // Nunca dos pantallas seguidas del mismo color
+  for(let i=1;i<L.length;i++) if(L[i].t===L[i-1].t){ const nx=L[i+1]&&L[i+1].t; L[i].t=[7,5,2,4,6,1,3].find(t=>t!==L[i-1].t&&t!==nx); }
+  return L;
+}
+const wrD = (x) => ({"--d":x+"s"});
+// Cifra grande: lo más grande posible sin salirse (móvil o iPad)
+const wrBig = (txt,max) => { const k=Math.max(1,String(txt).length)*0.6; return {fontSize:`min(${Math.min(max||170,Math.floor(430/k))}px, calc((100vw - 52px) / ${k.toFixed(2)}))`}; };
+function WrCount({to,dur=1300}){
+  const b=Number(to)||0; const [v,setV]=React.useState(0);
+  React.useEffect(()=>{ let raf=0, t0=0, alive=true, reduce=false;
+    try{ reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches; }catch(e){}
+    if(reduce||b<=0){ setV(b); return; }
+    const tick=(t)=>{ if(!alive) return; if(!t0) t0=t; const p=Math.min(1,(t-t0)/dur); setV(b*(1-Math.pow(1-p,3))); if(p<1) raf=requestAnimationFrame(tick); };
+    const st=setTimeout(()=>{ raf=requestAnimationFrame(tick); },320);
+    return ()=>{ alive=false; clearTimeout(st); cancelAnimationFrame(raf); }; },[b]);
+  return <span style={{fontVariantNumeric:"tabular-nums"}}>{gNum(v)}</span>;
+}
+const wrGrid = (s,d) => { const y=s.y, w0=mondayOfDate(`${y}-01-01`), cols=Array.from({length:12},()=>[]);
+  String(s.wk||"").split("").forEach((c,i)=>{ const m=addDays(w0,7*i); cols[m<`${y}-01-01`?0:+m.slice(5,7)-1].push(c); });
+  return <div className="wr-in" data-wrgrid="1" style={{...wrD(d),display:"grid",gridTemplateColumns:"repeat(12,minmax(0,1fr))",gap:5,marginTop:22}}>
+    {cols.map((col,mi)=><div key={mi} style={{display:"flex",flexDirection:"column",gap:5}}>
+      <b style={{fontSize:10.5,fontWeight:800,textAlign:"center",opacity:.75}}>{WR_INI[mi]}</b>
+      {col.map((c,j)=><i key={j} className="wr-cell" style={{"--o":c==="."?.07:c==="0"?.17:[0,.45,.66,.84,1][+c]||1,background:c==="."||c==="0"?"currentColor":"var(--wac)"}}/>)}
+    </div>)}
+  </div>; };
+const wrSpark = (pts,d) => { const W=300,H=96, mn=Math.min(...pts), mx=Math.max(...pts), r=mx-mn||1;
+  const xy=pts.map((v,i)=>[i/(pts.length-1)*W, H-10-(v-mn)/r*(H-22)]), p="M"+xy.map(q=>q[0].toFixed(1)+","+q[1].toFixed(1)).join(" L"), last=xy[xy.length-1];
+  return <svg className="wr-in" viewBox={`-8 -8 ${W+16} ${H+16}`} style={{...wrD(d),width:"100%",height:"auto",marginTop:18,display:"block"}} aria-hidden="true">
+    <path d={`${p} L${W},${H} L0,${H} Z`} style={{fill:"var(--wac)",opacity:.2}}/>
+    <path className="wr-line" d={p} pathLength="1" style={{fill:"none",stroke:"var(--wac)",strokeWidth:6,strokeLinecap:"round",strokeLinejoin:"round","--d":(d+.2)+"s"}}/>
+    <circle cx={last[0]} cy={last[1]} r="8" style={{fill:"var(--wac)"}}/>
+  </svg>; };
+// Contenido de cada pantalla
+function wrBody(k,s,x){
+  const D=wrD, ty=WR_TYPES[s.type]||WR_TYPES.guerrero;
+  switch(k){
+    case "intro": return <>
+      <div className="wr-k wr-in" style={D(.1)}>Kikote Gym · tu resumen</div>
+      <div className="wr-h wr-in" style={{...D(.3),fontSize:40,marginTop:12}}>{x.first},<br/>este ha sido<br/>tu año</div>
+      <div className="wr-big wr-pop" style={{...D(.7),...wrBig(String(s.y),190),color:"var(--wac)"}}>{s.y}</div>
+      <div className="wr-p wr-in" style={{...D(1.4),marginTop:16,opacity:.75,fontSize:14}}>Toca para avanzar · mantén para pausar</div>
+    </>;
+    case "first": { const d=new Date(s.first.d+"T12:00:00"); return <>
+      <div className="wr-k wr-in" style={D(.1)}>Tu primer entreno del año</div>
+      <div className="wr-big wr-pop" style={{...D(.3),...wrBig(String(d.getDate()),170)}}>{d.getDate()}</div>
+      <div className="wr-h wr-in" style={{...D(.5),fontSize:42}}>de {WR_MES[d.getMonth()]}</div>
+      {(s.first.t||s.first.l)&&<div className="wr-chip wr-in" style={{...D(.8),marginTop:18,alignSelf:"flex-start"}}>{s.first.t?`🕒 ${s.first.t}`:""}{s.first.t&&s.first.l?" · ":""}{s.first.l}</div>}
+      <div className="wr-p wr-in" style={{...D(1.3),marginTop:24,fontSize:21,fontWeight:800}}>Ahí empezó todo. 🔥</div>
+    </>; }
+    case "count": { const end=Math.min(new Date((s.at||TODAY)+"T12:00:00"),new Date(s.y+"-12-31T12:00:00")),
+        st=new Date(((s.first&&s.first.d)||s.y+"-01-01")+"T12:00:00"), // desde su primer entreno del año (quien empezó a mitad de año no sale con media baja)
+        wks=Math.max(1,Math.min(52,Math.ceil((end-st+864e5)/(7*864e5)))), avg=s.n/wks; return <>
+      <div className="wr-k wr-in" style={D(.1)}>Este año has entrenado</div>
+      <div className="wr-big wr-pop" style={{...D(.3),...wrBig(gNum(s.n),200)}}><WrCount to={s.n}/></div>
+      <div className="wr-h wr-in" style={{...D(.6),fontSize:40}}>{s.n===1?"vez":"veces"}</div>
+      <div className="wr-in" style={{...D(1),display:"flex",flexWrap:"wrap",gap:8,marginTop:20}}>
+        <span className="wr-chip">⏱️ {gNum(s.h||0)} horas</span>
+        {s.weeks>0&&<span className="wr-chip">📅 {s.weeks} semana{s.weeks===1?"":"s"} activa{s.weeks===1?"":"s"}</span>}</div>
+      <div className="wr-p wr-in" style={{...D(1.4),marginTop:20}}>{avg>=1?`Una media de ${wrNum(avg,1)} entrenos por semana.`:"Cada entreno cuenta. Y tú has sumado."}</div>
+    </>; }
+    case "streak": return <>
+      <div className="wr-k wr-in" style={D(.1)}>Tu mejor racha</div>
+      <div className="wr-big wr-pop" style={{...D(.3),...wrBig(String(s.streak),190)}}><WrCount to={s.streak}/></div>
+      <div className="wr-h wr-in" style={{...D(.6),fontSize:34}}>semanas seguidas</div>
+      {wrGrid(s,.9)}
+      <div className="wr-p wr-in" style={{...D(1.5),marginTop:12,fontSize:14,opacity:.8}}>Cada cuadrado es una semana de tu {s.y}.</div>
+    </>;
+    case "when": { const di=s.dow.indexOf(Math.max(...s.dow)), mi=s.mo.indexOf(Math.max(...s.mo)), mx=Math.max(1,...s.mo); return <>
+      <div className="wr-k wr-in" style={D(.1)}>Tu día favorito</div>
+      <div className="wr-h wr-in" style={{...D(.3),fontSize:46,marginTop:10}}>Los {WR_DIAS[di]}<br/>son tuyos</div>
+      <div className="wr-p wr-in" style={{...D(.6),marginTop:10}}>{s.dow[di]} de tus {s.n} entrenos{s.hour!=null?` · tu hora: las ${String(s.hour).padStart(2,"0")}:00`:""}</div>
+      <div className="wr-in" data-wrmonths="1" style={{...D(.9),display:"flex",alignItems:"flex-end",gap:5,height:128,marginTop:24}}>
+        {s.mo.map((v,i)=><div key={i} style={{flex:1,minWidth:0,height:"100%",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end",gap:6}}>
+          <i className="wr-barv" style={{height:`${Math.max(4,v/mx*100)}%`,background:i===mi?"var(--wac)":"currentColor",opacity:i===mi?1:.32,"--d":(1+i*.05)+"s"}}/>
+          <b style={{fontSize:10.5,fontWeight:800,opacity:i===mi?1:.7}}>{WR_INI[i]}</b></div>)}
+      </div>
+      <div className="wr-p wr-in" style={{...D(1.6),marginTop:14}}>Tu mejor mes: <b>{WR_MES[mi]}</b>, con {s.mo[mi]} entrenos.</div>
+    </>; }
+    case "ton": { const tc=tonnageComparison(s.ton), m=tc&&/≈ (\d+)/.exec(tc.text), n=Math.min(12,m?+m[1]:1); return <>
+      <div className="wr-k wr-in" style={D(.1)}>Este año has levantado</div>
+      <div className="wr-big wr-pop" style={{...D(.3),...wrBig(gNum(s.ton),150)}}><WrCount to={s.ton}/></div>
+      <div className="wr-h wr-in" style={{...D(.6),fontSize:40}}>kilos</div>
+      {tc&&<><div className="wr-in" style={{...D(1),fontSize:n>8?30:38,lineHeight:1.2,marginTop:22,letterSpacing:2}}>
+          {Array.from({length:n},(_,i)=><span key={i} className="wr-pop" style={{display:"inline-block","--d":(1.1+i*.08)+"s"}}>{tc.emoji}</span>)}</div>
+        <div className="wr-p wr-in" style={{...D(1.4),marginTop:12,fontSize:21,fontWeight:800}}>Es como levantar {tc.text.replace("≈ ","")}.</div></>}
+    </>; }
+    case "top": { const t=s.top, u=t.iso?" s":" kg", up=t.b>t.a&&t.a>0, L=String(t.name).length; return <>
+      <div className="wr-k wr-in" style={D(.1)}>Tu ejercicio del año</div>
+      <div className="wr-h wr-pop" style={{...D(.3),fontSize:L>24?32:L>15?40:50,marginTop:10,overflowWrap:"anywhere"}}>{t.name}</div>
+      <div className="wr-in" style={{...D(.6),display:"flex",flexWrap:"wrap",gap:8,marginTop:16}}>
+        <span className="wr-chip">🗓️ {t.days} días</span>{t.b>0&&<span className="wr-chip">🏆 Mejor: {wrNum(t.b,1)}{u}</span>}</div>
+      {Array.isArray(t.pts)&&t.pts.length>1&&t.b>0&&wrSpark(t.pts,.9)}
+      <div className="wr-p wr-in" style={{...D(1.5),marginTop:14,fontSize:20,fontWeight:800}}>{up?`De ${wrNum(t.a,1)} a ${wrNum(t.b,1)}${u}. Eso es progresar.`:"Constancia pura. Siempre a tu lado."}</div>
+    </>; }
+    case "mus": { const mx=Math.max(1,...s.mus.map(m=>m[1])); return <>
+      <div className="wr-k wr-in" style={D(.1)}>Lo que más has trabajado</div>
+      <div style={{display:"flex",flexDirection:"column",gap:18,marginTop:22}}>
+        {s.mus.map(([m,v],i)=><div key={m} className="wr-in" style={D(.35+i*.25)}>
+          <div style={{display:"flex",alignItems:"baseline",gap:12}}>
+            <b style={{fontSize:50,fontWeight:800,lineHeight:1,opacity:.4,width:32}}>{i+1}</b>
+            <span style={{fontSize:30,fontWeight:800,flex:1,minWidth:0}}>{m}</span>
+            <span style={{fontSize:15,fontWeight:800,opacity:.9,whiteSpace:"nowrap"}}>{gNum(v)} series</span></div>
+          <i className="wr-barh" style={{width:`${Math.max(8,v/mx*100)}%`,"--d":(.6+i*.25)+"s"}}/></div>)}
+      </div>
+      {s.sets>0&&<div className="wr-p wr-in" style={{...D(1.4),marginTop:24}}>En total, {gNum(s.sets)} series este año.</div>}
+    </>; }
+    case "prs": return <>
+      <div className="wr-k wr-in" style={D(.1)}>Has batido</div>
+      <div className="wr-big wr-pop" style={{...D(.3),...wrBig(String(s.prs),190)}}><WrCount to={s.prs}/></div>
+      <div className="wr-h wr-in" style={{...D(.6),fontSize:36}}>{s.prs===1?"récord personal":"récords personales"}</div>
+      {s.best&&<div className="wr-card wr-in" style={{...D(1),marginTop:22}}>
+        <div className="wr-k" style={{fontSize:11}}>Tu mejor marca del año</div>
+        <div style={{fontSize:22,fontWeight:800,marginTop:6,overflowWrap:"anywhere"}}>{s.best.name}</div>
+        <div style={{fontSize:40,fontWeight:800,lineHeight:1.1}}>{wrNum(s.best.kg,1)} kg{s.best.reps?<span style={{fontSize:22,opacity:.85}}> × {s.best.reps}</span>:null}</div></div>}
+      <div className="wr-p wr-in" style={{...D(1.5),marginTop:20,fontSize:21,fontWeight:800}}>Más fuerte que nunca. 💥</div>
+    </>;
+    case "comm": return <>
+      <div className="wr-k wr-in" style={D(.1)}>En la comunidad</div>
+      <div className="wr-h wr-in" style={{...D(.3),fontSize:40,marginTop:10}}>También has hecho equipo</div>
+      <div style={{display:"flex",flexDirection:"column",gap:12,marginTop:24}}>
+        {[["📝",s.posts,s.posts===1?"publicación":"publicaciones"],["❤️",s.likes,s.likes===1?"me gusta recibido":"me gusta recibidos"],["💬",s.coms,s.coms===1?"comentario":"comentarios"]].filter(r=>r[1]>0).map(([e,v,l],i)=>
+          <div key={l} className="wr-card wr-in" style={{...D(.6+i*.25),display:"flex",alignItems:"center",gap:14}}>
+            <span style={{fontSize:32}}>{e}</span><b style={{fontSize:38,fontWeight:800,lineHeight:1}}>{gNum(v)}</b><span style={{fontSize:16,fontWeight:800,opacity:.9}}>{l}</span></div>)}
+      </div>
+      <div className="wr-p wr-in" style={{...D(1.5),marginTop:22}}>Gracias por hacer piña. 🧡</div>
+    </>;
+    case "rank": { const r=s.rank, g=s.gym||{};
+      if(r.pos<=3) return <>
+        <div className="wr-k wr-in" style={D(.1)}>Ranking de entrenos {s.y}</div>
+        <div className="wr-pop" style={{...D(.3),fontSize:120,lineHeight:1,marginTop:12}}>{["🥇","🥈","🥉"][r.pos-1]}</div>
+        <div className="wr-h wr-in" style={{...D(.6),fontSize:44,marginTop:12}}>¡Estás en el podio!</div>
+        <div className="wr-p wr-in" style={{...D(.9),marginTop:10}}>Puesto {r.pos} de {r.total} atletas en número de entrenos.</div>
+      </>;
+      if(r.pct>=50) return <>
+        <div className="wr-k wr-in" style={D(.1)}>Has entrenado más que el</div>
+        <div className="wr-big wr-pop" style={{...D(.3),...wrBig(r.pct+"%",190)}}><WrCount to={r.pct}/>%</div>
+        <div className="wr-h wr-in" style={{...D(.6),fontSize:38}}>del gym</div>
+        <div className="wr-p wr-in" style={{...D(1),marginTop:18}}>{r.pct>=75?"Eres de las personas que más han venido este año.":`Más que la mitad del gym. ¡A por más en ${s.y+1}!`}</div>
+      </>;
+      return <>
+        <div className="wr-k wr-in" style={D(.1)}>Entre todos hemos sumado</div>
+        <div className="wr-big wr-pop" style={{...D(.3),...wrBig(gNum(g.n||0),170)}}><WrCount to={g.n||0}/></div>
+        <div className="wr-h wr-in" style={{...D(.6),fontSize:36}}>entrenos en {s.y}</div>
+        <div className="wr-p wr-in" style={{...D(1),marginTop:18}}>{gNum(s.n)} son tuyos. Gracias por ser parte de Kikote. 🧡</div>
+      </>; }
+    case "lvl": return <>
+      <div className="wr-k wr-in" style={D(.1)}>Tu nivel en Kikote</div>
+      <div className="wr-big wr-pop" style={{...D(.3),...wrBig(String(s.lvl.n),190),color:s.lvl.color||"var(--wac)"}}>{s.lvl.n}</div>
+      <div className="wr-h wr-in" style={{...D(.6),fontSize:44,color:s.lvl.color||"var(--wac)"}}>{s.lvl.name}</div>
+      {s.badges>0&&<><div className="wr-p wr-in" style={{...D(.9),marginTop:20}}>{s.badges} logro{s.badges===1?"":"s"} desbloqueado{s.badges===1?"":"s"}</div>
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",marginTop:12}}>{(Array.isArray(s.bd)?s.bd:[]).slice(0,6).map((e,i)=><span key={i} className="wr-pop wr-badge" style={{"--d":(1.1+i*.12)+"s"}}>{e}</span>)}</div></>}
+    </>;
+    case "type": return <>
+      <div className="wr-k wr-in" style={D(.1)}>Tu tipo de atleta</div>
+      <div className="wr-pop" style={{...D(.35),fontSize:116,lineHeight:1,marginTop:18}}>{ty[0]}</div>
+      <div className="wr-h wr-in" style={{...D(.7),fontSize:44,marginTop:16}}>{ty[1]}</div>
+      <div className="wr-p wr-in" style={{...D(1),marginTop:12,fontSize:19}}>{ty[2]}</div>
+    </>;
+    case "msg": { const u=coachPhoto(), m=String(s.msg).trim(); return <>
+      <div className="wr-in" style={{...D(.1),display:"flex",alignItems:"center",gap:12}}>
+        {u?<img src={u} alt="" style={{width:64,height:64,borderRadius:"50%",objectFit:"cover",border:"3px solid currentColor",flexShrink:0}}/>
+          :<span style={{width:64,height:64,borderRadius:"50%",display:"grid",placeItems:"center",fontSize:30,background:"rgba(255,255,255,.18)",flexShrink:0}}>🏋️</span>}
+        <div className="wr-k" style={{fontSize:12}}>Un mensaje de tu coach</div></div>
+      <div className="wr-in" style={{...D(.4),fontSize:m.length>160?22:m.length>80?27:32,fontWeight:800,lineHeight:1.25,marginTop:22,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>“{m}”</div>
+      <div className="wr-p wr-in" style={{...D(.9),marginTop:18,opacity:.85}}>— Tu coach · {GYM_NAME}</div>
+    </>; }
+    case "sum": { const stop=(e)=>e.stopPropagation(); return <>
+      <div className="wr-sum wr-pop" data-wrcard="1" style={D(.15)}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}><span className="wr-k" style={{fontSize:11}}>Kikote Gym</span><span style={{marginLeft:"auto",fontSize:14,fontWeight:800,color:"var(--wac)"}}>{s.y}</span></div>
+        <div style={{fontSize:28,fontWeight:800,marginTop:10,lineHeight:1.05,overflowWrap:"anywhere"}}>{x.name}</div>
+        <div style={{fontSize:14,fontWeight:700,opacity:.78,marginTop:4}}>{ty[0]} {ty[1]}</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:16}}>
+          {wrTiles(s).map(([l,v])=><div key={l} style={{background:"rgba(255,255,255,.07)",borderRadius:14,padding:"10px 12px"}}>
+            <div style={{fontSize:10.5,fontWeight:800,opacity:.65,textTransform:"uppercase",letterSpacing:.8}}>{l}</div>
+            <div style={{fontSize:25,fontWeight:800,marginTop:2,lineHeight:1.1,whiteSpace:"nowrap"}}>{v}</div></div>)}
+        </div>
+        {s.top&&s.top.name&&<div style={{fontSize:13,fontWeight:700,opacity:.82,marginTop:12}}>⭐ Ejercicio estrella: <b>{s.top.name}</b></div>}
+      </div>
+      <div className="wr-in" style={{...D(.6),display:"flex",flexDirection:"column",gap:10,marginTop:18}} onPointerDown={stop} onPointerUp={stop} onClick={stop}>
+        <button type="button" className="wr-btn" data-wrshare="1" onClick={x.share}>{x.shareTxt}</button>
+        <button type="button" className="wr-btn ghost" data-wragain="1" onClick={x.again}>↺ Ver otra vez</button>
+      </div>
+    </>; }
+    default: return null;
+  }
+}
+const wrTiles = (s) => [["Entrenos",gNum(s.n)],["Horas",gNum(s.h||0)],["Mejor racha",s.streak>=2?`${s.streak} sem.`:"—"],["Levantado",s.ton?wrKg(s.ton):"—"],["Récords",gNum(s.prs||0)],["Nivel",s.lvl&&s.lvl.n?String(s.lvl.n):"—"]];
+// Imagen para compartir (1080×1920, formato historia) con el resumen
+const wrRound = (g,x,y,w,h,r) => { g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); };
+async function wrShareFile(s,name){
+  const W=1080, H=1920, cv=document.createElement("canvas"); cv.width=W; cv.height=H; const g=cv.getContext("2d");
+  const F="'Plus Jakarta Sans', -apple-system, system-ui, sans-serif", ty=WR_TYPES[s.type]||WR_TYPES.guerrero;
+  try{ await Promise.race([Promise.all([document.fonts.load("800 120px 'Plus Jakarta Sans'"),document.fonts.load("700 40px 'Plus Jakarta Sans'")]),new Promise(r=>setTimeout(r,1500))]); }catch(e){}
+  const txt=(t,x,y,size,weight,color,maxW)=>{ let sz=size; g.font=`${weight} ${sz}px ${F}`; if(maxW) while(g.measureText(t).width>maxW&&sz>18){ sz-=3; g.font=`${weight} ${sz}px ${F}`; } g.fillStyle=color; g.fillText(t,x,y); };
+  g.fillStyle="#0b0b0e"; g.fillRect(0,0,W,H);
+  g.fillStyle="#f2441d"; g.beginPath(); g.arc(W-30,210,330,0,Math.PI*2); g.fill();
+  g.strokeStyle="#ff7a45"; g.lineWidth=52; g.beginPath(); g.arc(W-40,H-170,190,0,Math.PI*2); g.stroke();
+  g.fillStyle="#ffd23f"; g.beginPath(); g.arc(W-150,660,30,0,Math.PI*2); g.fill();
+  txt("KIKOTE GYM",90,150,44,800,"#ffffff");
+  txt(`MI ${s.y}`,82,420,210,800,"#ffffff",W-170);
+  txt(String(name||""),90,545,78,800,"#ffffff",W-180);
+  txt(`${ty[0]} ${ty[1]}`,90,628,46,700,"rgba(255,255,255,.8)",W-180);
+  const tw=(W-180-30)/2, th=230;
+  wrTiles(s).forEach(([l,v],i)=>{ const x=90+(i%2)*(tw+30), y=700+Math.floor(i/2)*(th+30);
+    g.fillStyle="rgba(255,255,255,.08)"; wrRound(g,x,y,tw,th,40); g.fill();
+    txt(l.toUpperCase(),x+40,y+72,34,800,"rgba(255,255,255,.62)",tw-80);
+    txt(v,x+40,y+178,92,800,"#ffffff",tw-80); });
+  if(s.top&&s.top.name) txt(`⭐ Ejercicio estrella: ${s.top.name}`,90,1560,42,700,"rgba(255,255,255,.86)",W-180);
+  txt("Tu año en Kikote · Kikote Gym",90,H-110,38,800,"#ff7a45",W-420);
+  const blob=await new Promise(r=>{ try{ cv.toBlob(b=>r(b),"image/png"); }catch(e){ r(null); } });
+  return blob?new File([blob],`mi-${s.y}-en-kikote.png`,{type:"image/png"}):null;
+}
+// Las historias: barras arriba, toque a la derecha/izquierda para avanzar/volver, mantener para pausar.
+function YearWrapped({client,data,onClose}){
+  const s=data||{}, name=String((client&&client.name)||"").trim()||"Atleta", first=name.split(/\s+/)[0];
+  const slides=React.useMemo(()=>wrSlides(s),[data]);
+  const [i,setI]=React.useState(0), [run,setRun]=React.useState(0), [hold,setHold]=React.useState(false), [file,setFile]=React.useState(null);
+  const nRef=React.useRef(slides.length); nRef.current=slides.length;
+  const frame=React.useRef(null), holdT=React.useRef(null), held=React.useRef(false), closeRef=React.useRef(onClose); closeRef.current=onClose;
+  const next=()=>setI(j=>Math.min(nRef.current-1,j+1));
+  const prev=()=>{ setI(j=>Math.max(0,j-1)); setRun(r=>r+1); };
+  const idx=Math.min(i,slides.length-1), cur=slides[idx], T=WR_THEMES[cur.t]||WR_THEMES[0];
+  React.useEffect(()=>{ const ov=document.body.style.overflow; document.body.style.overflow="hidden";
+    const key=(e)=>{ if(e.key==="Escape") closeRef.current&&closeRef.current(); else if(e.key==="ArrowRight"){ e.preventDefault(); next(); } else if(e.key==="ArrowLeft"){ e.preventDefault(); prev(); } };
+    const vis=()=>setHold(document.visibilityState==="hidden");
+    window.addEventListener("keydown",key); document.addEventListener("visibilitychange",vis);
+    return ()=>{ document.body.style.overflow=ov; window.removeEventListener("keydown",key); document.removeEventListener("visibilitychange",vis); clearTimeout(holdT.current); }; },[]);
+  // La imagen para compartir se prepara al llegar al final (así el botón comparte al momento).
+  React.useEffect(()=>{ if(cur.k!=="sum"||file) return; let dead=false; wrShareFile(s,name).then(f=>{ if(!dead) setFile(f||false); },()=>{ if(!dead) setFile(false); }); return ()=>{ dead=true; }; },[cur.k]);
+  const share=()=>{ if(!file) return;
+    try{ if(navigator.canShare&&navigator.share&&navigator.canShare({files:[file]})){ navigator.share({files:[file],title:`Mi ${s.y} en Kikote Gym`}).catch(()=>{}); return; } }catch(e){}
+    try{ const u=URL.createObjectURL(file), a=document.createElement("a"); a.href=u; a.download=file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000); }catch(e){} };
+  const down=(e)=>{ if(e.button>0) return; held.current=false; clearTimeout(holdT.current); holdT.current=setTimeout(()=>{ held.current=true; setHold(true); },230); };
+  const up=(e)=>{ clearTimeout(holdT.current); if(held.current){ held.current=false; setHold(false); return; }
+    const r=frame.current&&frame.current.getBoundingClientRect(); if(!r) return; if(e.clientX-r.left<r.width*.3) prev(); else next(); };
+  const cancel=()=>{ clearTimeout(holdT.current); if(held.current){ held.current=false; setHold(false); } };
+  const stop=(e)=>e.stopPropagation();
+  const ctx={first,name,share,again:()=>{ setI(0); setRun(r=>r+1); },shareTxt:file?"📤 Compartir mi año":file===false?"📤 Compartir no disponible":"Preparando tu imagen…"};
+  return ReactDOM.createPortal(<div className={"wr"+(hold?" hold":"")} role="dialog" aria-modal="true" aria-label={`Tu ${s.y} en Kikote`} data-wrapped={cur.k}>
+    <div ref={frame} className={"wr-frame"+(T.dark?" wr-dark":"")} style={{"--wbg":T.bg,"--wfg":T.fg,"--wac":T.ac,"--wac2":T.ac2}}
+      onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel} onContextMenu={e=>e.preventDefault()}>
+      {(WR_DECO[WR_DECO_OF[cur.k]||0]||[]).map(([c,st],j)=><span key={run+"-"+idx+"-"+j} className={"wr-shape "+c} style={st} aria-hidden="true"/>)}
+      <div className="wr-bars" aria-hidden="true">{slides.map((x,j)=><div key={j} className={"wr-bar"+(j<idx?" done":j===idx?" on":"")}>
+        {j===idx?<i key={run+"-"+idx} style={{"--dur":x.d+"ms"}} onAnimationEnd={e=>{ if(e.target===e.currentTarget&&e.animationName==="wrFill"&&idx<nRef.current-1) next(); }}/>:<i/>}</div>)}</div>
+      <div className="wr-top"><Ico k="logo" size={22}/><span>Tu {s.y} en Kikote</span>
+        <button type="button" className="wr-x" aria-label="Cerrar" data-wrclose="1" onPointerDown={stop} onPointerUp={stop} onClick={()=>onClose&&onClose()}>✕</button></div>
+      <div className="wr-body" key={run+"-"+idx}>{wrBody(cur.k,s,ctx)}</div>
+    </div>
+  </div>,document.body);
+}
+// Inicio del atleta: acceso a su resumen (sale mientras dura la temporada).
+function WrappedStrip({client,onOpen}){
+  const w=wrappedOf(client); if(!w) return null;
+  return <button type="button" data-wrstrip="1" onClick={onOpen} style={{flex:"none",display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 12px",borderRadius:14,cursor:"pointer",fontFamily:"inherit",textAlign:"left",
+    background:"linear-gradient(135deg,rgba(255,122,69,.26),rgba(139,92,246,.2))",border:"1px solid rgba(255,122,69,.55)",color:DK.tx}}>
+    <span style={{fontSize:22}}>🎁</span>
+    <span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:13.5,fontWeight:800}}>Tu {w.y} en Kikote</span>
+      <span style={{display:"block",fontSize:11,color:DK.mu,fontWeight:700}}>{w.n} entreno{Number(w.n)===1?"":"s"} · toca para ver tu resumen del año</span></span>
+    <span style={{fontSize:16,color:DK.ac2}}>›</span>
+  </button>;
+}
+// Panel del coach: el año de cada atleta, vista previa y envío (guarda en su perfil + aviso al móvil).
+let WR_MEMO = null; // último cálculo: al volver a abrir el panel sale al momento si los datos no han cambiado
+function WrappedAdmin({clients,history,assignedSessions,assignedExercises,records,progress,forum,forumComments,loadAll,notify,onBack}){
+  const year=wrYearNow(), defMsg=`¡Gracias por este ${year}! A por el ${year+1} con todo 💪🧡`;
+  const sig=[year,(clients||[]).length,(history||[]).length,(assignedSessions||[]).length,(assignedExercises||[]).length,(records||[]).length,(forum||[]).length,(forumComments||[]).length].join("|");
+  const [res,setRes]=React.useState(()=>WR_MEMO&&WR_MEMO.sig===sig?WR_MEMO.res:null), [view,setView]=React.useState(null), [busy,setBusy]=React.useState(null), [prog,setProg]=React.useState(null);
+  const [msg,setMsg]=React.useState(()=>{ try{ const m=localStorage.getItem("kk-wr-msg-"+year); return m!=null?m:defMsg; }catch(e){ return defMsg; } });
+  // El año de cada atleta, a trozos de ~40 ms (con muchos atletas la pantalla no se congela). Se rehace solo si
+  // cambian los datos de entreno (no por cada repaso en segundo plano ni al enviar).
+  React.useEffect(()=>{ if(WR_MEMO&&WR_MEMO.sig===sig){ setRes(WR_MEMO.res); return; } let dead=false, k=0, t=null; const cs=(clients||[]).slice(), list=[], data={history,assignedSessions,assignedExercises,records,forum,comments:forumComments,progress};
+    const step=()=>{ if(dead) return; const t0=performance.now();
+      while(k<cs.length&&performance.now()-t0<40){ const c=cs[k++]; list.push({c,s:wrappedStats(c,data,year)}); }
+      if(k<cs.length){ setProg([k,cs.length]); t=setTimeout(step,0); } else { const r=wrappedRank(list); WR_MEMO={sig,res:r}; setProg(null); setRes(r); } };
+    t=setTimeout(step,30); return ()=>{ dead=true; clearTimeout(t); }; },[sig]);
+  const byId=new Map((clients||[]).map(c=>[c.id,c])), live=(c)=>byId.get(c.id)||c; // su ficha más reciente
+  const sentOf=(c)=>{ const w=profileOf(live(c)).wrapped; return w&&Number(w.y)===year&&w.sent?w.sent:null; };
+  const text=()=>msg.trim().slice(0,400)||null;
+  const send=async(items)=>{ if(busy||!items.length) return; const m=text(); let ok=0, bad=0, people=0, perr=null; const ids=[];
+    try{ localStorage.setItem("kk-wr-msg-"+year,msg); }catch(e){}
+    for(let k=0;k<items.length;k+=6){ const part=items.slice(k,k+6); setBusy(`Guardando ${Math.min(items.length,k+6)} de ${items.length}…`); // de 6 en 6 a la vez
+      const rs=await Promise.all(part.map(({c,s})=>sb.from("clients").update({profile:{...profileOf(live(c)),wrapped:{...s,msg:m,sent:TODAY}}}).eq("id",c.id).select("id").then(r=>r,e=>({error:e}))));
+      rs.forEach((r,j)=>{ if(r.error||!r.data||!r.data.length) bad++; else { ok++; ids.push(part[j].c.id); } }); }
+    for(let k=0;k<ids.length&&!perr;k+=25){ setBusy(`Avisando al móvil… ${Math.min(ids.length,k+25)} de ${ids.length}`);
+      const r=await pushFn({action:"wrapped",ids:ids.slice(k,k+25)}); if(r.error) perr=r; else people+=(r.data&&r.data.people)||0; }
+    setBusy(null); if(loadAll) loadAll();
+    if(!ok) return notify("No se pudo guardar el resumen. Revisa la conexión","err");
+    const base=`🎁 Resumen enviado a ${ok} atleta${ok===1?"":"s"}${bad?` (${bad} con error)`:""}`;
+    if(!perr) return notify(`${base} · aviso al móvil a ${people}`);
+    notify(perr.status===400||perr.status===404?`${base}. Lo verán al abrir la app; para el aviso al móvil, actualiza la función avisar-coach en Supabase`:`${base}. Lo verán al abrir la app (el aviso al móvil no salió)`,"err"); };
+  const L=res?res.list.slice().sort((a,b)=>b.s.n-a.s.n||String(a.c.name||"").localeCompare(String(b.c.name||""))):[];
+  const pend=L.filter(x=>x.s.n>0&&!sentOf(x.c));
+  const card={background:DK.card,border:`1px solid ${DK.line}`,borderRadius:18};
+  return <div data-wradmin="1" style={{color:DK.tx,maxWidth:760,margin:"0 auto"}}>
+    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+      <button type="button" className="dk-ghost" onClick={onBack}>← Volver</button>
+      <h1 style={{fontSize:19,fontWeight:800,margin:0,color:DK.tx}}>🎁 Resumen del año {year}</h1>
+    </div>
+    <div style={{borderRadius:22,padding:"18px 18px 16px",background:"linear-gradient(135deg,#f2441d,#ff7a45 60%,#ffb38a)",color:"#fff",marginBottom:12,position:"relative",overflow:"hidden"}}>
+      <span aria-hidden="true" style={{position:"absolute",right:-40,top:-40,width:150,height:150,borderRadius:"50%",border:"22px solid rgba(255,255,255,.18)"}}/>
+      <div style={{fontSize:11,fontWeight:800,letterSpacing:1.4,textTransform:"uppercase",opacity:.92}}>Tu gym en {year}</div>
+      {res?<div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:10,marginTop:10,position:"relative"}}>
+        {[["Entrenos",gNum(res.gym.n)],["Atletas",gNum(res.gym.people)],["Levantado",wrKg(res.gym.ton||0)]].map(([l,v])=><div key={l}>
+          <div style={{fontSize:25,fontWeight:800,lineHeight:1.05,whiteSpace:"nowrap"}}>{v}</div><div style={{fontSize:11.5,fontWeight:800,opacity:.88}}>{l}</div></div>)}
+      </div>:<div style={{marginTop:10,fontWeight:800}}>Calculando el año de cada atleta…{prog?` ${prog[0]} de ${prog[1]}`:""}</div>}
+      <div style={{fontSize:12.5,fontWeight:700,marginTop:12,lineHeight:1.4,position:"relative"}}>Cada atleta recibe su año en historias a pantalla completa (la misma plantilla para todos, con sus datos) y un aviso en el móvil.</div>
+    </div>
+    <div style={{...card,padding:14,marginBottom:12}}>
+      <div style={{fontSize:12.5,fontWeight:800,color:DK.sub,marginBottom:8}}>Tu mensaje para todos (sale al final, opcional)</div>
+      <textarea data-wrmsg="1" value={msg} onChange={e=>setMsg(e.target.value)} maxLength={400} rows={3}
+        style={{width:"100%",boxSizing:"border-box",background:DK.card2,color:DK.tx,border:`1px solid ${DK.line}`,borderRadius:12,padding:"10px 12px",fontFamily:"inherit",fontSize:14,resize:"vertical"}}/>
+      <button type="button" data-wrsendall="1" className="dk-pill" disabled={!res||!!busy||!pend.length}
+        onClick={()=>{ if(window.confirm(`¿Enviar el resumen del año a ${pend.length} atleta${pend.length===1?"":"s"}? Le${pend.length===1?"":"s"} llegará un aviso al móvil.`)) send(pend); }}
+        style={{width:"100%",justifyContent:"center",marginTop:10,padding:"13px 16px",fontSize:15,opacity:(!res||busy||!pend.length)?.6:1,cursor:(!res||busy||!pend.length)?"default":"pointer"}}>
+        {busy||(!res?"Calculando…":pend.length?`🎁 Enviar a todos (${pend.length})`:"✓ Todos tienen su resumen")}</button>
+    </div>
+    <div style={{display:"flex",flexDirection:"column",gap:8}}>
+      {L.map(({c:c0,s})=>{ const c=live(c0), sent=sentOf(c), ty=WR_TYPES[s.type]; return <div key={c.id} data-wrrow={c.id} style={{...card,borderRadius:16,display:"flex",alignItems:"center",gap:10,padding:"10px 12px",opacity:s.n?1:.55}}>
+        {c.avatar_url?<img src={c.avatar_url} alt="" style={{width:38,height:38,borderRadius:"50%",objectFit:"cover",flexShrink:0}}/>
+          :<div className="ring" style={{width:38,height:38,background:DK.card2,color:DK.tx,fontSize:13,flexShrink:0}}>{ini(String(c.name||"?"))}</div>}
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:14,fontWeight:800,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{c.name}</div>
+          <div style={{fontSize:11.5,fontWeight:700,color:DK.mu,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.n?`${s.n} entreno${s.n===1?"":"s"}${ty?` · ${ty[0]} ${ty[1]}`:""}`:"Sin entrenos este año"}</div>
+          {sent&&<div style={{fontSize:11,fontWeight:800,color:DK.grn}}>✓ Enviado · {fmtDate(sent)}</div>}</div>
+        {s.n>0&&<>
+          <button type="button" className="dk-ghost" data-wrview={c.id} onClick={()=>setView({c,s:{...s,msg:text()}})}>Ver</button>
+          <button type="button" className="dk-ghost" data-wrsend={c.id} disabled={!!busy}
+            onClick={()=>{ if(window.confirm(`¿${sent?"Reenviar":"Enviar"} su resumen del año a ${String(c.name||"").split(" ")[0]}? Le llegará un aviso al móvil.`)) send([{c,s}]); }}
+            style={{color:DK.ac2,borderColor:"rgba(255,122,69,.45)"}}>{sent?"Reenviar":"Enviar"}</button></>}
+      </div>; })}
+    </div>
+    {view&&<YearWrapped client={view.c} data={view.s} onClose={()=>setView(null)}/>}
+  </div>;
+}
 // Pantallas ya diseñadas en oscuro: el tema no las retoca.
-ClientPortal=noTheme(ClientPortal); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); BodyHeat=noTheme(BodyHeat); JointFigure=noTheme(JointFigure); JointSil=noTheme(JointSil);
+ClientPortal=noTheme(ClientPortal); YearWrapped=noTheme(YearWrapped); WrappedAdmin=noTheme(WrappedAdmin); WrappedStrip=noTheme(WrappedStrip); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); BodyHeat=noTheme(BodyHeat); JointFigure=noTheme(JointFigure); JointSil=noTheme(JointSil);
 MultiSessionRequest=noTheme(MultiSessionRequest); OpenHourSheet=noTheme(OpenHourSheet); BookedCelebration=noTheme(BookedCelebration); Embers=noTheme(Embers);
 ClientSummary=noTheme(ClientSummary,(p)=>!!p.dark); AthleteTutorial=noTheme(AthleteTutorial);
 ReactDOM.render(<App/>, document.getElementById("root"));

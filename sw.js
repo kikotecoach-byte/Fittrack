@@ -1,4 +1,4 @@
-const CACHE = "kikote-gym-v3";
+const CACHE = "kikote-gym-v4";
 const ASSETS = ["/", "/index.html"];
 
 self.addEventListener("install", e => {
@@ -21,14 +21,17 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   if (new URL(req.url).origin !== self.location.origin) return;
   if (req.headers.has("range")) return;
-  e.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res.ok && res.status === 200) { const clone = res.clone(); caches.open(CACHE).then(c => c.put(req, clone)).catch(() => {}); }
-        return res;
-      })
-      .catch(() => caches.match(req))
-  );
+  const keep = res => {
+    if (res.ok && res.status === 200) { const clone = res.clone(); caches.open(CACHE).then(c => c.put(req, clone)).catch(() => {}); }
+    return res;
+  };
+  // Librerías y letras (vendor/ y fonts/) llevan la versión en el nombre y no cambian nunca:
+  // primero la copia guardada (arranque más rápido y también sin conexión).
+  if (/^\/(vendor|fonts)\//.test(new URL(req.url).pathname)) {
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(keep)));
+    return;
+  }
+  e.respondWith(fetch(req).then(keep).catch(() => caches.match(req)));
 });
 
 // ── Avisos push (p. ej. «Luis ha terminado su entreno») ──
@@ -50,7 +53,8 @@ self.addEventListener("notificationclick", e => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || "/";
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
-    for (const c of cs) if ("focus" in c) return c.focus();
+    // App ya abierta: se le dice qué abrir (p. ej. el resumen del año) y se pone delante.
+    for (const c of cs) if ("focus" in c) { try { c.postMessage({ type: "kk-open", url }); } catch (_) {} return c.focus(); }
     return self.clients.openWindow(url);
   }));
 });
