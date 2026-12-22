@@ -319,7 +319,7 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 .book-grid{height:76vh;min-height:420px;}
 @supports (height:100dvh){.book-grid{height:76dvh;}}
 .book-emb{min-height:0 !important;flex:1 1 auto;padding:6px 6px 6px !important;border-radius:20px !important;}
-.book-emb .book-grid{height:auto !important;min-height:0 !important;flex:1 1 auto !important;overflow:hidden !important;padding:5px !important;gap:3px !important;grid-template-columns:30px repeat(var(--nd,5),minmax(0,1fr)) !important;border-radius:16px !important;}
+.book-emb .book-grid{height:auto !important;min-height:0 !important;flex:1 1 auto !important;overflow:hidden !important;padding:5px !important;gap:3px !important;grid-template-columns:36px repeat(var(--nd,5),minmax(0,1fr)) !important;border-radius:16px !important;}
 .book-emb .book-grid button{padding:2px !important;}
 .book-grid{overflow-y:auto;overscroll-behavior:contain;}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
@@ -12436,20 +12436,53 @@ function OpenTodayCard({open,client,hasAsig,plan,loadAll,notify}){
 // Columnas = días (L-V), filas = horas de clase. Toca para elegir y confirma abajo.
 // En híbrido, una última fila «🔓 Open» para los días que entrena por su cuenta.
 // Plazas de una hora: una línea por persona (nombre corto) y una vacía por hueco libre.
-function Seats({ppl,cap,st,wait,small}){
-  const n=Math.max(cap||0,ppl.length), many=n>5, shown=many?ppl.slice(0,4):ppl, free=Math.max(0,(cap||0)-ppl.length);
-  const dark=st==="sel", amb=st==="mopen", col=st==="mine"?"#fff":amb?"#1c1917":dark?"#c2410c":st==="full"?"rgba(255,255,255,.45)":"#fff";
+// «avail»: alto útil del hueco (px). Si no cabe todo (Inicio en el móvil, iPad en horizontal…),
+// primero se afinan las líneas y, si aun así no caben, salen los primeros nombres (tú siempre
+// el primero) y «+N» con el resto: ningún nombre se corta por arriba ni por abajo.
+// Ancho de un texto con la letra de la app (para recortar «Álvaro +4» a «Álva +4» si no cabe).
+const _twCache={}; let _twCtx=null;
+const textW=(txt,px)=>{ const k=px+"|"+txt; if(_twCache[k]!=null) return _twCache[k];
+  let w=txt.length*px*.62;
+  try{ if(!_twCtx) _twCtx=document.createElement("canvas").getContext("2d"); _twCtx.font=`800 ${px}px ${getComputedStyle(document.body).fontFamily}`; w=_twCtx.measureText(txt).width; }catch(e){}
+  return _twCache[k]=w; };
+function Seats({ppl:raw,cap,st,wait,small,avail,availW}){
+  const ppl=raw.some(p=>p.me)?[...raw].sort((a,b)=>(b.me?1:0)-(a.me?1:0)):raw; // tú, siempre el primero
+  const P=ppl.length, n=Math.max(cap||0,P), many=n>5, free=Math.max(0,(cap||0)-P), full=st==="full";
+  const dark=st==="sel", amb=st==="mopen", col=st==="mine"?"#fff":amb?"#1c1917":dark?"#c2410c":full?"rgba(255,255,255,.45)":"#fff";
   // Open (por su cuenta): en ámbar y con 🔓; ocupan plaza igual que los de la clase.
-  const oCol=st==="mine"?"#fff":amb?"#1c1917":dark?"#b45309":st==="full"?"rgba(252,211,77,.55)":"#fcd34d";
-  const line={fontSize:small?9:10,lineHeight:small?"11px":"13px",height:small?11:13,borderRadius:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textAlign:"center",fontWeight:800};
-  return <span aria-hidden="true" style={{display:"flex",flexDirection:"column",gap:2,width:"100%"}}>
-    {shown.map(pp=><span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...line,color:pp.me?(st==="mine"?"#fff":amb?"#1c1917":"#ff7a45"):pp.open?oCol:col,
-      background:pp.me?(st==="mine"||amb?"rgba(0,0,0,.18)":"rgba(255,122,69,.18)"):pp.open?(st==="mine"||amb?"rgba(0,0,0,.1)":dark?"rgba(245,158,11,.14)":"rgba(251,191,36,.12)"):(dark?"rgba(194,65,12,.1)":amb?"rgba(0,0,0,.08)":"rgba(255,255,255,.08)")}}>
-      {pp.open&&<span style={{fontSize:"0.8em"}}>🔓</span>}{pp.me?"Tú":pp.guest?"+1":String(pp.name).split(" ")[0].slice(0,6)}</span>)}
-    {many&&ppl.length>4&&<span style={{...line,color:col,opacity:.8}}>+{ppl.length-4}</span>}
-    {many?(free>0&&<span data-seat="libre" style={{...line,color:amb?"rgba(28,25,23,.7)":"rgba(255,255,255,.55)",border:`1px dashed ${amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.25)"}`,height:12,lineHeight:"11px"}}>{free} libre{free>1?"s":""}</span>)
-      :Array.from({length:free}).map((_,i)=><span key={"f"+i} data-seat="libre" style={{...line,height:12,border:`1px dashed ${dark?"rgba(194,65,12,.45)":st==="mine"?"rgba(255,255,255,.6)":amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.22)"}`,color:dark?"#c2410c":"rgba(255,255,255,.35)",fontSize:9,lineHeight:"10px"}}>{dark&&i===0?"＋ tú":""}</span>)}
-    {st==="full"&&<span style={{...line,fontSize:8.5,color:"rgba(255,255,255,.5)"}}>{wait?"⏳ en espera":"completa"}</span>}
+  const oCol=st==="mine"?"#fff":amb?"#1c1917":dark?"#b45309":full?"rgba(252,211,77,.55)":"#fcd34d";
+  // Con sitio de sobra: con más de 5 plazas, 4 nombres, «+N» y «N libres»; si no, una línea por plaza.
+  const want=many?Math.min(P,4):P, wantLines=want+(P>want?1:0)+(free>0?(many?1:free):0)+(full?1:0);
+  const fitAt=(h)=>avail==null?99:Math.max(1,Math.floor((avail+2)/(h+2))); // líneas de alto h (2 px entre líneas)
+  const sm=small||wantLines>fitAt(13), lh=sm?11:13, fh=sm?11:12;
+  // Si no cabe todo: «en espera» y las plazas libres tienen sitio guardado; los nombres que no
+  // caben pasan a «+N» (o «Ana +N» en una sola línea); «completa» solo si sobra sitio.
+  let L=fitAt(lh);
+  const waitLine=full&&wait&&L>=2; if(waitLine) L--;
+  const freeRes=free>0&&L>=2?1:0, B=L-freeRes;
+  let names=Math.min(P,want,B), plus=P-names;
+  if(plus>0&&names>=B){ names=B-1; plus=P-names; }
+  const combo=plus>0&&names===0;
+  let left=B-names-(plus>0?1:0)+freeRes;
+  let freeLines=0, freeSum=false;
+  if(free>0&&left>0){ if(!many&&free<=left){ freeLines=free; left-=free; } else { freeSum=true; left--; } }
+  const fullLine=full&&!waitLine&&left>0;
+  const nm=(pp)=>pp.me?"Tú":pp.guest?"+1":String(pp.name).split(" ")[0].slice(0,6);
+  let comboName=combo?nm(ppl[0]):"";
+  if(combo&&P>1&&availW&&!ppl[0].me&&!ppl[0].guest){ const px=sm?9:10, room=availW-4-2-textW("+"+(P-1),px)-(ppl[0].open?px:0);
+    while(comboName.length>2&&textW(comboName,px)>room) comboName=comboName.slice(0,-1); }
+  const line={fontSize:sm?9:10,lineHeight:lh+"px",height:lh,flexShrink:0,borderRadius:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textAlign:"center",fontWeight:800};
+  const look=(pp)=>({color:pp.me?(st==="mine"?"#fff":amb?"#1c1917":"#ff7a45"):pp.open?oCol:col,
+    background:pp.me?(st==="mine"||amb?"rgba(0,0,0,.18)":"rgba(255,122,69,.18)"):pp.open?(st==="mine"||amb?"rgba(0,0,0,.1)":dark?"rgba(245,158,11,.14)":"rgba(251,191,36,.12)"):(dark?"rgba(194,65,12,.1)":amb?"rgba(0,0,0,.08)":"rgba(255,255,255,.08)")});
+  return <span aria-hidden="true" data-seats={names+(plus>0?1:0)+freeLines+(freeSum?1:0)+(waitLine?1:0)+(fullLine?1:0)} style={{display:"flex",flexDirection:"column",gap:2,width:"100%"}}>
+    {ppl.slice(0,names).map(pp=><span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...line,...look(pp)}}>
+      {pp.open&&<span style={{fontSize:"0.8em"}}>🔓</span>}{nm(pp)}</span>)}
+    {combo?<span data-seat={ppl[0].me?"tu":"p"} data-open={ppl[0].open?"1":undefined} style={{...line,...look(ppl[0]),display:"flex",justifyContent:"center",gap:2,padding:"0 2px"}}>
+      <span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{ppl[0].open&&<span style={{fontSize:"0.8em"}}>🔓</span>}{comboName}</span>{P>1&&<span style={{flexShrink:0,opacity:.85}}>+{P-1}</span>}</span>
+      :plus>0&&<span data-seat="mas" style={{...line,color:col,opacity:.8}}>+{plus}</span>}
+    {freeSum&&<span data-seat="libre" style={{...line,color:dark?"#c2410c":amb?"rgba(28,25,23,.7)":"rgba(255,255,255,.55)",border:`1px dashed ${dark?"rgba(194,65,12,.45)":amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.25)"}`,height:fh,lineHeight:(fh-1)+"px"}}>{dark?"＋ tú":`${free} libre${free>1?"s":""}`}</span>}
+    {Array.from({length:freeLines}).map((_,i)=><span key={"f"+i} data-seat="libre" style={{...line,height:fh,border:`1px dashed ${dark?"rgba(194,65,12,.45)":st==="mine"?"rgba(255,255,255,.6)":amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.22)"}`,color:dark?"#c2410c":"rgba(255,255,255,.35)",fontSize:9,lineHeight:(fh-2)+"px"}}>{dark&&i===0?"＋ tú":""}</span>)}
+    {(waitLine||fullLine)&&<span style={{...line,fontSize:sm?8:8.5,color:"rgba(255,255,255,.5)"}}>{wait?"⏳ en espera":"completa"}</span>}
   </span>;
 }
 function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist, config, opens, allOpens, hybrid, loadAll, notify, saving, setSaving, streak, embedded, focus, onFocusDone}) {
@@ -12546,6 +12579,15 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   const gridRef=React.useRef(null), ghostRef=React.useRef(null), dragRef=React.useRef(null), noClick=React.useRef(0), live=React.useRef({});
   live.current={moveWhy,notify};
   React.useEffect(()=>()=>{ const st=dragRef.current; if(st&&st.stop) st.stop(); },[]);
+  // Alto útil de los huecos del cuadro (todos miden lo mismo): «Seats» enseña solo las líneas que caben.
+  const [cellAvail,setCellAvail]=React.useState(null);
+  React.useLayoutEffect(()=>{ const g=gridRef.current; if(!g) return;
+    const calc=()=>{ const c=g.querySelector("[data-cell]"); if(!c) return; const cs=getComputedStyle(c);
+      const h=Math.floor(c.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0)), w=Math.floor(c.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0));
+      if(h>0&&w>0) setCellAvail(x=>x&&x.h===h&&x.w===w?x:{h,w}); };
+    calc(); let ro=null;
+    if(typeof ResizeObserver!=="undefined"){ ro=new ResizeObserver(calc); ro.observe(g); const c=g.querySelector("[data-cell]"); if(c) ro.observe(c); } else window.addEventListener("resize",calc);
+    return ()=>{ if(ro) ro.disconnect(); else window.removeEventListener("resize",calc); }; },[wk,rows.length,days.length,hybrid]);
   const dragStart=(e,m)=>{
     if(saving||dragRef.current||(e.pointerType==="mouse"&&e.button!==0)) return;
     // Sin «captura» del dedo: así se sabe qué hay debajo aunque cambie la semana.
@@ -12685,7 +12727,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
         <div style={{flex:1,textAlign:"center",fontSize:15,fontWeight:800}}>{lbl}</div>
         <button type="button" aria-label="Semana siguiente" data-wknav="1" onClick={()=>setWk(addDays(wk,7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:"#fff",fontSize:18,cursor:"pointer",fontFamily:"inherit",...navDrag(1)}}>›</button>
       </div>
-      <div ref={gridRef} className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",userSelect:"none",WebkitUserSelect:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(30px,40px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
+      <div ref={gridRef} className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",userSelect:"none",WebkitUserSelect:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(36px,42px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
         <div/>
         {/* Cabecera de días con «pista» de los días con clase (como una racha) */}
         {days.map((d,i)=>{ const x=new Date(d+"T12:00:00"), t=d===TODAY, on=hasMine(d), prev=i>0&&hasMine(days[i-1]), next=i<days.length-1&&hasMine(days[i+1]); return(
@@ -12716,7 +12758,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             return <button key={k} type="button" data-cell={k} data-mvtarget={mvTarget?"1":undefined} data-drag={canDrag?"1":undefined} data-dropto={dropTo?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)}
               onPointerDown={canDrag?(e)=>dragStart(e,m):undefined} onContextMenu={canDrag?(e)=>e.preventDefault():undefined} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
               style={{...cellBase,...sty,cursor:st==="off"?"default":canDrag?(drag?"grabbing":"grab"):"pointer",...(canDrag?{touchAction:"none",WebkitTouchCallout:"none"}:{}),...(drag&&st==="off"?{pointerEvents:"none"}:{})}}>
-              {st!=="off"&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760}/>}
+              {st!=="off"&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760} avail={cellAvail&&cellAvail.h} availW={cellAvail&&cellAvail.w}/>}
             </button>; })}
         </React.Fragment>))}
         {hybrid&&<>
