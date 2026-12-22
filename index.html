@@ -12453,8 +12453,11 @@ function Seats({ppl:raw,cap,st,wait,small,avail,availW}){
   const oCol=st==="mine"?"#fff":amb?"#1c1917":dark?"#b45309":full?"rgba(252,211,77,.55)":"#fcd34d";
   // Con sitio de sobra: con más de 5 plazas, 4 nombres, «+N» y «N libres»; si no, una línea por plaza.
   const want=many?Math.min(P,4):P, wantLines=want+(P>want?1:0)+(free>0?(many?1:free):0)+(full?1:0);
+  // Hueco minúsculo (móvil girado en horizontal): sin texto, ya lo dice el color del hueco y al tocarlo sale quién va.
+  if(avail!=null&&avail<8) return null;
+  const tiny=avail!=null&&avail<11;
   const fitAt=(h)=>avail==null?99:Math.max(1,Math.floor((avail+2)/(h+2))); // líneas de alto h (2 px entre líneas)
-  const sm=small||wantLines>fitAt(13), lh=sm?11:13, fh=sm?11:12;
+  const sm=small||tiny||wantLines>fitAt(13), lh=tiny?avail:sm?11:13, fh=tiny?avail:sm?11:12;
   // Si no cabe todo: «en espera» y las plazas libres tienen sitio guardado; los nombres que no
   // caben pasan a «+N» (o «Ana +N» en una sola línea); «completa» solo si sobra sitio.
   let L=fitAt(lh);
@@ -12469,9 +12472,9 @@ function Seats({ppl:raw,cap,st,wait,small,avail,availW}){
   const fullLine=full&&!waitLine&&left>0;
   const nm=(pp)=>pp.me?"Tú":pp.guest?"+1":String(pp.name).split(" ")[0].slice(0,6);
   let comboName=combo?nm(ppl[0]):"";
-  if(combo&&P>1&&availW&&!ppl[0].me&&!ppl[0].guest){ const px=sm?9:10, room=availW-4-2-textW("+"+(P-1),px)-(ppl[0].open?px:0);
+  if(combo&&P>1&&availW&&!ppl[0].me&&!ppl[0].guest){ const px=tiny?8:sm?9:10, room=availW-4-2-textW("+"+(P-1),px)-(ppl[0].open?px:0);
     while(comboName.length>2&&textW(comboName,px)>room) comboName=comboName.slice(0,-1); }
-  const line={fontSize:sm?9:10,lineHeight:lh+"px",height:lh,flexShrink:0,borderRadius:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textAlign:"center",fontWeight:800};
+  const line={fontSize:tiny?8:sm?9:10,lineHeight:lh+"px",height:lh,flexShrink:0,borderRadius:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textAlign:"center",fontWeight:800};
   const look=(pp)=>({color:pp.me?(st==="mine"?"#fff":amb?"#1c1917":"#ff7a45"):pp.open?oCol:col,
     background:pp.me?(st==="mine"||amb?"rgba(0,0,0,.18)":"rgba(255,122,69,.18)"):pp.open?(st==="mine"||amb?"rgba(0,0,0,.1)":dark?"rgba(245,158,11,.14)":"rgba(251,191,36,.12)"):(dark?"rgba(194,65,12,.1)":amb?"rgba(0,0,0,.08)":"rgba(255,255,255,.08)")});
   return <span aria-hidden="true" data-seats={names+(plus>0?1:0)+freeLines+(freeSum?1:0)+(waitLine?1:0)+(fullLine?1:0)} style={{display:"flex",flexDirection:"column",gap:2,width:"100%"}}>
