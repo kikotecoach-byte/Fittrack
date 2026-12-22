@@ -9614,6 +9614,12 @@ function PathologiesModal({client,leads,saving,onSave,onClose}){
       </div>
     </div>);
 }
+// Código de acceso al azar (botón 🎲): 6 caracteres, sin los que se confunden (0/O, 1/I),
+// y distinto de los que ya tienen los clientes que se le pasan.
+const ACCESS_ABC="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const randomCode=(taken)=>{ const used=new Set((taken||[]).map(c=>String(c.code||"").toUpperCase())); let k="";
+  for(let i=0;i<20;i++){ const r=new Uint32Array(6); crypto.getRandomValues(r); k=[...r].map(x=>ACCESS_ABC[x%ACCESS_ABC.length]).join(""); if(!used.has(k)) break; }
+  return k; };
 function EditClientModal({client,clients,saving,lead,onValoracion,onSave,onClose}){
   const [f,setF]=React.useState(()=>({name:client.name||"",phone:client.phone||"",email:client.email||"",code:String(client.code||""),color:client.color||COLORS[0],
     goal:client.goal||"salud",level:levelOf(client),train_days:parseDays(client.train_days).length?parseDays(client.train_days):[1,3,5],welcome_msg:client.welcome_msg||"",notes:client.notes||"",profile:{...profileOf(client)}}));
@@ -9645,7 +9651,15 @@ function EditClientModal({client,clients,saving,lead,onValoracion,onSave,onClose
           <div style={{gridColumn:"1 / -1"}}>{inp("name","NOMBRE COMPLETO *","María García")}</div>
           {inp("phone","TELÉFONO (WhatsApp)","34600000000","tel")}
           {inp("email","EMAIL","cliente@email.com","email")}
-          <div>{inp("code","CÓDIGO DE ACCESO","AB12CD")}{codeChanged&&activated&&<div style={{fontSize:10,color:"#b45309",marginTop:3}}>Entrará con el código nuevo (el anterior deja de valer).</div>}</div>
+          <div><span className="lbl">CÓDIGO DE ACCESO</span>
+            <div style={{display:"flex",gap:6}}>
+              <input type="text" className="inp" placeholder="AB12CD" value={f.code} maxLength={8} data-editcode style={{minWidth:0,flex:1}}
+                onChange={e=>set("code",e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,""))}/>
+              <button type="button" className="btn ghost" data-gencode title="Generar un código nuevo" aria-label="Generar un código nuevo"
+                style={{padding:"0 12px",fontSize:16,flexShrink:0}} onClick={()=>set("code",randomCode(clients))}>🎲</button>
+            </div>
+            {f.code.length>0&&f.code.length<6&&<div data-codeshort style={{fontSize:10,color:"#b45309",marginTop:3}}>Código corto: mejor de 6 o más (🎲 te crea uno).</div>}
+            {codeChanged&&activated&&<div data-codenew style={{fontSize:10,color:"#b45309",marginTop:3}}>Entrará con el código nuevo (el anterior deja de valer).</div>}</div>
           <div><span className="lbl">COLOR</span><div style={{display:"flex",gap:5,flexWrap:"wrap",paddingTop:4}}>{COLORS.map(c=><button key={c} type="button" onClick={()=>set("color",c)} title={c} style={{width:26,height:26,borderRadius:"50%",background:c,cursor:"pointer",border:f.color===c?"3px solid #0f172a":"2px solid #fff",boxShadow:"0 0 0 1px #dbe2ec"}}/>)}</div></div>
         </div>
         {sec("ENTRENAMIENTO")}
@@ -9884,7 +9898,7 @@ function ClientModal({nc,setNc,onSave,onClose}) {
                 <input type={f.t} className={`inp${f.mono?" mono":""}`} placeholder={f.p} maxLength={f.k==="code"?8:undefined}
                   value={nc[f.k]} onChange={e=>setNc(c=>({...c,[f.k]:f.k==="code"?e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,""):e.target.value}))}
                   style={f.mono?{letterSpacing:6,fontSize:20,textAlign:"center"}:{}}/>
-                {f.k==="code"&&<button type="button" className="btn ghost" title="Generar código" style={{padding:"0 12px",fontSize:16}} onClick={()=>{ const A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const r=new Uint32Array(6); crypto.getRandomValues(r); setNc(c=>({...c,code:[...r].map(x=>A[x%A.length]).join("")})); }}>🎲</button>}
+                {f.k==="code"&&<button type="button" className="btn ghost" title="Generar código" style={{padding:"0 12px",fontSize:16}} onClick={()=>setNc(c=>({...c,code:randomCode()}))}>🎲</button>}
               </div>
             </div>
           ))}
