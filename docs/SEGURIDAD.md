@@ -72,8 +72,17 @@ En la versión publicada (sin hacer nada):
 - **React, ReactDOM y Supabase** se sirven desde la propia web con la versión exacta (antes, Supabase venía de otra web en la última versión que hubiera). Las **letras** también: ya no se pide nada a Google al abrir la app.
 - Ya no se publican `docs/` (SQL y estas notas) ni el código de los avisos (`supabase/`).
 
+### Paso 5 — fotos de progreso privadas y códigos largos
+SQL Editor: ejecuta `docs/fotos-privadas.sql` (se puede repetir). Al final sale una tabla de comprobación.
+- **Fotos de progreso**: van a un almacén **privado** («progreso»). Ni con el enlace se ven: la app pide para cada foto un enlace que caduca a las pocas horas, y solo pueden pedirlo el coach y el propio atleta.
+- Las fotos antiguas las **mueve sola la app del coach** al abrirla (sale «🔒 N fotos de progreso pasadas al almacén privado»). Si algo se corta, lo retoma la próxima vez; la fila 4 de la comprobación debe acabar en 0.
+- Mientras no se ejecute el SQL, la app sigue subiendo las fotos como antes (no se rompe nada).
+
+En la app (sin SQL):
+- **Códigos de acceso cortos** (menos de 6 letras): en *Clientes* sale un aviso con «🎲 Cambiar los N». Pone a cada uno un código de 6 letras al azar (sin 0/O ni 1/I) y abre *WhatsApp masivo* en «🔑 Código nuevo» con el mensaje de cada uno ya escrito (`{codigo}`). Quien tiene la app abierta sigue dentro; el código nuevo solo le hace falta para volver a entrar. El aviso «avisados N/M» queda en *Clientes* hasta que se lo mandas a todos.
+
 ## Lo que queda por mejorar (opcional)
 - Pon el repositorio de GitHub en **privado**. Su historial antiguo guarda datos del primer acceso de coach (anterior a Supabase): si reutilizas aquellas contraseñas en otro sitio o en tu cuenta de Supabase, cámbialas.
-- Las fotos ya subidas se abren con su enlace directo (largo e imposible de adivinar). Para que ni con el enlace se vean, habría que pasar el almacenamiento a privado con enlaces temporales.
+- Las fotos de la **comunidad** y las de **perfil** siguen en almacenes públicos (las ven todos los miembros; con el enlace directo, cualquiera). Las de progreso ya son privadas desde el paso 5.
 - Las reglas del bono se comprueban en la app (el aforo y las reservas ya los revisa el servidor desde el paso 3).
 - Los logros (XP) los apunta la app del propio atleta: alguien con conocimientos técnicos podría darse XP de más (solo a sí mismo).

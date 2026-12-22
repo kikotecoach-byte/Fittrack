@@ -1847,6 +1847,32 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const leadOf = (c) => (leads||[]).filter(l=>l.converted_client_id===c.id).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0]||null;
   // pre: valoración que se abre directamente (p. ej. la del mapa corporal); los clics no cuentan.
   const openValoracion = (c,pre) => { setLeadsClient(c); setLeadsSel(pre&&pre.id&&!pre.nativeEvent?pre:null); setShowLeads(true); };
+  // Códigos cortos: cambiarlos todos de golpe (🎲, 6 letras, distintos) y mandar el nuevo por WhatsApp.
+  const shortCodes = React.useMemo(()=>(allClients||[]).filter(isShortCode),[allClients]);
+  const [newCodes,setNewCodes] = React.useState(readNewCodes);
+  const [bulkWAGroup,setBulkWAGroup] = React.useState(null);
+  const openCodesWA = () => { setBulkWAGroup("codes"); setShowBulkWA(true); };
+  const renewShortCodes = async () => {
+    const list=shortCodes; if(!list.length||saving) return;
+    const baja=list.filter(isBaja).length, n=list.length, s=n>1?"s":"";
+    if(!window.confirm(`Se pondrá un código nuevo de 6 letras a ${n} cliente${s}${baja?` (${baja} de baja)`:""}.\n\n· Quien ya tiene la app abierta sigue dentro.\n· Para volver a entrar necesitará su código nuevo: después te abro WhatsApp para mandárselo a cada uno.\n\n¿Cambiar ${n} código${s}?`)) return;
+    const ok=[]; let fail=0;
+    await w(async()=>{
+      const taken=[...(allClients||[])];
+      for(const c of list){ const code=randomCode(taken); taken.push({code});
+        const {error}=await sb.from("clients").update({code}).eq("id",c.id);
+        if(error) fail++; else ok.push(c.id); }
+      // Si quedaba otra tanda sin avisar a todos, se juntan (no se pierde a quién faltaba mandárselo).
+      if(ok.length){ const prev=readNewCodes(), pend=prev&&prev.ids.some(id=>!codesWaDone(prev).has(id));
+        const nc=pend?{at:prev.at,ids:[...new Set([...prev.ids,...ok])]}:{at:new Date().toISOString(),ids:ok};
+        try{ localStorage.setItem(NEWCODES_KEY,JSON.stringify(nc)); }catch(e){} setNewCodes(nc); }
+    });
+    notify(fail?`🔑 ${ok.length} código${ok.length===1?"":"s"} nuevo${ok.length===1?"":"s"} · ${fail} no se pudieron cambiar`:`🔑 ${ok.length} código${ok.length===1?"":"s"} nuevo${ok.length===1?"":"s"}. Ahora mándaselos por WhatsApp.`,fail?"err":undefined);
+    if(ok.length&&ok.some(id=>clients.some(c=>c.id===id))) openCodesWA();
+  };
+  // Fotos de progreso antiguas → almacén privado: sola, unos segundos después de abrir (ver migrateProgressPhotos).
+  React.useEffect(()=>{ const t=setTimeout(()=>migrateProgressPhotos(notify),4000); return ()=>clearTimeout(t); },[]);
+  const dropNewCodes = () => { try{ localStorage.removeItem(codesWaKey(newCodes)); localStorage.removeItem(NEWCODES_KEY); }catch(e){} setNewCodes(null); };
   const saveClientData = (client, f, {codeChanged,activated}) => w(async()=>{
     const base={name:f.name.trim(),phone:f.phone.trim()||null,email:f.email.trim()||null,code:f.code,color:f.color,goal:f.goal,welcome_msg:f.welcome_msg,notes:f.notes,
       train_days:(f.train_days||[]).join(","),days_week:(f.train_days&&f.train_days.length)||client.days_week||3};
@@ -2871,6 +2897,23 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
                 {[["clients","Clientes",clients.length],["check","Activos",act]].map(([ic,l,v])=><div key={l} className="card" style={{padding:"11px 13px",display:"flex",alignItems:"center",gap:10}}>
                   <Ico k={ic} size={28}/><div><div style={{fontSize:22,fontWeight:800,color:"#0f172a",lineHeight:1.1}}>{v}</div><div style={{fontSize:11,color:"#64748b",fontWeight:600}}>{l}</div></div></div>)}
               </div>); })()}
+            {(()=>{ // 🔑 Códigos cortos → cambiarlos todos; después, quién falta por recibir el nuevo por WhatsApp.
+              const box={display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:14,maxWidth:420,background:"#fffbeb",border:"1px solid #fde68a",borderRadius:12,padding:"10px 12px"};
+              const txt={flex:"1 1 190px",minWidth:0,fontSize:12,color:"#78350f",lineHeight:1.4};
+              if(shortCodes.length){ const n=shortCodes.length; return(
+                <div data-codesnote="short" style={box}>
+                  <div style={txt}><b>🔑 {n} código{n>1?"s":""} de acceso corto{n>1?"s":""}</b> (menos de 6 letras). Se pueden adivinar probando; con 6 letras al azar, no.</div>
+                  <button type="button" className="btn sky" data-renewcodes="1" disabled={saving} onClick={renewShortCodes} style={{flexShrink:0,fontWeight:800}}>🎲 Cambiar {n>1?`los ${n}`:"el código"}</button>
+                </div>); }
+              if(!newCodes) return null;
+              const ids=newCodes.ids.filter(id=>clients.some(c=>c.id===id)); if(!ids.length) return null;
+              const done=codesWaDone(newCodes), hechos=ids.filter(id=>done.has(id)).length; if(hechos>=ids.length) return null;
+              return(
+                <div data-codesnote="wa" style={box}>
+                  <div style={txt}><b>🔑 Códigos nuevos</b> · avisados {hechos}/{ids.length}. Mándale a cada uno su código por WhatsApp.</div>
+                  <button type="button" className="btn wa" data-codeswa="1" onClick={openCodesWA} style={{flexShrink:0,fontWeight:800}}>📱 Mandar</button>
+                  <button type="button" className="btn ghost" aria-label="Quitar este aviso" title="Quitar este aviso" onClick={()=>{ if(window.confirm("¿Quitar el aviso? La lista de a quién falta mandar el código nuevo se borra de este móvil.")) dropNewCodes(); }} style={{flexShrink:0,padding:"6px 10px"}}>✕</button>
+                </div>); })()}
             <div data-clisearch="1" style={{position:"relative",marginBottom:12,maxWidth:420}}>
               <span aria-hidden="true" style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",fontSize:15,opacity:.7,pointerEvents:"none"}}>🔍</span>
               <input type="text" inputMode="search" enterKeyHint="search" autoComplete="off" className="inp cliq" aria-label="Buscar cliente" placeholder="Buscar cliente: nombre, código o teléfono"
@@ -3771,7 +3814,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         onClose={()=>setClassView(null)}/>}
       {waClient&&<WAModal client={waClient} onClose={()=>setWaClient(null)} notify={notify}/>}
       {showVacation&&<VacationModal onSave={blockVacation} onClose={()=>setShowVacation(false)}/>}
-      {showBulkWA&&<BulkWAModal clients={clients} sessions={sessions} onClose={()=>setShowBulkWA(false)} notify={notify}/>}
+      {showBulkWA&&<BulkWAModal clients={clients} sessions={sessions} initial={bulkWAGroup} newCodes={newCodes} onClose={()=>{ setShowBulkWA(false); setBulkWAGroup(null); }} notify={notify}/>}
       {showSched&&<ScheduleModal config={config} onSave={saveConfig} onClose={()=>setShowSched(false)}/>}
       {sessMenu&&(()=>{ const sm=sessMenu, ss=sessions.find(x=>x.id===sm.sess.id)||sm.sess, c=allClients.find(x=>x.id===ss.client_id);
         if(!c) return null;
@@ -4284,10 +4327,37 @@ function MeasuresModal({client,progress,loadAll,notify,onClose}){
 }
 
 // ── FOTOS DE PROGRESO (coach y cliente) + comparador antes / después ──────
+// Desde docs/fotos-privadas.sql van al almacén PRIVADO «progreso» (<id del cliente>/<hora>.jpg): en
+// client_photos.url se guarda «progreso:<ruta>» y para verlas se pide un enlace firmado que caduca.
+// Solo pueden pedirlo el coach y el propio atleta. Sin ese SQL (no existe el almacén) se sigue como
+// antes, en el público avatars/fotos/…, y la app del coach las pasa al privado en cuanto existe.
+const PHOTO_BUCKET="progreso", PHOTO_REF="progreso:", PHOTO_SIGN_S=6*3600;
+const photoPath=(u)=>{ const s=String(u||""); return s.startsWith(PHOTO_REF)?s.slice(PHOTO_REF.length):null; };
+const LEGACY_PHOTO_RE=/\/storage\/v1\/object\/public\/avatars\/(fotos\/[^?#]+)/;
+const legacyPhotoPath=(u)=>{ const m=String(u||"").match(LEGACY_PHOTO_RE); if(!m) return null; try{ return decodeURIComponent(m[1]); }catch(e){ return m[1]; } };
+const noBucket=(e)=>/bucket not found/i.test(String((e&&(e.message||e.error))||e||""));
+const photoVault={off:false};   // true = aún no existe el almacén privado (SQL sin ejecutar)
+const _photoSigned=new Map();   // ruta → {url, at}: el mismo enlace mientras vale (el navegador lo reaprovecha)
+async function signPhotos(rows){
+  const fresh=Date.now()-(PHOTO_SIGN_S-3600)*1000; // se renueva con una hora de margen
+  const need=[...new Set(rows.map(r=>photoPath(r.url)).filter(p=>p&&!((_photoSigned.get(p)||{}).at>fresh)))];
+  for(let i=0;i<need.length;i+=100){ const chunk=need.slice(i,i+100);
+    try{ const {data,error}=await sb.storage.from(PHOTO_BUCKET).createSignedUrls(chunk,PHOTO_SIGN_S);
+      if(!error) (data||[]).forEach((d,k)=>{ const path=(d&&d.path)||chunk[k]; if(d&&d.signedUrl) _photoSigned.set(path,{url:d.signedUrl,at:Date.now()}); }); }catch(e){} }
+  return rows.map(r=>{ const path=photoPath(r.url); if(!path) return r; const s=_photoSigned.get(path); return {...r,ref:r.url,url:s?s.url:null}; });
+}
+// Foto de progreso; si no se pudo abrir el enlace (sin conexión, sin permiso), un hueco con candado.
+const PhotoImg=({p,alt,style})=>p&&p.url?<img src={p.url} alt={alt||""} style={style}/>
+  :<div data-photolock="1" style={{...style,display:"flex",alignItems:"center",justifyContent:"center",background:"#e2e8f0",color:"#64748b",fontSize:11,fontWeight:700,textAlign:"center"}}>🔒 No se pudo abrir</div>;
 function useClientPhotos(clientId){
   const [photos,setPhotos]=React.useState([]);
   const [ok,setOk]=React.useState(true);
-  const load=React.useCallback(async()=>{ if(!clientId) return; const {data,error}=await sb.from("client_photos").select("*").eq("client_id",clientId).order("taken_on",{ascending:true}); if(error) setOk(false); else setPhotos((data||[]).filter(p=>p.client_id===clientId).sort((a,b)=>String(a.taken_on||"").localeCompare(String(b.taken_on||"")))); },[clientId]);
+  const seq=React.useRef(0);
+  const load=React.useCallback(async()=>{ if(!clientId) return; const my=++seq.current;
+    const {data,error}=await sb.from("client_photos").select("*").eq("client_id",clientId).order("taken_on",{ascending:true});
+    if(error){ if(my===seq.current) setOk(false); return; }
+    const rows=await signPhotos((data||[]).filter(p=>p.client_id===clientId).sort((a,b)=>String(a.taken_on||"").localeCompare(String(b.taken_on||""))));
+    if(my===seq.current) setPhotos(rows); },[clientId]);
   React.useEffect(()=>{ load(); window.addEventListener("kk-photos",load); return ()=>window.removeEventListener("kk-photos",load); },[load]);
   return {photos,load,ok};
 }
@@ -4344,15 +4414,19 @@ const uploadErrMsg = (err) => { const m=String((err&&(err.message||err.error||er
   if(/row-level security|unauthorized|not allowed|permission|403/i.test(m)) return "Supabase no deja subir esta foto (falta un permiso). Coach: ejecuta docs/seguridad-4.sql en Supabase.";
   if(/fetch|network|failed/i.test(m)) return "Sin conexión al subir la foto. Revisa internet y vuelve a intentarlo.";
   return "No se pudo subir la foto: "+m; };
+// Sube una imagen ya preparada (prepImage). Devuelve {path} o {error}.
+async function putImage(bucket, pathNoExt, prep){
+  const path=`${pathNoExt}.${prep.ext}`;
+  const {error}=await sb.storage.from(bucket).upload(path,prep.blob,{upsert:true,contentType:prep.type,cacheControl:"3600"});
+  return error?{error}:{path};
+}
 // Sube una imagen al bucket indicado y devuelve su URL pública (o null avisando el motivo).
 async function uploadImage(bucket, pathNoExt, file, notify){
   const prep=await prepImage(file);
   if(!prep){ notify&&notify(PHOTO_OPEN_ERR,"err"); return null; }
-  const {blob,ext,type}=prep;
-  const path=`${pathNoExt}.${ext}`;
-  const {error}=await sb.storage.from(bucket).upload(path,blob,{upsert:true,contentType:type,cacheControl:"3600"});
-  if(error){ notify&&notify(uploadErrMsg(error),"err"); return null; }
-  const {data}=sb.storage.from(bucket).getPublicUrl(path);
+  const r=await putImage(bucket,pathNoExt,prep);
+  if(r.error){ notify&&notify(uploadErrMsg(r.error),"err"); return null; }
+  const {data}=sb.storage.from(bucket).getPublicUrl(r.path);
   return data&&data.publicUrl;
 }
 
@@ -4363,13 +4437,60 @@ const poseOf = (p) => { if(p&&p.pose&&POSE_LABEL[p.pose]) return p.pose; const n
   return /frente|frontal/i.test(n)?"frente":/perfil|lateral|lado/i.test(n)?"perfil":/espalda|detr[aá]s/i.test(n)?"espalda":"otra"; };
 async function uploadClientPhoto(clientId,file,opts,notify){
   const o=typeof opts==="string"?{note:opts}:(opts||{});
-  const url=await uploadImage("avatars",`fotos/${clientId}/${Date.now()}`,file,notify);
-  if(!url) return false;
+  const prep=await prepImage(file);
+  if(!prep){ notify&&notify(PHOTO_OPEN_ERR,"err"); return false; }
+  const ts=Date.now(); let url=null, priv=null;
+  if(!photoVault.off){ const r=await putImage(PHOTO_BUCKET,`${clientId}/${ts}`,prep); // privado: solo el coach y el atleta
+    if(r.path){ priv=r.path; url=PHOTO_REF+r.path; }
+    else if(noBucket(r.error)) photoVault.off=true; // aún sin docs/fotos-privadas.sql: como antes
+    else { notify&&notify(uploadErrMsg(r.error),"err"); return false; } }
+  if(!url){ const r=await putImage("avatars",`fotos/${clientId}/${ts}`,prep);
+    if(r.error){ notify&&notify(uploadErrMsg(r.error),"err"); return false; }
+    const {data}=sb.storage.from("avatars").getPublicUrl(r.path); url=data&&data.publicUrl; }
   const row={client_id:clientId,url,taken_on:o.date||TODAY,note:o.note||"",pose:o.pose||null};
   let {error}=await sb.from("client_photos").insert(row);
   if(error&&/pose/i.test(error.message||"")){ const {pose,...rest}=row; const r2=await sb.from("client_photos").insert({...rest,note:[POSE_LABEL[pose]||"",rest.note].filter(Boolean).join(" · ")}); error=r2.error; }
-  if(error){ notify&&notify(/does not exist|relation|schema cache/i.test(error.message||"")?"Falta la tabla de fotos en Supabase. Ejecuta docs/fotos-storage.sql.":"La foto se subió pero no se pudo guardar: "+error.message,"err"); return false; }
+  if(error){ if(priv) sb.storage.from(PHOTO_BUCKET).remove([priv]).catch(()=>{}); // sin fila, el archivo sobra
+    const m=error.message||"";
+    // (la regla rechazada también dice «new row for relation…»: se mira antes que «falta la tabla»)
+    notify&&notify(/foto_propia|check constraint/i.test(m)?"Supabase aún no acepta fotos privadas. Coach: ejecuta docs/fotos-privadas.sql entero."
+      :/does not exist|relation|schema cache/i.test(m)?"Falta la tabla de fotos en Supabase. Ejecuta docs/fotos-storage.sql.":"La foto se subió pero no se pudo guardar: "+m,"err"); return false; }
   return true;
+}
+// Borra el archivo de una foto de progreso (privada o del almacén público antiguo) tras borrar su fila.
+const removePhotoFile=(p)=>{ const ref=(p&&(p.ref||p.url))||"", priv=photoPath(ref), old=legacyPhotoPath(ref);
+  if(priv) return sb.storage.from(PHOTO_BUCKET).remove([priv]).catch(()=>{});
+  if(old) return sb.storage.from("avatars").remove([old]).catch(()=>{}); };
+// Fotos de progreso antiguas (almacén público avatars/fotos/…) → almacén privado. Lo hace la app del
+// coach sola al abrirse; si se corta a medias, lo retoma la próxima vez. Sin el SQL no hace nada.
+let _photoMigrating=false;
+async function migrateProgressPhotos(notify){
+  if(_photoMigrating||photoVault.off) return null; _photoMigrating=true;
+  try{
+    const {data,error}=await sb.from("client_photos").select("id,client_id,url").like("url","%/object/public/avatars/fotos/%").limit(1000);
+    if(error||!data||!data.length) return null;
+    // Al azar: una foto que no se puede mover (archivo borrado a mano) no bloquea siempre a las demás.
+    const queue=data.filter(r=>legacyPhotoPath(r.url)&&r.client_id!=null).map(r=>[Math.random(),r]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
+    let moved=0, failed=0, stop="";
+    const one=async(r)=>{ const from=legacyPhotoPath(r.url), to=`${r.client_id}/${from.split("/").pop()}`;
+      const mv=await sb.storage.from("avatars").move(from,to,{destinationBucket:PHOTO_BUCKET});
+      if(mv.error){ if(noBucket(mv.error)){ photoVault.off=true; stop="bucket"; return false; }
+        // ¿Ya se movió en una vuelta anterior que se cortó? Si está en el privado, solo falta la fila.
+        const s=await sb.storage.from(PHOTO_BUCKET).createSignedUrls([to],60).catch(()=>({}));
+        if(!(s&&!s.error&&s.data&&s.data[0]&&s.data[0].signedUrl)){ failed++; return false; } }
+      const up=await sb.from("client_photos").update({url:PHOTO_REF+to}).eq("id",r.id);
+      if(up.error){ failed++; stop="row"; // la fila no acepta la ruta nueva: la foto vuelve a su sitio para no perderla
+        if(!mv.error) await sb.storage.from(PHOTO_BUCKET).move(to,from,{destinationBucket:"avatars"}).catch(()=>{}); return false; }
+      moved++; return true; };
+    // De una en una hasta que salga bien la primera: sin el SQL (Supabase no deja moverlas) se para a los 3 fallos.
+    let probe=0; while(queue.length&&!stop&&!moved){ if(!(await one(queue.shift()))&&++probe>=3) stop="probe"; }
+    const worker=async()=>{ while(queue.length&&!stop) await one(queue.shift()); };
+    if(!stop) await Promise.all([worker(),worker(),worker()]);
+    if(moved){ window.dispatchEvent(new Event("kk-photos"));
+      notify&&notify(`🔒 ${moved} foto${moved>1?"s":""} de progreso pasada${moved>1?"s":""} al almacén privado${failed?` · ${failed} pendiente${failed>1?"s":""}`:""}`); }
+    if(stop==="row") notify&&notify("Las fotos de progreso siguen en el almacén público: coach, ejecuta docs/fotos-privadas.sql entero.","err");
+    return {moved,failed};
+  } catch(e){ return null; } finally { _photoMigrating=false; }
 }
 const daysTxt = (a,b) => { if(!a||!b) return ""; const d=Math.round((new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/86400000); if(d<=0) return ""; return d>=60?`${Math.round(d/30)} meses`:d>=14?`${Math.round(d/7)} semanas`:`${d} días`; };
 // Comparador por FECHAS: eliges dos fechas y se enfrenta cada postura (frente con frente…).
@@ -4389,7 +4510,7 @@ function PhotoCompare({photos,size=220}){
   </label>;
   const Img=({p,label})=><div style={{flex:1,minWidth:0}}>
     {p?<a href={safeUrl(p.url)} target="_blank" rel="noreferrer" style={{display:"block",position:"relative",borderRadius:12,overflow:"hidden",background:"#0f172a"}}>
-        <img src={p.url} alt={label} style={{width:"100%",height:size,objectFit:"cover",display:"block"}}/>
+        <PhotoImg p={p} alt={label} style={{width:"100%",height:size,objectFit:"cover",display:"block"}}/>
         <span style={{position:"absolute",top:6,left:6,fontSize:10,fontWeight:800,color:"#fff",background:"rgba(15,23,42,.65)",borderRadius:20,padding:"2px 9px"}}>{label}</span>
       </a>
       :<div style={{height:size,borderRadius:12,border:"1px dashed #cfd8e6",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:"#94a3b8",textAlign:"center",padding:8}}>Sin foto de esta postura</div>}
@@ -4423,7 +4544,8 @@ function PhotosPanel({client,notify,canDelete}){
       if(await uploadClientPhoto(client.id,list[i],{date:up.date,pose},notify)) ok++; }
     setBusy(""); await load(); if(ok){ notify&&notify(`${ok} foto${ok>1?"s":""} guardada${ok>1?"s":""} del ${fmtD(up.date)} ✓`); setUp(null); setMode("compare"); } };
   const upd=(p,patch)=>{ sb.from("client_photos").update(patch).eq("id",p.id).then(({error})=>{ if(error&&patch.pose){ sb.from("client_photos").update({note:[POSE_LABEL[patch.pose],p.note].filter(Boolean).join(" · ")}).eq("id",p.id).then(load); } else load(); }); };
-  const del=async(p)=>{ if(!window.confirm("¿Eliminar esta foto?"))return; await sb.from("client_photos").delete().eq("id",p.id); await load(); };
+  const del=async(p)=>{ if(!window.confirm("¿Eliminar esta foto?"))return; const {error}=await sb.from("client_photos").delete().eq("id",p.id);
+    if(error) notify&&notify("No se pudo eliminar: "+error.message,"err"); else removePhotoFile(p); await load(); };
   const dates=[...new Set(photos.map(p=>p.taken_on||""))].sort().reverse();
   const chip=(on,txt,onClick,key)=><button key={key} type="button" onClick={onClick} style={{fontSize:12,fontWeight:700,padding:"6px 11px",borderRadius:20,cursor:"pointer",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#475569"}}>{txt}</button>;
   return(
@@ -4448,7 +4570,7 @@ function PhotosPanel({client,notify,canDelete}){
         </div>
       </div>}
       {photos.length===0&&!up&&<div style={{fontSize:12,color:"#94a3b8",textAlign:"center",padding:20,background:"#f8fafc",borderRadius:10,border:"1px dashed #dbe2ec"}}>Sin fotos aún. Haz las primeras (frente, perfil y espalda, misma luz) para tener tu «antes».</div>}
-      {photos.length===1&&<img src={photos[0].url} style={{width:"100%",maxHeight:320,objectFit:"cover",borderRadius:12}}/>}
+      {photos.length===1&&<PhotoImg p={photos[0]} style={{width:"100%",maxHeight:320,minHeight:photos[0].url?undefined:160,objectFit:"cover",borderRadius:12}}/>}
       {photos.length>1&&mode==="compare"&&<PhotoCompare photos={photos}/>}
       {photos.length>1&&mode==="grid"&&<div style={{display:"flex",flexDirection:"column",gap:14}}>
         {dates.map(d=><div key={d||"sin"}>
@@ -4456,7 +4578,7 @@ function PhotosPanel({client,notify,canDelete}){
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(140px,1fr))",gap:8}}>
             {photos.filter(p=>(p.taken_on||"")===d).map(p=><div key={p.id} style={{border:"1px solid #e6ebf3",borderRadius:12,overflow:"hidden",background:"#f8fafc"}}>
               <div style={{position:"relative"}}>
-                <a href={safeUrl(p.url)} target="_blank" rel="noreferrer"><img src={p.url} style={{width:"100%",height:150,objectFit:"cover",display:"block"}}/></a>
+                <a href={safeUrl(p.url)} target="_blank" rel="noreferrer"><PhotoImg p={p} style={{width:"100%",height:150,objectFit:"cover",display:"block"}}/></a>
                 <span style={{position:"absolute",top:6,left:6,fontSize:9,fontWeight:800,color:"#fff",background:"rgba(15,23,42,.6)",borderRadius:20,padding:"2px 8px"}}>{POSE_LABEL[poseOf(p)]}</span>
                 {canDelete&&<button onClick={()=>del(p)} title="Eliminar" style={{position:"absolute",top:6,right:6,background:"rgba(220,38,38,.9)",color:"#fff",border:"none",borderRadius:"50%",width:24,height:24,cursor:"pointer",fontSize:12,fontWeight:700}}>✕</button>}
               </div>
@@ -9620,6 +9742,15 @@ const ACCESS_ABC="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const randomCode=(taken)=>{ const used=new Set((taken||[]).map(c=>String(c.code||"").toUpperCase())); let k="";
   for(let i=0;i<20;i++){ const r=new Uint32Array(6); crypto.getRandomValues(r); k=[...r].map(x=>ACCESS_ABC[x%ACCESS_ABC.length]).join(""); if(!used.has(k)) break; }
   return k; };
+// Código corto (menos de 6 letras): se adivina probando. Misma regla que la comprobación de seguridad.
+const codeLen=(c)=>String((c&&c.code)||"").replace(/[^a-zA-Z0-9]/g,"").length;
+const isShortCode=(c)=>{ const n=codeLen(c); return n>0&&n<6; };
+// Último lote de códigos renovados en este móvil ({at, ids}): a quién falta mandárselo por WhatsApp.
+const NEWCODES_KEY="kk-newcodes";
+const readNewCodes=()=>{ try{ const v=JSON.parse(localStorage.getItem(NEWCODES_KEY)||"null");
+  return v&&Array.isArray(v.ids)&&v.ids.length&&Date.now()-new Date(v.at).getTime()<30*86400000?v:null; }catch(e){ return null; } };
+const codesWaKey=(nc)=>`kikote_wa_codes_${nc&&nc.at}`;
+const codesWaDone=(nc)=>{ try{ return new Set(JSON.parse(localStorage.getItem(codesWaKey(nc))||"[]")); }catch(e){ return new Set(); } };
 function EditClientModal({client,clients,saving,lead,onValoracion,onSave,onClose}){
   const [f,setF]=React.useState(()=>({name:client.name||"",phone:client.phone||"",email:client.email||"",code:String(client.code||""),color:client.color||COLORS[0],
     goal:client.goal||"salud",level:levelOf(client),train_days:parseDays(client.train_days).length?parseDays(client.train_days):[1,3,5],welcome_msg:client.welcome_msg||"",notes:client.notes||"",profile:{...profileOf(client)}}));
@@ -9982,6 +10113,7 @@ const WA_TEMPLATES = {
   expired: "Hola {nombre}! Se te agotaron las sesiones. ¿Renovamos para seguir entrenando? 💪",
   tomorrow: "Hola {nombre}! 👋 Te recuerdo tu sesión de mañana a las {hora}. ¡Nos vemos! 💪",
   all: "Hola {nombre}! 👋 Te escribo desde Kikote Gym. ",
+  codes: "Hola {nombre}! 👋 He cambiado los códigos de la app de Kikote Gym para que sean más seguros. Tu código nuevo es *{codigo}* (el anterior ya no vale). Para entrar: tu nombre y este código. 💪",
 };
 // Rellena una plantilla con los datos reales de un cliente.
 const fillWA = (tpl,c,extra) => {
@@ -9993,12 +10125,13 @@ const fillWA = (tpl,c,extra) => {
     .split("{sesiones}").join(Math.max(0,c.sessions_left))
     .split("{importe}").join(c.payment_amount??"")
     .split("{vence}").join(vence)
-    .split("{hora}").join((extra&&extra.hora)||"");
+    .split("{hora}").join((extra&&extra.hora)||"")
+    .split("{codigo}").join(c.code||"");
 };
 
-function BulkWAModal({clients,sessions,onClose,notify}) {
-  const [selected,setSelected]=React.useState("pay");
-  const [msg,setMsg]=React.useState(WA_TEMPLATES.pay);
+function BulkWAModal({clients,sessions,initial,newCodes,onClose,notify}) {
+  const [selected,setSelected]=React.useState(initial||"pay");
+  const [msg,setMsg]=React.useState(WA_TEMPLATES[initial||"pay"]);
   // Sesiones de mañana por cliente (para el recordatorio de sesión).
   const TOMORROW=(()=>{const x=new Date(TODAY+"T12:00:00");x.setDate(x.getDate()+1);return isoLocal(x);})();
   const tomorrowMap={};
@@ -10007,16 +10140,16 @@ function BulkWAModal({clients,sessions,onClose,notify}) {
   });
 
   // "Ya avisados hoy" se guarda en el móvil (no repites a nadie ni al recargar).
-  const doneKey = `kikote_wa_${TODAY}`;
-  const [done,setDone]=React.useState(()=>{
-    try { return new Set(JSON.parse(localStorage.getItem(doneKey)||"[]")); } catch { return new Set(); }
-  });
-  const marcar = (id)=>setDone(prev=>{
-    const n=new Set(prev); n.add(id);
+  // Los códigos nuevos llevan su propia lista (dura hasta que se avisa a todos, aunque pasen días).
+  const doneKey = selected==="codes"&&newCodes ? codesWaKey(newCodes) : `kikote_wa_${TODAY}`;
+  const [doneMap,setDoneMap]=React.useState({});
+  const done = doneMap[doneKey] || (()=>{ try { return new Set(JSON.parse(localStorage.getItem(doneKey)||"[]")); } catch { return new Set(); } })();
+  const marcar = (id)=>{ // lo guardado + lo de esta pantalla (dos toques seguidos no se pisan)
+    let saved=[]; try { saved=JSON.parse(localStorage.getItem(doneKey)||"[]"); } catch {}
+    const n=new Set([...saved,...done]); n.add(id);
     try { localStorage.setItem(doneKey,JSON.stringify([...n])); } catch {}
-    return n;
-  });
-  const reiniciar = ()=>{ try{localStorage.removeItem(doneKey);}catch{} setDone(new Set()); };
+    setDoneMap(m=>({...m,[doneKey]:n})); };
+  const reiniciar = ()=>{ try{localStorage.removeItem(doneKey);}catch{} setDoneMap(m=>({...m,[doneKey]:new Set()})); };
 
   const grupos = {
     pay: clients.filter(c=>daysUntil(c.next_payment)<=5),
@@ -10024,6 +10157,8 @@ function BulkWAModal({clients,sessions,onClose,notify}) {
     expired: clients.filter(c=>c.sessions_left<=0),
     tomorrow: clients.filter(c=>tomorrowMap[c.id]),
     all: clients,
+    // Solo con el código ya cambiado (si aún se está recargando, no sale nadie con el viejo).
+    codes: newCodes ? clients.filter(c=>newCodes.ids.includes(c.id)&&codeLen(c)>=6) : [],
   };
   const targets = grupos[selected]||clients;
   // Sin avisar primero, avisados abajo: así vas tocando en fila.
@@ -10043,11 +10178,12 @@ function BulkWAModal({clients,sessions,onClose,notify}) {
           <button className={`sb ${selected==="expired"?"on":""}`} onClick={()=>cambiarGrupo("expired")}>🚫 Sin sesiones ({grupos.expired.length})</button>
           <button className={`sb ${selected==="tomorrow"?"on":""}`} onClick={()=>cambiarGrupo("tomorrow")}>🔔 Sesión mañana ({grupos.tomorrow.length})</button>
           <button className={`sb ${selected==="all"?"on":""}`} onClick={()=>cambiarGrupo("all")}>Todos ({grupos.all.length})</button>
+          {(grupos.codes.length>0||selected==="codes")&&<button data-wagroup="codes" className={`sb ${selected==="codes"?"on":""}`} onClick={()=>cambiarGrupo("codes")}>🔑 Código nuevo ({grupos.codes.length})</button>}
         </div>
         <div>
           <span className="lbl">MENSAJE (se personaliza por cliente)</span>
           <textarea className="inp" rows={3} style={{resize:"vertical"}} value={msg} onChange={e=>setMsg(e.target.value)}/>
-          <p style={{fontSize:10,color:"#94a3b8",marginTop:5}}>Comodines: {"{nombre} {sesiones} {importe} {vence}"} — se rellenan solos.</p>
+          <p style={{fontSize:10,color:"#94a3b8",marginTop:5}}>Comodines: {"{nombre} {sesiones} {importe} {vence} {codigo}"} — se rellenan solos.</p>
         </div>
         {targets.length>0?(
           <div style={{marginTop:14}}>
