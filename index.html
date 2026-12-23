@@ -1615,6 +1615,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   React.useEffect(()=>{ setSelDays([]); setMultiSel(false); },[schedView,view]);
   const [showValoracion,setShowValoracion] = React.useState(null); // valoración/lead a crear o editar
   const [showPat,setShowPat] = React.useState(null); // «🦴 Patologías» de un cliente ya creado
+  const [showNut,setShowNut] = React.useState(null); // «🥗 Nutrición» de un cliente
   const [showLeads,setShowLeads] = React.useState(false); // lista de valoraciones/leads
   const [leadsClient,setLeadsClient] = React.useState(null); // filtra valoraciones de un cliente
   const [leadsSel,setLeadsSel] = React.useState(null); // valoración que se abre ya en vista previa
@@ -3005,7 +3006,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
 
                         </div>
                         {isGrp(c.id,"datos")&&<div style={{margin:"-4px 0 14px"}}><ClientDataMenu client={c} leads={leads} progress={progress}
-                          onEdit={()=>setEditData(c)} onValoracion={()=>openValoracion(c)} onPatologias={()=>setShowPat(c)} onPhotos={()=>setShowPhotos(c)} onMeasures={()=>setShowMeasures(c)}/></div>}
+                          onEdit={()=>setEditData(c)} onValoracion={()=>openValoracion(c)} onPatologias={()=>setShowPat(c)} onPhotos={()=>setShowPhotos(c)} onMeasures={()=>setShowMeasures(c)} onNutrition={()=>setShowNut(c)}/></div>}
                         {isGrp(c.id,"bono")&&<div style={{margin:"-4px 0 14px"}}><ClientBonoMenu client={c} history={history} payments={payments} blocked={blocked}
                           onEdit={()=>setShowEdit(c)} onPay={()=>setShowPay(c)} onRenew={()=>renewSessions(c)} onBaja={()=>setBajaFor(c)} onDelete={()=>deleteClient(c.id)}/></div>}
                         {"auth_user_id" in c&&<div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:c.auth_user_id?"#f0fdf4":"#fffbeb",border:`1px solid ${c.auth_user_id?"#bbf7d0":"#fde68a"}`,borderRadius:10,padding:"8px 10px",marginBottom:14}}>
@@ -3833,7 +3834,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView forumComments={forumComments} leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} onPatologias={()=>setShowPat(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView forumComments={forumComments} leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} onPatologias={()=>setShowPat(quickView)} onNutrition={()=>setShowNut(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions} roomCap={openAdd.time&&isWorkSlot(openAdd.date,openAdd.time)?capOf(openAdd.time):null}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -3870,6 +3871,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         guestOf={(()=>{ const g=guestLink(showValoracion); if(!g) return null; const h=allClients.find(c=>c.id===g.host), ss=sessions.find(x=>x.id===g.sid); return {host:h?h.name:"un cliente",date:(ss&&ss.date)||showValoracion.date,time:(ss&&ss.time)||showValoracion.time}; })()}
         prevMap={clientBodyCur(allClients.find(x=>x.id===showValoracion.converted_client_id),leads,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
       {showPat&&<PathologiesModal key={showPat.id} client={allClients.find(c=>c.id===showPat.id)||showPat} leads={leads} saving={saving} onSave={(d)=>savePatologias(allClients.find(c=>c.id===showPat.id)||showPat,d)} onClose={()=>setShowPat(null)}/>}
+      {showNut&&(()=>{ const nc=allClients.find(c=>c.id===showNut.id)||showNut; return <NutritionModal key={showNut.id} client={nc} trainDays={nutTrainDays(nc.id,sessions,history)} notify={notify}
+        onSaved={(prof)=>{ if(quickView&&quickView.id===nc.id) setQuickView(q=>({...q,profile:prof})); loadAll(); }} onClose={()=>setShowNut(null)}/>; })()}
       {execData&&<SessionExecModal client={execData.client} date={execData.date} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setExecData(null)}/>}
       {classExec&&<ClassExecFull start={classExec.start} date={classExec.date} time={classExec.time} sessions={sessions} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setClassExec(null)}/>}
       {assignData&&<AssignTrainingModal client={assignData.client} date={assignData.date} sessionTemplates={sessionTemplates} templateExercises={templateExercises} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} loadAll={loadAll} notify={notify} onClose={()=>setAssignData(null)}/>}
@@ -6736,7 +6739,7 @@ function OptionGrid({items,...attr}){
         </button>))}
     </div>);
 }
-function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPatologias,onPhotos,onMeasures}){
+function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPatologias,onPhotos,onMeasures,onNutrition}){
   const vals=(leads||[]).filter(l=>l.converted_client_id===client.id);
   const lastVal=vals.map(l=>l.date||String(l.created_at||"").slice(0,10)).filter(Boolean).sort().pop();
   const meas=(progress||[]).filter(p=>p.client_id===client.id&&p.date), lastMeas=meas.map(p=>p.date).sort().pop();
@@ -6745,12 +6748,15 @@ function ClientDataMenu({client,leads,progress,onEdit,onValoracion,onPatologias,
   const patSub=bents.length?`🦴 ${bents.length} zona${bents.length!==1?"s":""}: ${bents.slice(0,3).map(e=>e.short).join(", ")}${bents.length>3?"…":""}`
     :pf.injuries?`🩹 ${String(pf.injuries).slice(0,70)}${String(pf.injuries).length>70?"…":""}`:"Sin apuntar · lesiones, molestias y mapa corporal";
   const it=(k,ic,t,sub,fn,col,more)=>({k,ic,t,sub,fn,col,...(more||{}),attr:{"data-datos":k}});
+  const dp=dietOf(client), nr=nutRules(dp), nk=dp?(parseInt(dp.kcal)||macroKcal(dp)):0;
+  const nutSub=nr.length?`${nr.length} pauta${nr.length!==1?"s":""}${dp.goal?` · ${nutGoalTxt(dp.goal)}`:""}`:hasDiet(client)?`Dieta con números${nk?` · ${nk.toLocaleString("es-ES")} kcal`:""}`:"Sin pautas · ponerle unas";
   return <OptionGrid data-datosmenu={client.id} items={[
-    it("datos","✏️","Datos personales","Contacto, objetivo, días, dieta y notas",onEdit,"#0284c7"),
+    it("datos","✏️","Datos personales","Contacto, objetivo, días y notas",onEdit,"#0284c7"),
     it("valoracion","📋","Valoración",vals.length?(vals.length>1?`${vals.length} · última: ${lastVal?fmtDate(lastVal):"—"}`:lastVal?`Hecha: ${fmtDate(lastVal)}`:"Hecha"):"Sin valoración · crear una",onValoracion,"#7c3aed"),
     it("patologias","🦴","Patologías",patSub,onPatologias,"#be123c",{wide:true,bg:"#fff1f2",bd:"#fecdd3"}),
     it("fotos","📸","Fotos","Progreso: antes y después",onPhotos,"#0891b2"),
     it("medidas","📏","Medidas",meas.length?`${meas.length} registro${meas.length!==1?"s":""} · último: ${fmtDate(lastMeas)}`:"Sin medidas aún",onMeasures,"#0891b2"),
+    ...(onNutrition?[it("nutricion","🥗","Nutrición",nutSub,onNutrition,"#16a34a",{wide:true,bg:"#f0fdf4",bd:"#bbf7d0"})]:[]),
   ]}/>;
 }
 // ── BONO DEL CLIENTE, AGRUPADO ───────────────────────────────────────────────
@@ -6775,7 +6781,7 @@ function ClientBonoMenu({client,history,payments,blocked,onEdit,onPay,onRenew,on
     it("eliminar","🗑","Eliminar","Borra su perfil para siempre. No se puede deshacer.",onDelete,"#dc2626",{bg:"#fef2f2",bd:"#fecaca"}),
   ]}/>;
 }
-function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onPatologias,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onPatologias,onNutrition,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   const [datosOpen,setDatosOpen]=React.useState(false); // grupo «🗂 Datos»: datos, valoración, fotos y medidas
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
@@ -6894,7 +6900,7 @@ function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,block
         <Fold id="vacaciones" icon="🏖️" title="Vacaciones" sub={vacOf(client)?`Del ${fmtDate(vacOf(client).from)} al ${fmtDate(vacOf(client).to)}`:"Entrenos, hábitos y recursos para cuando se va"}>
           <VacationCoach client={client} allClients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} loadAll={loadAll} notify={notify}/>
         </Fold>
-        <Fold id="perfil" icon="👤" title="Perfil, objetivos y notas" sub={`Nivel ${LEVEL_LABEL[levelOf(client)]||levelOf(client)} · ${client.goal==="estetica"?"Estética/Masa":"Salud"}`}>
+        <Fold id="perfil" icon="👤" title="Perfil, objetivos y notas" sub={`Nivel ${LEVEL_LABEL[levelOf(client)]||levelOf(client)} · ${client.goal==="estetica"?"Estética/Masa":"Salud"}${(()=>{ const k=nutRules(dietOf(client)).length; return k?` · 🥗 ${k} pauta${k!==1?"s":""}`:""; })()}`}>
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,flexWrap:"wrap"}}>
           <span className="lbl" style={{marginBottom:0}}>NIVEL</span>
           <LevelPicker value={levelOf(client)} onChange={onSetLevel?(l)=>onSetLevel(client,l):null}/>
@@ -6907,13 +6913,13 @@ function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,block
 
         <ProfileSummary client={client} compact body={clientBodyCur(client,leads)} onBody={onPatologias||null}/>
         {isHybrid(client)&&<HybridBox client={client} date={date} loadAll={loadAll} notify={notify}/>}
-        <DietCoachBox client={client} onEdit={onEditData}/>
+        <DietCoachBox client={client} onEdit={onNutrition||onEditData} trainDays={nutTrainDays(client.id,sessions,history)}/>
         <div style={{marginBottom:14}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
             <span className="lbl" style={{marginBottom:0}}>🎯 OBJETIVOS · LESIONES · NOTAS</span>
             {(onEditData||onValoracion||onPatologias||onPhotos||onMeasures)&&<button type="button" data-datosbtn={client.id} aria-expanded={datosOpen} className="btn ghost" style={{fontSize:10.5,padding:"4px 10px",fontWeight:800,color:"#0284c7",border:"1px solid #bcd3ee"}} onClick={()=>setDatosOpen(o=>!o)}>🗂 Datos {datosOpen?"▴":"▾"}</button>}
           </div>
-          {datosOpen&&<div style={{marginBottom:8}}><ClientDataMenu client={client} leads={leads} progress={progress} onEdit={onEditData} onValoracion={onValoracion} onPatologias={onPatologias} onPhotos={onPhotos} onMeasures={onMeasures}/></div>}
+          {datosOpen&&<div style={{marginBottom:8}}><ClientDataMenu client={client} leads={leads} progress={progress} onEdit={onEditData} onValoracion={onValoracion} onPatologias={onPatologias} onPhotos={onPhotos} onMeasures={onMeasures} onNutrition={onNutrition}/></div>}
           <div style={{background:"#f1f4fa",border:"1px solid #dbe2ec",borderRadius:10,padding:"11px 13px",fontSize:13,color:client.notes?"#64748b":"#94a3b8",whiteSpace:"pre-wrap",lineHeight:1.45}}>
             {client.notes||"Sin notas. Añádelas en «🗂 Datos» → «Datos personales»."}
           </div>
@@ -9807,21 +9813,9 @@ function EditClientModal({client,clients,saving,lead,onValoracion,onSave,onClose
           <input type="number" min="1" max="7" className="inp" placeholder="Sin límite" value={f.profile.open_per_week||""} onChange={e=>setP("open_per_week",e.target.value)}/>
           <div style={{fontSize:11,color:"#0f766e",marginTop:6,lineHeight:1.4}}>Las clases siguen con su bono y aforo de siempre. Los días open los reserva desde su app (no gastan bono ni ocupan plaza de clase) y su planificación semanal los cuenta como días de entreno. Déjalo vacío si son ilimitadas.</div>
         </div>}
-        {sec("🥗 DIETA (la ve en su app)")}
-        {(()=>{ const d=(f.profile.diet_plan&&typeof f.profile.diet_plan==="object")?f.profile.diet_plan:{}, mk=macroKcal(d);
-          const setD=(k,v)=>setF(x=>{ const cur=(x.profile.diet_plan&&typeof x.profile.diet_plan==="object")?x.profile.diet_plan:{}; const nd={...cur,[k]:v}; Object.keys(nd).forEach(z=>{ if(nd[z]===""||nd[z]==null) delete nd[z]; }); return {...x,profile:{...x.profile,diet_plan:Object.keys(nd).length?nd:""}}; });
-          const num=(k,l,ph)=><div><span className="lbl">{l}</span><input type="number" min="0" step="any" inputMode="decimal" className="inp" placeholder={ph} value={d[k]||""} onChange={e=>setD(k,e.target.value)}/></div>;
-          return <div style={{background:"#effaf3",border:"1px solid #c9e6d1",borderRadius:10,padding:"9px 11px",marginBottom:4}}>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(88px,1fr))",gap:8}}>
-              {num("kcal","KCAL / DÍA",mk?String(mk):"2000")}{num("p","PROTEÍNA (g)","140")}{num("c","CARBOS (g)","220")}{num("f","GRASAS (g)","70")}{num("water","AGUA (litros)","2")}
-            </div>
-            {mk>0&&!d.kcal&&<div style={{fontSize:10,color:"#3f7a52",marginTop:4}}>Por macros salen ≈ {mk.toLocaleString("es-ES")} kcal (se mostrará eso si no pones kcal).</div>}
-            <span className="lbl" style={{marginTop:8,display:"block"}}>COMIDAS DEL DÍA (una por línea · «Nombre: qué come»)</span>
-            <textarea className="inp" rows={4} placeholder={"Desayuno: avena con leche y fruta\nComida: arroz, pollo y verduras\nMerienda: yogur y frutos secos\nCena: pescado con ensalada"} value={d.meals||""} onChange={e=>setD("meals",e.target.value)} style={{resize:"vertical"}}/>
-            <span className="lbl" style={{marginTop:8,display:"block"}}>NOTAS PARA ÉL/ELLA</span>
-            <textarea className="inp" rows={2} placeholder="Bebe agua antes de cada comida, nada de refrescos…" value={d.notes||""} onChange={e=>setD("notes",e.target.value)} style={{resize:"vertical"}}/>
-            <div style={{fontSize:11,color:"#3f7a52",marginTop:6,lineHeight:1.4}}>En su Inicio marcará cada comida y los vasos de agua; tú verás cómo lo cumple en su ficha rápida.</div>
-          </div>; })()}
+        {client&&client.id&&<>{sec("🥗 NUTRICIÓN")}
+        <div data-nuthint="1" style={{background:"#effaf3",border:"1px solid #c9e6d1",borderRadius:10,padding:"9px 11px",marginBottom:4,fontSize:12,color:"#3f7a52",lineHeight:1.45}}>
+          Las pautas de nutrición (y la dieta con números) se ponen ahora en <b>🗂 Datos → 🥗 Nutrición</b>{hasDiet(client)?" · ya tiene":""}.</div></>}
         {sec("FICHA PERSONAL")}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
           {PROFILE_FIELDS.map(x=><div key={x.k} style={x.t==="area"?{gridColumn:"1 / -1"}:undefined}>
@@ -10224,13 +10218,168 @@ const DK = {bg:"#0b0b0e",card:"#15151a",card2:"#1e1e25",line:"rgba(255,255,255,.
   ac:"#ff6a3d",ac2:"#ff7a45",acG:"linear-gradient(135deg,#ff7a45,#f2441d)",gold:"#fbbf24",teal:"#2dd4bf",grn:"#34d399",red:"#f87171",blue:"#60a5fa"};
 const dietOf = (c) => { const d=profileOf(c).diet_plan; return d&&typeof d==="object"?d:null; };
 const dietMeals = (plan) => String((plan&&plan.meals)||"").split("\n").map(s=>s.trim()).filter(Boolean).map(s=>{ const i=s.indexOf(":"); return i>0&&i<=30?{n:s.slice(0,i).trim(),d:s.slice(i+1).trim()}:{n:s,d:""}; });
-const hasDiet = (c) => { const p=dietOf(c); return !!p&&!!(p.kcal||p.p||p.c||p.f||p.water||p.notes||dietMeals(p).length); };
+const hasDiet = (c) => { const p=dietOf(c); return !!p&&!!(p.kcal||p.p||p.c||p.f||p.water||p.notes||dietMeals(p).length||nutRules(p).length); };
 const dietGlasses = (plan) => { const l=parseFloat(String((plan&&plan.water)||"").replace(",",".")); return l>0?Math.min(16,Math.max(1,Math.round(l*4))):8; }; // vasos de 250 ml
 const macroKcal = (p) => Math.round((parseFloat(p.p)||0)*4+(parseFloat(p.c)||0)*4+(parseFloat(p.f)||0)*9);
 const fmtL = (v) => (Math.round(v*100)/100).toLocaleString("es-ES");
 
-// Tarjeta del atleta (Inicio, en oscuro): comidas del día, macros y agua.
-function DietCard({client}){
+// ── PAUTAS DE NUTRICIÓN ── también en clients.profile.diet_plan:
+//   goal ("perder" | "mantener" | "ganar"); hand {p,v,c,g}: raciones por comida medidas con la mano (palmas de
+//   proteína, puños de verdura, puñados de hidratos y pulgares de grasa); rules [{id, off?}]: sus pautas, en orden
+//   (las de la lista solo llevan id; las que escribe el coach, id ≥ 100 con su texto t y s); tpl: la plantilla de la
+//   que salieron; since: desde cuándo las tiene.
+// Lo que marca cada día va en diet_logs, como siempre: «meals» guarda cada pauta hecha como 1000 + id (así no se
+// mezcla con las comidas de la dieta con números) y «water», los vasos de agua. No hace falta SQL nuevo.
+const NUT_OFF = 1000;
+const NUT_GOALS = [["perder","🔥 Perder grasa"],["mantener","⚖️ Mantener"],["ganar","💪 Ganar músculo"]];
+const nutGoalTxt = (g) => ({perder:"perder grasa",mantener:"mantener",ganar:"ganar músculo"})[g]||"";
+const NUT_HAND = [["p","🤚","palma","palmas","proteína"],["v","✊","puño","puños","verdura"],["c","🤲","puñado","puñados","hidratos"],["g","👍","pulgar","pulgares","grasa"]];
+// Raciones de partida según el objetivo (y si es hombre o mujer); el coach las puede cambiar.
+const nutHandDefault = (goal,sex) => { const m=sex==="hombre";
+  return goal==="ganar"?(m?{p:2,v:2,c:3,g:2}:{p:1,v:2,c:2,g:1}):goal==="mantener"?(m?{p:2,v:2,c:2,g:2}:{p:1,v:2,c:1,g:1}):(m?{p:2,v:2,c:1,g:1}:{p:1,v:2,c:0.5,g:1}); };
+const nutQty = (n) => { const w=Math.floor(n), h=n-w>=.5; return w?(h?`${w}½`:`${w}`):(h?"½":"0"); };
+const nutHandTxt = (hand,k) => { const d=NUT_HAND.find(x=>x[0]===k), n=Number(hand&&hand[k]); return d&&n>0?`${nutQty(n)} ${n>1?d[3]:d[2]}`:""; };
+const nutLiters = (p) => { const l=parseFloat(String((p&&p.water)||"").replace(",",".")); return l>0?l:2; };
+// La lista de pautas. ¡No cambiar los id! Son los que se guardan cada día.
+const NUT_RULES = [
+  {id:1,ic:"🍗",t:"Proteína en cada comida",s:(p)=>`${nutHandTxt(p.hand,"p")||"1 palma"} de tu mano en cada plato`},
+  {id:2,ic:"🥦",t:"Verdura en comida y cena",s:(p)=>`${nutHandTxt(p.hand,"v")||"2 puños"} en cada una`},
+  {id:3,ic:"💧",t:(p)=>`Agua: ${fmtL(nutLiters(p))} litros`,s:()=>"Toca un vaso cada vez que bebas",water:true},
+  {id:4,ic:"🍌",t:"Hidratos antes de entrenar",s:()=>"Fruta, pan o arroz 1–2 horas antes",train:true},
+  {id:5,ic:"📵",t:"Cena sin pantallas",s:()=>"Come despacio, unos 20 minutos"},
+  {id:6,ic:"😴",t:"Dormir 7 horas o más",s:()=>"Acuéstate cada día a la misma hora"},
+  {id:7,ic:"🍷",t:"Hoy sin alcohol",s:()=>"Como mucho, 2 días a la semana"},
+  {id:8,ic:"🍫",t:"Sin dulces ni bollería",s:()=>"Guárdalo para el fin de semana"},
+  {id:9,ic:"🚶",t:"8.000 pasos",s:()=>"Camina siempre que puedas"},
+  {id:10,ic:"🍎",t:"2 piezas de fruta",s:()=>"Mejor enteras que en zumo"},
+  {id:11,ic:"🥤",t:"Nada de refrescos",s:()=>"Agua, café o infusiones"},
+  {id:12,ic:"🍽️",t:"4 comidas al día",s:()=>"Desayuno, comida, merienda y cena"},
+  {id:13,ic:"🍳",t:"Desayuno con proteína",s:()=>"Huevos, yogur, queso fresco o pavo"},
+  {id:14,ic:"🥜",t:"Picoteo sano",s:()=>"Si tienes hambre: fruta, yogur o frutos secos"},
+  {id:15,ic:"🐟",t:"Pescado o legumbre",s:()=>"En la comida o en la cena"},
+  {id:16,ic:"💪",t:"Proteína después de entrenar",s:()=>"En las 2 horas siguientes: yogur, batido o una comida",train:true},
+];
+const NUT_TPL = [
+  {k:"inicio",l:"🌱 Primeras 4 semanas",ids:[1,2,3,5]},
+  {k:"definicion",l:"🔥 Definición",goal:"perder",ids:[1,2,3,8,7,9]},
+  {k:"volumen",l:"💪 Volumen",goal:"ganar",ids:[1,12,4,16,3,6]},
+  {k:"salud",l:"🩺 Salud",goal:"mantener",ids:[10,2,3,11,15,6]},
+];
+// Sus pautas, listas para pintar: [{id, ic, t, s, train, water, off}] (con on: solo las activas).
+const nutRules = (plan,on=true) => (Array.isArray(plan&&plan.rules)?plan.rules:[]).filter(r=>r&&(!on||!r.off)).map(r=>{
+  const d=NUT_RULES.find(x=>x.id===r.id), P=plan||{};
+  if(d) return {id:d.id,ic:d.ic,t:typeof d.t==="function"?d.t(P):d.t,s:d.s(P),train:!!d.train,water:!!d.water,off:!!r.off};
+  return r.id>=100&&r.t?{id:r.id,ic:"",t:String(r.t),s:String(r.s||""),custom:true,off:!!r.off}:null; }).filter(Boolean);
+const hasPautas = (c) => nutRules(dietOf(c)).length>0;
+// Un día con sus pautas de ahora: cuántas hizo y cuántas tocaban (las de entrenar, solo si entrenó).
+const nutDay = (plan,row,trained) => { const rs=nutRules(plan).filter(r=>!r.train||trained), goalW=dietGlasses(plan);
+  const m=new Set(((row&&row.meals)||[]).map(Number)), w=parseInt(row&&row.water)||0;
+  return {done:rs.filter(r=>r.water?w>=goalW:m.has(NUT_OFF+r.id)).length,n:rs.length}; };
+// Cumplimiento de unos días, en %: sin contar los de antes de tener pautas, ni hoy si aún no ha marcado nada.
+const nutPct = (plan,rows,days,td) => { let d=0,n=0;
+  days.forEach(day=>{ if(day>TODAY||(plan.since&&day<plan.since)) return;
+    const r=nutDay(plan,(rows||[]).find(x=>String(x.date).slice(0,10)===day),!!(td&&Object.prototype.hasOwnProperty.call(td,day)));
+    if(day===TODAY&&!r.done) return; d+=r.done; n+=r.n; });
+  return n?Math.round(d/n*100):null; };
+// Días que entrena (clases, días open o entrenos hechos) de la última semana a hoy → {fecha: primera hora}.
+const nutTrainDays = (cid,...lists) => { const o={}, from=addDays(TODAY,-7);
+  lists.forEach(l=>(l||[]).forEach(s=>{ const d=s&&String(s.date||"").slice(0,10); if(!d||s.client_id!==cid||d<from||d>TODAY) return; const t=String(s.time||"").slice(0,5);
+    if(!Object.prototype.hasOwnProperty.call(o,d)||(t&&(!o[d]||t<o[d]))) o[d]=t; }));
+  return o; };
+
+// Tarjeta de dieta del atleta: con pautas (para marcar cada día) o con números (kcal, macros y comidas).
+function DietCard({client,trainDays}){ return hasPautas(client)?<PautasCard client={client} trainDays={trainDays}/>:<DietCardClassic client={client}/>; }
+
+// «Tus pautas de hoy» (Progreso, en oscuro): marca las que cumple; el agua, vaso a vaso. Las de entrenar solo
+// salen los días que entrena (con la hora de su clase). Debajo: su plato medido con la mano y cómo va la semana.
+function PautasCard({client,trainDays}){
+  const plan=dietOf(client)||{}, rules=nutRules(plan), goalW=dietGlasses(plan), td=trainDays||{};
+  const trained=(d)=>Object.prototype.hasOwnProperty.call(td,d), trainedToday=trained(TODAY);
+  const lsKey=`kk_diet_${client.id}_${TODAY}`;
+  const [log,setLog]=React.useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(lsKey)||"null"); if(v&&Array.isArray(v.meals)) return v; }catch(e){} return {meals:[],water:0}; });
+  const [week,setWeek]=React.useState([]);
+  React.useEffect(()=>{ let off=false; (async()=>{ try{
+    const r=await sb.from("diet_logs").select("*").eq("client_id",client.id).gte("date",addDays(TODAY,-6));
+    if(off||!r||r.error) return; const rows=r.data||[]; setWeek(rows);
+    const t=rows.find(x=>String(x.date).slice(0,10)===TODAY); if(t) setLog({meals:(t.meals||[]).map(Number),water:parseInt(t.water)||0});
+  }catch(e){} })(); return ()=>{ off=true; }; },[client.id]);
+  const save=async(nx)=>{ setLog(nx); try{ localStorage.setItem(lsKey,JSON.stringify(nx)); }catch(e){}
+    try{ await sb.from("diet_logs").upsert({client_id:client.id,date:TODAY,meals:nx.meals,water:nx.water,updated_at:new Date().toISOString()},{onConflict:"client_id,date"}); }catch(e){} };
+  const today=rules.filter(r=>!r.train||trainedToday);
+  const isDone=(r)=>r.water?log.water>=goalW:log.meals.includes(NUT_OFF+r.id);
+  const toggle=(r)=>{ if(r.water) return save({...log,water:log.water>=goalW?0:goalW}); const v=NUT_OFF+r.id;
+    save({...log,meals:log.meals.includes(v)?log.meals.filter(x=>x!==v):[...log.meals,v].sort((a,b)=>a-b)}); };
+  const tapGlass=(i)=>save({...log,water:log.water===i+1?i:i+1});
+  const done=today.filter(isDone).length, all=today.length>0&&done===today.length;
+  // Su semana, de lunes a domingo (hoy, con lo que lleva marcado).
+  const days=Array.from({length:7},(_,i)=>addDays(mondayOfDate(TODAY),i));
+  const rows=[...week.filter(w=>String(w.date).slice(0,10)!==TODAY),{date:TODAY,meals:log.meals,water:log.water}];
+  const bars=days.map(d=>{ if(d>TODAY||(plan.since&&d<plan.since)) return {d,v:null}; const r=nutDay(plan,rows.find(x=>String(x.date).slice(0,10)===d),trained(d)); return {d,v:r.n?r.done/r.n:0}; });
+  const pct=nutPct(plan,rows,days,td);
+  const wk=plan.since?Math.max(1,Math.floor((Date.parse(TODAY)-Date.parse(plan.since))/6048e5)+1):null;
+  const hand=plan.hand&&NUT_HAND.some(([k])=>Number(plan.hand[k])>0)?plan.hand:null;
+  const kcal=parseInt(plan.kcal)||macroKcal(plan), meals=dietMeals(plan);
+  const macros=[["Proteína",plan.p,DK.ac2],["Hidratos",plan.c,DK.gold],["Grasas",plan.f,DK.blue]].filter(m=>parseFloat(m[1])>0);
+  const R=26, C=2*Math.PI*R, frac=today.length?done/today.length:0;
+  const sub=[plan.goal?`Objetivo: ${nutGoalTxt(plan.goal)}`:"Marca lo que cumples cada día",wk?`semana ${wk}`:""].filter(Boolean).join(" · ");
+  const lower=(s)=>s?s.charAt(0).toLowerCase()+s.slice(1):s;
+  const txt=(r,on,ex)=><><span style={{display:"block",fontSize:14,fontWeight:800,color:on?DK.sub:DK.tx}}>{r.ic?r.ic+" ":""}{r.t}</span>
+    {ex&&<span style={{display:"block",fontSize:12,color:DK.mu,marginTop:1,lineHeight:1.35}}>{ex}</span>}</>;
+  const chk=(on)=><span aria-hidden="true" style={{width:26,height:26,borderRadius:"50%",flexShrink:0,display:"grid",placeItems:"center",fontSize:13,fontWeight:900,color:"#0b0b0e",background:on?DK.grn:"transparent",border:on?"none":`2px solid ${DK.dim}`,boxShadow:on?"0 0 10px rgba(52,211,153,.55)":"none",transition:"background .2s"}}>{on?"✓":""}</span>;
+  return(
+    <div className="dk-card" data-pautas="1" style={{marginBottom:14}} aria-label="Tus pautas de nutrición">
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
+        <span style={{width:36,height:36,borderRadius:"50%",background:DK.card2,display:"grid",placeItems:"center",fontSize:18,flexShrink:0}}>🥗</span>
+        <div style={{flex:1,minWidth:0}}><div style={{fontSize:16,fontWeight:800,color:DK.tx}}>Tus pautas de hoy</div><div style={{fontSize:11.5,fontWeight:700,color:DK.mu,marginTop:2}}>{sub}</div></div>
+        {today.length>0&&<div style={{position:"relative",width:62,height:62,flexShrink:0}} role="img" aria-label={`${done} de ${today.length} pautas hechas`}>
+          <svg width="62" height="62" viewBox="0 0 62 62" aria-hidden="true">
+            <circle cx="31" cy="31" r={R} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="7"/>
+            <circle cx="31" cy="31" r={R} fill="none" stroke={DK.grn} strokeWidth="7" strokeLinecap="round" strokeDasharray={`${frac*C} ${C}`} transform="rotate(-90 31 31)" style={{transition:"stroke-dasharray .5s",filter:"drop-shadow(0 0 5px rgba(52,211,153,.5))"}}/></svg>
+          <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1}}>
+            <span key={done} className="count-pop" data-nutdone={done} style={{fontSize:18,fontWeight:900,color:DK.tx}}>{done}</span>
+            <span style={{fontSize:9,fontWeight:800,color:DK.mu,marginTop:2}}>de {today.length}</span></div>
+        </div>}
+      </div>
+      {!today.length&&<div style={{fontSize:13,color:DK.mu,lineHeight:1.45,marginBottom:4}}>Hoy no te toca ninguna: tus pautas son para los días que entrenas. ¡Descansa! 😴</div>}
+      <div style={{display:"flex",flexDirection:"column",gap:7}}>
+        {today.map(r=>{ const on=isDone(r), ex=r.train&&trainedToday?`Hoy entrenas${td[TODAY]?` a las ${td[TODAY]}`:""} → ${lower(r.s)}`:r.water?`Llevas ${fmtL(log.water*.25)} L · toca un vaso al beber`:r.s;
+          if(!r.water) return <button key={r.id} type="button" data-pauta={r.id} onClick={()=>toggle(r)} aria-pressed={on} className="dk-row">{chk(on)}<span style={{flex:1,minWidth:0}}>{txt(r,on,ex)}</span></button>;
+          return <div key={r.id} data-pauta={r.id} className="dk-row" style={{alignItems:"flex-start",cursor:"default"}}>
+            <button type="button" data-aguatodo="1" onClick={()=>toggle(r)} aria-pressed={on} aria-label={on?"Quitar el agua de hoy":"Ya he bebido toda el agua de hoy"} style={{background:"none",border:"none",padding:0,cursor:"pointer",lineHeight:0}}>{chk(on)}</button>
+            <span style={{flex:1,minWidth:0}}>{txt(r,on,ex)}
+              <span data-glasses="1" style={{display:"grid",gridTemplateColumns:`repeat(${Math.min(8,goalW)},minmax(0,1fr))`,gap:5,marginTop:7}}>
+                {Array.from({length:goalW},(_,i)=>{ const f=i<log.water; return <button key={i} type="button" onClick={()=>tapGlass(i)} aria-label={`Vaso ${i+1}${f?" (bebido)":""}`} style={{height:18,padding:0,borderRadius:5,cursor:"pointer",border:f?"none":"1.5px solid rgba(96,165,250,.45)",background:f?"linear-gradient(180deg,#7dd3fc,#0ea5e9)":"transparent",boxShadow:f?"0 0 8px rgba(14,165,233,.45)":"none"}}/>; })}
+              </span></span>
+          </div>; })}
+        {all&&<div className="ember-pop" data-nutall="1" style={{textAlign:"center",fontSize:13,fontWeight:800,color:DK.grn,marginTop:2}}>¡Pautas de hoy cumplidas! 🔥</div>}
+      </div>
+      {hand&&<div style={{marginTop:14}}>
+        <div style={{fontSize:13,fontWeight:800,color:DK.tx}}>🍽️ Tu plato, en cada comida</div>
+        <div style={{fontSize:11.5,color:DK.mu,marginTop:2,marginBottom:8}}>Sin pesar nada: mide con tu mano</div>
+        <div data-nutplate="1" style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:6}}>
+          {NUT_HAND.map(([k,ic,one,many,what])=>{ const n=Number(hand[k])||0; if(!(n>0)) return null; return <div key={k} style={{background:DK.card2,borderRadius:13,padding:"8px 3px",textAlign:"center",minWidth:0}}>
+            <div style={{fontSize:22,lineHeight:1.2}}>{ic}</div><div style={{fontSize:12,fontWeight:800,color:DK.tx,marginTop:2}}>{nutQty(n)} {n>1?many:one}</div><div style={{fontSize:10.5,fontWeight:700,color:DK.mu}}>{what}</div></div>; })}
+        </div></div>}
+      <div style={{display:"flex",alignItems:"center",gap:12,marginTop:14}}>
+        <div style={{flexShrink:0,minWidth:58}}><div style={{fontSize:11,fontWeight:800,color:DK.mu}}>Tu semana</div>
+          <div data-nutpct={pct==null?"":pct} style={{fontSize:18,fontWeight:900,color:pct==null?DK.dim:pct>=70?DK.grn:pct>=40?DK.gold:DK.red}}>{pct==null?"—":pct+"%"}</div></div>
+        <div style={{flex:1,display:"flex",gap:5}}>{bars.map(({d,v})=><div key={d} title={`${fmtD(d)}: ${v==null?"—":Math.round(v*100)+"%"}`} style={{flex:1,textAlign:"center",minWidth:0}}>
+          <div style={{height:7,borderRadius:4,background:"rgba(255,255,255,.08)",overflow:"hidden"}}><div style={{width:`${Math.round((v||0)*100)}%`,height:"100%",borderRadius:4,background:DK.grn,boxShadow:v>=1?"0 0 8px rgba(52,211,153,.6)":"none"}}/></div>
+          <div style={{fontSize:9,fontWeight:700,color:d===TODAY?DK.ac2:DK.dim,marginTop:3}}>{"DLMXJVS"[new Date(d+"T12:00:00").getDay()]}</div></div>)}</div>
+      </div>
+      {plan.notes&&<div style={{marginTop:12,fontSize:12,color:DK.sub,lineHeight:1.45,whiteSpace:"pre-wrap"}}>{coachPhoto()&&<img src={coachPhoto()} alt="" style={{width:18,height:18,borderRadius:"50%",objectFit:"cover",verticalAlign:"-4px",marginRight:5}}/>}<b style={{color:DK.ac2}}>{coachPhoto()?"":"📝 "}Tu coach:</b> {plan.notes}</div>}
+      {(kcal>0||meals.length>0)&&<details data-nutnums="1" style={{marginTop:12,background:DK.card2,borderRadius:14,padding:"10px 12px"}}>
+        <summary style={{fontSize:13,fontWeight:800,color:DK.tx,cursor:"pointer"}}>🔢 Tus números{kcal>0?` · ${kcal.toLocaleString("es-ES")} kcal`:""}</summary>
+        {macros.length>0&&<div style={{display:"flex",gap:8,marginTop:10}}>{macros.map(([l,g,c])=><div key={l} style={{flex:1,minWidth:0}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:4,fontSize:11,fontWeight:800,color:DK.mu}}><span>{l}</span><span style={{color:DK.tx}}>{fmtKgN(parseFloat(g))} g</span></div>
+          <div style={{height:5,borderRadius:3,marginTop:4,background:c}}/></div>)}</div>}
+        {meals.length>0&&<div style={{marginTop:10,display:"flex",flexDirection:"column",gap:6}}>{meals.map((m,i)=><div key={i} style={{fontSize:12.5,color:DK.sub,lineHeight:1.4}}><b style={{color:DK.tx}}>{m.n}</b>{m.d?`: ${m.d}`:""}</div>)}</div>}
+      </details>}
+    </div>);
+}
+
+// Tarjeta del atleta con números (Progreso, en oscuro): comidas del día, macros y agua.
+function DietCardClassic({client}){
   const plan=dietOf(client), meals=dietMeals(plan), goalW=dietGlasses(plan), has=hasDiet(client);
   const lsKey=`kk_diet_${client.id}_${TODAY}`;
   const [log,setLog]=React.useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(lsKey)||"null"); if(v&&Array.isArray(v.meals)) return v; }catch(e){} return {meals:[],water:0}; });
@@ -10259,8 +10408,8 @@ function DietCard({client}){
   return(
     <div className="dk-card" style={{marginBottom:14}} aria-label="Tu dieta">
       {title(has?"Tu dieta de hoy":"Tu dieta",kcal?<span style={{fontSize:13,fontWeight:800,color:DK.ac2,whiteSpace:"nowrap"}}>{kcal.toLocaleString("es-ES")} kcal</span>:null)}
-      {!has&&<div style={{fontSize:13,color:DK.mu,lineHeight:1.45,marginBottom:12}}>Aún no tienes un plan de comidas. Pídeselo a tu coach y lo verás aquí para ir marcando lo que comes cada día.
-        <a href={waLink(TRAINER_PHONE,`Hola! Soy ${client.name}, me gustaría tener mi plan de dieta 🥗`)} target="_blank" rel="noreferrer" style={{textDecoration:"none"}}><span className="dk-pill" style={{marginTop:10}}>🥗 Pedir mi dieta ›</span></a></div>}
+      {!has&&<div style={{fontSize:13,color:DK.mu,lineHeight:1.45,marginBottom:12}}>Aún no tienes pautas de nutrición. Pídeselas a tu coach y las verás aquí para ir marcando lo que cumples cada día.
+        <a href={waLink(TRAINER_PHONE,`Hola! Soy ${client.name}, me gustaría tener mis pautas de nutrición 🥗`)} target="_blank" rel="noreferrer" style={{textDecoration:"none"}}><span className="dk-pill" style={{marginTop:10}}>🥗 Pedir mis pautas ›</span></a></div>}
       {(meals.length>0||macros.length>0)&&<div style={{display:"flex",alignItems:"center",gap:16,marginBottom:meals.length?14:6}}>
         {meals.length>0&&<div style={{position:"relative",width:92,height:92,flexShrink:0}} role="img" aria-label={`${done} de ${meals.length} comidas hechas`}>
           <svg width="92" height="92" viewBox="0 0 92 92" aria-hidden="true"><defs><linearGradient id="dkDietG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#34d399"/><stop offset="1" stopColor="#10b981"/></linearGradient></defs>
@@ -10305,22 +10454,183 @@ function DietCard({client}){
     </div>);
 }
 
-// Ficha rápida del coach: el plan de dieta y cómo lo va cumpliendo (últimos 7 días).
-function DietCoachBox({client,onEdit}){
-  const plan=dietOf(client), meals=dietMeals(plan), goalW=dietGlasses(plan);
+// Ficha rápida del coach: sus pautas (o su dieta con números) y cómo lo va cumpliendo (últimos 7 días).
+function DietCoachBox({client,onEdit,trainDays}){
+  const plan=dietOf(client), meals=dietMeals(plan), goalW=dietGlasses(plan), rs=nutRules(plan);
   const [rows,setRows]=React.useState(null);
   React.useEffect(()=>{ if(!hasDiet(client)) return; let off=false; (async()=>{ try{ const r=await sb.from("diet_logs").select("*").eq("client_id",client.id).gte("date",addDays(TODAY,-6)); if(!off) setRows(r&&!r.error?(r.data||[]):[]); }catch(e){ if(!off) setRows([]); } })(); return ()=>{ off=true; }; },[client.id]);
   if(!hasDiet(client)) return null;
+  if(rs.length){ const days=Array.from({length:7},(_,i)=>addDays(TODAY,i-6)), pct=rows?nutPct(plan,rows,days,trainDays):null;
+    return <div data-nutbox={client.id} style={{background:"#effaf3",border:"1px solid #c9e6d1",borderRadius:10,padding:"9px 11px",marginBottom:14,fontSize:12,color:"#166534"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+        <b>🥗 {rs.length} pauta{rs.length!==1?"s":""} de nutrición{plan.goal?` · ${nutGoalTxt(plan.goal)}`:""}</b>
+        {onEdit&&<button className="btn ghost" style={{fontSize:10,padding:"3px 8px"}} onClick={onEdit} aria-label="Cambiar su nutrición">✏️</button>}
+      </div>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginTop:5}}>
+        <span data-nutboxpct={pct==null?"":pct} style={{color:"#3f7a52",flex:"none"}}>{rows==null?"Cargando cumplimiento…":pct==null?"Aún no ha marcado nada.":<>Cumple <b style={{color:pct>=70?"#15803d":pct>=40?"#b45309":"#dc2626"}}>{pct}%</b> · últimos 7 días</>}</span>
+        {rows&&pct!=null&&<div style={{flex:1,display:"flex",gap:3,minWidth:0}}>{days.map(d=>{ const r=nutDay(plan,rows.find(x=>String(x.date).slice(0,10)===d),!!(trainDays&&Object.prototype.hasOwnProperty.call(trainDays,d))); const v=(plan.since&&d<plan.since)?0:r.n?r.done/r.n:0;
+          return <div key={d} title={`${fmtD(d)}: ${Math.round(v*100)}%`} style={{flex:1,height:6,borderRadius:3,background:"#d1e7d8",overflow:"hidden"}}><div style={{width:`${Math.round(v*100)}%`,height:"100%",background:"#16a34a"}}/></div>; })}</div>}
+      </div>
+    </div>; }
   const kcal=parseInt(plan.kcal)||macroKcal(plan);
-  const mealPct=rows&&meals.length?Math.round(rows.reduce((s,x)=>s+Math.min(meals.length,(x.meals||[]).length),0)/(7*meals.length)*100):null;
+  const mealPct=rows&&meals.length?Math.round(rows.reduce((s,x)=>s+Math.min(meals.length,(x.meals||[]).filter(v=>Number(v)<NUT_OFF).length),0)/(7*meals.length)*100):null;
   const waterAvg=rows&&rows.length?rows.reduce((s,x)=>s+(parseInt(x.water)||0),0)/7:null;
-  return <div style={{background:"#effaf3",border:"1px solid #c9e6d1",borderRadius:10,padding:"9px 11px",marginBottom:14,fontSize:12,color:"#166534"}}>
+  return <div data-nutbox={client.id} style={{background:"#effaf3",border:"1px solid #c9e6d1",borderRadius:10,padding:"9px 11px",marginBottom:14,fontSize:12,color:"#166534"}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
       <b>🥗 Dieta{kcal?` · ${kcal.toLocaleString("es-ES")} kcal`:""}{plan.p?` · P ${plan.p} g`:""}{plan.c?` · C ${plan.c} g`:""}{plan.f?` · G ${plan.f} g`:""}</b>
-      {onEdit&&<button className="btn ghost" style={{fontSize:10,padding:"3px 8px"}} onClick={onEdit}>✏️</button>}
+      {onEdit&&<button className="btn ghost" style={{fontSize:10,padding:"3px 8px"}} onClick={onEdit} aria-label="Cambiar su nutrición">✏️</button>}
     </div>
     <div style={{color:"#3f7a52",marginTop:3}}>{rows==null?"Cargando cumplimiento…":rows.length?`Últimos 7 días: ${mealPct!=null?`${mealPct}% de comidas hechas · `:""}💧 ${fmtL((waterAvg||0)*.25)} L/día de media (objetivo ${fmtL(goalW*.25)} L)`:"Aún no ha marcado nada en su app esta semana."}</div>
   </div>;
+}
+
+// «🥗 Nutrición» de un cliente (coach): objetivo, raciones con la mano, sus pautas para cada día (de una plantilla,
+// de la lista o escritas a mano) y, aparte, los números (kcal, macros y comidas). Al guardar le llega un aviso al móvil.
+function NutritionModal({client,trainDays,notify,onSaved,onClose}){
+  const p0=dietOf(client)||{}, first=String(client.name||"").split(" ")[0]||"Cliente", sex=profileOf(client).sex;
+  const [goal,setGoal]=React.useState(p0.goal||"");
+  const [hand,setHand]=React.useState(()=>p0.hand&&typeof p0.hand==="object"?{...p0.hand}:p0.goal?nutHandDefault(p0.goal,sex):null);
+  const [rules,setRules]=React.useState(()=>(Array.isArray(p0.rules)?p0.rules:[]).filter(r=>r&&(NUT_RULES.some(x=>x.id===r.id)||(r.id>=100&&r.t))).map(r=>({...r})));
+  const [tpl,setTpl]=React.useState(p0.tpl||"");
+  const [water,setWater]=React.useState(p0.water?String(p0.water):"");
+  const [notes,setNotes]=React.useState(String(p0.notes||""));
+  const [nums,setNums]=React.useState({kcal:p0.kcal||"",p:p0.p||"",c:p0.c||"",f:p0.f||"",meals:p0.meals||""});
+  const [showNums,setShowNums]=React.useState(()=>!!(p0.kcal||p0.p||p0.c||p0.f||p0.meals));
+  const [editHand,setEditHand]=React.useState(false);
+  const [custom,setCustom]=React.useState(null); // {t,s} mientras escribe una pauta suya
+  const [busy,setBusy]=React.useState(false), [sent,setSent]=React.useState(null); // tras guardar: {push}
+  const [rows,setRows]=React.useState(null);
+  React.useEffect(()=>{ let off=false; (async()=>{ try{ const r=await sb.from("diet_logs").select("*").eq("client_id",client.id).gte("date",addDays(TODAY,-6)); if(!off) setRows(r&&!r.error?(r.data||[]):[]); }catch(e){ if(!off) setRows([]); } })(); return ()=>{ off=true; }; },[client.id]);
+  const t=(v)=>String(v==null?"":v).trim();
+  const build=()=>{ const d={...p0}; delete d.upd;
+    ["kcal","p","c","f","meals"].forEach(k=>{ if(t(nums[k])) d[k]=t(nums[k]); else delete d[k]; });
+    if(t(water)) d.water=t(water); else delete d.water;
+    if(t(notes)) d.notes=t(notes); else delete d.notes;
+    if(goal) d.goal=goal; else delete d.goal;
+    if(hand&&NUT_HAND.some(([k])=>Number(hand[k])>0)) d.hand={...hand}; else delete d.hand;
+    const rs=rules.map(r=>r.id>=100?{id:r.id,t:t(r.t),...(t(r.s)?{s:t(r.s)}:{}),...(r.off?{off:true}:{})}:{id:r.id,...(r.off?{off:true}:{})});
+    if(rs.length) d.rules=rs; else delete d.rules;
+    if(rs.length&&tpl) d.tpl=tpl; else delete d.tpl;
+    if(rs.some(r=>!r.off)) d.since=p0.since||TODAY; else delete d.since;
+    return d; };
+  const cur=build();
+  const canon=(d)=>{ const x={...d}; delete x.upd; return JSON.stringify(Object.keys(x).sort().map(k=>[k,typeof x[k]==="number"?String(x[k]):x[k]])); };
+  const dirty=canon(cur)!==canon(p0), act=rules.filter(r=>!r.off).length;
+  const close=()=>{ if(!sent&&dirty&&!window.confirm("¿Salir sin guardar los cambios de nutrición?")) return; onClose(); };
+  const setG=(k)=>{ setGoal(k); setHand(nutHandDefault(k,sex)); };
+  const useTpl=(T)=>{ const now=rules.filter(r=>!r.off&&r.id<100).map(r=>r.id).join();
+    if(now&&now!==T.ids.join()&&!window.confirm(`¿Cambiar sus pautas por las de «${T.l.replace(/^\S+\s/,"")}»? Las que hayas escrito tú se quedan.`)) return;
+    setRules([...T.ids.map(id=>({id})),...rules.filter(r=>r.id>=100)]); setTpl(T.k);
+    if(T.goal&&T.goal!==goal) setG(T.goal); else if(!hand&&goal) setHand(nutHandDefault(goal,sex)); };
+  const move=(i,dir)=>{ const j=i+dir; if(j<0||j>=rules.length) return; const a=[...rules]; [a[i],a[j]]=[a[j],a[i]]; setRules(a); };
+  const flip=(i)=>setRules(rules.map((r,k)=>k===i?{...r,off:!r.off}:r));
+  const drop=(i)=>setRules(rules.filter((r,k)=>k!==i));
+  const addCustom=()=>{ if(!custom||!t(custom.t)) return; const id=Math.max(99,...rules.map(r=>r.id))+1; setRules([...rules,{id,t:t(custom.t),s:t(custom.s)}]); setCustom(null); };
+  const stepHand=(k,d)=>setHand(h=>{ const b=h||nutHandDefault(goal||"perder",sex); return {...b,[k]:Math.max(0,Math.min(4,(Number(b[k])||0)+d))}; });
+  const info=(r)=>{ const d=NUT_RULES.find(x=>x.id===r.id); return d?{ic:d.ic,t:typeof d.t==="function"?d.t(cur):d.t,s:d.s(cur),train:!!d.train,water:!!d.water}:{ic:"",t:r.t,s:r.s||"",custom:true}; };
+  const save=async()=>{ if(busy) return; setBusy(true);
+    const d=build(), empty=!Object.keys(d).length; if(!empty) d.upd=new Date().toISOString();
+    const {error,profile}=await patchProfile(client,(pp)=>{ if(empty) delete pp.diet_plan; else pp.diet_plan=d; return pp; });
+    if(error){ setBusy(false); return notify("No se pudo guardar la nutrición · ¿falta docs/ficha-cliente.sql?","err"); }
+    const n=nutRules(d).length; let push=0;
+    if(n){ const r=await pushFn({action:"nutrition",ids:[client.id]}); push=(r&&r.data&&Number(r.data.sent))||0; }
+    setBusy(false); if(onSaved) onSaved(profile);
+    if(!n){ notify("🥗 Nutrición guardada ✓"); return onClose(); }
+    setSent({push}); };
+  const wa=client.phone?waLink(client.phone,`¡Hola ${first}! 🥗 Te he puesto tus pautas de nutrición en la app: ${act} cosa${act!==1?"s":""} sencilla${act!==1?"s":""} para cada día. Las tienes en Progreso → «Tus pautas de hoy». ¡A por ello! 💪`):null;
+  const days=Array.from({length:7},(_,i)=>addDays(TODAY,i-6)), had=nutRules(p0).length>0, pct=rows&&had?nutPct(p0,rows,days,trainDays):null;
+  const lbl=(x)=><div className="lbl" style={{margin:"14px 0 6px"}}>{x}</div>;
+  const chip=(on,txt,onClick,key,attr)=><button key={key} type="button" onClick={onClick} {...(attr||{})} style={{fontSize:12,fontWeight:700,padding:"6px 11px",borderRadius:20,cursor:"pointer",border:`1px solid ${on?"#16a34a":"#dbe2ec"}`,background:on?"#16a34a":"#fff",color:on?"#fff":"#475569"}}>{txt}</button>;
+  const sw=(on,onClick,id)=><button type="button" role="switch" aria-checked={on} aria-label={on?"Quitar esta pauta":"Volver a poner esta pauta"} data-nutsw={id} onClick={onClick} style={{flex:"none",width:40,height:23,borderRadius:12,border:"none",cursor:"pointer",position:"relative",padding:0,background:on?"#16a34a":"#cbd5e1",transition:"background .2s"}}>
+      <span style={{position:"absolute",top:3,left:on?20:3,width:17,height:17,borderRadius:"50%",background:"#fff",transition:"left .2s",boxShadow:"0 1px 3px rgba(0,0,0,.25)"}}/></button>;
+  const stepSty={width:26,height:24,borderRadius:7,border:"1px solid #cbd5e1",background:"#fff",color:"#0f172a",fontSize:15,fontWeight:800,cursor:"pointer",lineHeight:1,padding:0};
+  const arrSty=(dis)=>({width:22,height:16,borderRadius:5,border:"1px solid #e2e8f0",background:"#fff",color:dis?"#cbd5e1":"#64748b",fontSize:8,cursor:dis?"default":"pointer",padding:0,lineHeight:1});
+  return(
+    <div className="ovl" onClick={close}>
+      <div className="mdl fade" data-nutmodal={client.id} onClick={e=>e.stopPropagation()} style={{maxWidth:560}}>
+        <h2 className="mono" style={{fontSize:17,fontWeight:700,marginBottom:2}}>🥗 Nutrición de {first}</h2>
+        <p style={{fontSize:11,color:"#64748b",lineHeight:1.4}}>Lo verá en su app (Progreso → «Tus pautas de hoy») y marcará cada día lo que cumple.</p>
+        {sent?<div data-nutsent={sent.push?"push":"nopush"} style={{marginTop:14}}>
+            <div style={{background:"#effaf3",border:"1px solid #c9e6d1",borderRadius:12,padding:"13px 14px",fontSize:13,color:"#166534",lineHeight:1.45}}>
+              <b style={{fontSize:15}}>✓ Pautas guardadas</b><br/>
+              {sent.push?`📲 Le ha llegado el aviso al móvil.`:"No le ha llegado aviso al móvil: no tiene los avisos activados (o falta actualizar la función de avisos). Mejor díselo por WhatsApp."}
+            </div>
+            <div style={{display:"flex",gap:8,marginTop:12}}>
+              {wa&&<a href={wa} target="_blank" rel="noreferrer" className="btn ghost" data-nutwa="1" style={{flex:2,padding:12,justifyContent:"center",color:"#16a34a",textDecoration:"none"}}>💬 Avisar por WhatsApp</a>}
+              <button className="btn sky" data-nutclose="1" style={{flex:1,padding:12,justifyContent:"center"}} onClick={onClose}>Cerrar</button>
+            </div></div>
+        :<>
+          {lbl("OBJETIVO")}
+          <div className="seg">{NUT_GOALS.map(([k,l])=><button key={k} type="button" data-nutgoal={k} className={"sb"+(goal===k?" on":"")} onClick={()=>setG(k)} style={{fontSize:12}}>{l}</button>)}</div>
+          {goal&&hand&&<div data-nuthand="1" style={{marginTop:8,background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:12,padding:"9px 11px"}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+              <span style={{fontSize:12,fontWeight:800,color:"#334155"}}>Raciones por comida <span style={{fontWeight:600,color:"#64748b"}}>· con su mano</span></span>
+              <button type="button" className="btn ghost" data-nuthandedit="1" style={{fontSize:11,padding:"3px 9px"}} onClick={()=>setEditHand(!editHand)}>{editHand?"Listo":"Cambiar"}</button></div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:6,marginTop:7}}>
+              {NUT_HAND.map(([k,ic,one,many,what])=>{ const n=Number(hand[k])||0; return <div key={k} style={{textAlign:"center",background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"6px 2px",minWidth:0}}>
+                <div style={{fontSize:20,lineHeight:1.2}}>{ic}</div><div data-nuthandv={k} style={{fontSize:12,fontWeight:800,color:"#0f172a"}}>{nutQty(n)} {n>1?many:one}</div><div style={{fontSize:10,color:"#64748b",fontWeight:700}}>{what}</div>
+                {editHand&&<div style={{display:"flex",justifyContent:"center",gap:4,marginTop:4}}>
+                  <button type="button" aria-label={`Menos ${what}`} data-nuthandm={k} onClick={()=>stepHand(k,-.5)} style={stepSty}>−</button>
+                  <button type="button" aria-label={`Más ${what}`} data-nuthandp={k} onClick={()=>stepHand(k,.5)} style={stepSty}>+</button></div>}
+              </div>; })}
+            </div>
+            <div style={{fontSize:10.5,color:"#64748b",marginTop:6,lineHeight:1.35}}>Palma = proteína · puño = verdura · puñado = hidratos · pulgar = grasa. Se ajustan solas al cambiar el objetivo.</div>
+          </div>}
+          {lbl("EMPEZAR DESDE UNA PLANTILLA")}
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{NUT_TPL.map(T=>chip(tpl===T.k,T.l,()=>useTpl(T),T.k,{"data-nuttpl":T.k}))}</div>
+          {lbl(`SUS PAUTAS (${act})`)}
+          {!rules.length&&<div style={{fontSize:12,color:"#64748b",lineHeight:1.45}}>Elige una plantilla o añade pautas de la lista. Mejor pocas (4–6) y fáciles de cumplir.</div>}
+          <div style={{display:"flex",flexDirection:"column",gap:6}}>
+            {rules.map((r,i)=>{ const x=info(r); return <div key={r.id} data-nutrule={r.id} style={{display:"flex",alignItems:"center",gap:8,background:r.off?"#f8fafc":"#fff",border:"1px solid #e2e8f0",borderRadius:12,padding:"8px 10px"}}>
+              <div style={{display:"flex",flexDirection:"column",gap:2,flex:"none"}}>
+                <button type="button" aria-label="Subir" disabled={i===0} onClick={()=>move(i,-1)} style={arrSty(i===0)}>▲</button>
+                <button type="button" aria-label="Bajar" disabled={i===rules.length-1} onClick={()=>move(i,1)} style={arrSty(i===rules.length-1)}>▼</button></div>
+              <div style={{flex:1,minWidth:0,opacity:r.off?.5:1}}>
+                <div style={{fontSize:13,fontWeight:800,color:"#0f172a"}}>{x.ic?x.ic+" ":""}{x.t}</div>
+                <div style={{fontSize:11,color:"#64748b",marginTop:1,lineHeight:1.35}}>{x.train?"Solo los días que entrena · ":""}{x.s}</div>
+                {x.water&&!r.off&&<div style={{display:"flex",gap:5,marginTop:6,flexWrap:"wrap"}}>{["1.5","2","2.5","3"].map(l=>chip(nutLiters({water})===parseFloat(l),`${fmtL(parseFloat(l))} L`,()=>setWater(l),"w"+l,{"data-nutwater":l}))}</div>}
+              </div>
+              {x.custom&&<button type="button" aria-label="Borrar esta pauta" data-nutdel={r.id} onClick={()=>drop(i)} style={{border:"none",background:"none",color:"#dc2626",fontSize:15,cursor:"pointer",padding:"0 2px",flex:"none"}}>🗑</button>}
+              {sw(!r.off,()=>flip(i),r.id)}
+            </div>; })}
+          </div>
+          {lbl("AÑADIR DE LA LISTA")}
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {NUT_RULES.filter(d=>!rules.some(r=>r.id===d.id)).map(d=>chip(false,`${d.ic} ${typeof d.t==="function"?d.t(cur):d.t}`,()=>setRules([...rules,{id:d.id}]),"a"+d.id,{"data-nutadd":d.id}))}
+            {!custom&&chip(false,"✍️ Escribir otra…",()=>setCustom({t:"",s:""}),"custom",{"data-nutcustom":"1"})}
+          </div>
+          {custom&&<div style={{display:"grid",gap:6,marginTop:8}}>
+            <input className="inp" data-nutct="t" value={custom.t} onChange={e=>setCustom({...custom,t:e.target.value})} placeholder="🥣 Avena en el desayuno" maxLength={60} autoFocus/>
+            <input className="inp" data-nutct="s" value={custom.s} onChange={e=>setCustom({...custom,s:e.target.value})} placeholder="Detalle (opcional): con leche y fruta" maxLength={90}/>
+            <div style={{display:"flex",gap:6}}>
+              <button type="button" className="btn sky" data-nutct="add" style={{flex:2,padding:9,justifyContent:"center"}} disabled={!t(custom.t)} onClick={addCustom}>Añadir pauta</button>
+              <button type="button" className="btn ghost" style={{flex:1,padding:9}} onClick={()=>setCustom(null)}>Cancelar</button></div></div>}
+          {lbl(`NOTA PARA ${first.toUpperCase()}`)}
+          <textarea className="inp" data-nutnotes="1" rows={2} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Esta semana, la proteína. Si un día fallas, sigue al siguiente 💪" style={{resize:"vertical",fontSize:13}}/>
+          {had&&<div data-nutpct={pct==null?"":pct} style={{display:"flex",alignItems:"center",gap:10,marginTop:12,fontSize:12,fontWeight:800,color:"#334155"}}>
+            <span style={{flex:"none"}}>{rows==null?"Cargando…":pct==null?"Aún no ha marcado nada":<>Cumple <span style={{color:pct>=70?"#15803d":pct>=40?"#b45309":"#dc2626"}}>{pct}%</span> · últimos 7 días</>}</span>
+            {rows&&<div style={{flex:1,display:"flex",gap:3,minWidth:0}}>{days.map(d=>{ const r=nutDay(p0,rows.find(x=>String(x.date).slice(0,10)===d),!!(trainDays&&Object.prototype.hasOwnProperty.call(trainDays,d))); const v=(p0.since&&d<p0.since)?0:r.n?r.done/r.n:0;
+              return <div key={d} title={`${fmtD(d)}: ${Math.round(v*100)}%`} style={{flex:1,height:6,borderRadius:3,background:"#e2e8f0",overflow:"hidden"}}><div style={{width:`${Math.round(v*100)}%`,height:"100%",background:"#16a34a"}}/></div>; })}</div>}
+          </div>}
+          <button type="button" data-nutnumsbtn="1" onClick={()=>setShowNums(!showNums)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",width:"100%",marginTop:14,padding:"9px 11px",border:"1px solid #e2e8f0",borderRadius:12,background:"#fff",cursor:"pointer",fontSize:12,fontWeight:800,color:"#334155",fontFamily:"inherit"}}>
+            <span>🔢 Números (opcional): kcal, macros y comidas</span><span>{showNums?"▲":"▼"}</span></button>
+          {showNums&&<div data-nutnums="1" style={{border:"1px solid #e2e8f0",borderTop:"none",borderRadius:"0 0 12px 12px",padding:"8px 11px 10px",marginTop:-6}}>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(88px,1fr))",gap:8,marginTop:6}}>
+              {[["kcal","KCAL / DÍA","2000"],["p","PROTEÍNA (g)","140"],["c","HIDRATOS (g)","220"],["f","GRASAS (g)","70"]].map(([k,l,ph])=><div key={k}><span className="lbl">{l}</span>
+                <input type="number" min="0" step="any" inputMode="decimal" className="inp" data-nutnum={k} placeholder={ph} value={nums[k]||""} onChange={e=>setNums({...nums,[k]:e.target.value})}/></div>)}
+              {!act&&<div><span className="lbl">AGUA (litros)</span><input type="number" min="0" step="any" inputMode="decimal" className="inp" data-nutnum="water" placeholder="2" value={water} onChange={e=>setWater(e.target.value)}/></div>}
+            </div>
+            <span className="lbl" style={{marginTop:8,display:"block"}}>COMIDAS DEL DÍA (una por línea · «Nombre: qué come»)</span>
+            <textarea className="inp" data-nutnum="meals" rows={3} placeholder={"Desayuno: avena con leche y fruta\nComida: arroz, pollo y verduras"} value={nums.meals||""} onChange={e=>setNums({...nums,meals:e.target.value})} style={{resize:"vertical"}}/>
+            <div style={{fontSize:11,color:"#64748b",marginTop:6,lineHeight:1.4}}>{act?"Los verá en su tarjeta, dentro de «🔢 Tus números».":"Sin pautas, verá su dieta con estos números y marcará comidas y vasos de agua."}</div>
+          </div>}
+          <div style={{display:"flex",gap:8,marginTop:16}}>
+            <button className="btn sky" data-nutsave="1" style={{flex:2,padding:12,justifyContent:"center"}} disabled={busy||!dirty} onClick={save}>{busy?"Guardando…":act?`Guardar y avisar a ${first} 📲`:"Guardar"}</button>
+            <button className="btn ghost" style={{flex:1,padding:12}} onClick={close}>Cancelar</button>
+          </div>
+        </>}
+      </div>
+    </div>);
 }
 
 // ── VACACIONES (plan en clients.profile.vacation_plan · hábitos en habit_logs) ──
@@ -11068,6 +11378,8 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const hyb=isHybrid(client), openLim=openPerWeek(client);
   const myOpens=(openSessions||[]).filter(o=>o.client_id===client.id);
   const myOpensUp=hyb?myOpens.filter(o=>o.date>=TODAY&&o.status!=="done").map(o=>({...o,id:"open-"+o.id,oid:o.id,open:true})):[];
+  // Días que entrena (clases, días open y entrenos hechos) de la última semana: para sus pautas de nutrición.
+  const trainDays=nutTrainDays(client.id,allSessions,myOpens,allHistory);
   const openToday=hyb?myOpens.find(o=>o.date===TODAY):null;
   const tot=parseInt(client.total_sessions)||0, nDone=Math.max(0,Math.min(tot,tot-(parseInt(client.sessions_left)||0)));
   const pd=daysUntil(client.next_payment);
@@ -11172,7 +11484,8 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const wr=wrappedOf(client);
   const [showWr,setShowWr]=React.useState(false);
   const clientRef=React.useRef(client); clientRef.current=client;
-  const openAviso=(u)=>{ if(/aviso=resumen/.test(u)) setShowWr(true); else if(/aviso=vacaciones/.test(u)&&vacOf(clientRef.current)) setShowVac(true); };
+  const openAviso=(u)=>{ if(/aviso=resumen/.test(u)) setShowWr(true); else if(/aviso=vacaciones/.test(u)&&vacOf(clientRef.current)) setShowVac(true);
+    else if(/aviso=nutricion/.test(u)){ setTab("progreso"); setTimeout(()=>{ try{ const el=document.querySelector("[data-pautas]"); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }catch(e){} },700); } };
   React.useEffect(()=>{ if(preview) return; let q=""; try{ q=window.location.search||""; }catch(e){} if(!/aviso=/.test(q)) return; openAviso(q);
     try{ const u=new URL(window.location.href); u.searchParams.delete("aviso"); window.history.replaceState(window.history.state,"",u.pathname+u.search+u.hash); }catch(e){} },[]);
   React.useEffect(()=>{ if(showWr&&wr&&!preview){ try{ localStorage.setItem(`kk-wr-${client.id}-${wr.y}`,TODAY); }catch(e){} } },[showWr,wr&&wr.y]);
@@ -11350,7 +11663,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
       </div>}
 
       {gameEv&&<GameCelebrate ev={gameEv} onClose={()=>setGameEv(null)}/>}
-      {tab==="progreso"&&<ProgressTab key={progView||"p"} game={game} initialView={progView} client={client} history={allHistory} myProgress={myProgress} myRecords={myRecords} myAchievements={myAchievements} exercises={exercises} loadAll={loadAll} notify={notify} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises}/>}
+      {tab==="progreso"&&<ProgressTab key={progView||"p"} game={game} initialView={progView} client={client} history={allHistory} myProgress={myProgress} myRecords={myRecords} myAchievements={myAchievements} exercises={exercises} loadAll={loadAll} notify={notify} assignedSessions={myAssignedSessions} assignedExercises={myAssignedExercises} trainDays={trainDays}/>}
 
       {tab==="comunidad"&&<ForumTab client={client} forum={forum} comments={forumComments} allClients={allClients} loadAll={loadAll} notify={notify} onAvatar={preview?null:()=>setAvatarSheet("edit")}/>}
     </div>
@@ -13801,7 +14114,7 @@ function ConstanciaCard({client,history,assignedSessions,assignedExercises}){
           </div>
   </div>);
 }
-function ProgressTab({client, history, myProgress, myRecords, myAchievements, exercises, loadAll, notify, assignedSessions, assignedExercises, game, initialView}) {
+function ProgressTab({client, history, myProgress, myRecords, myAchievements, exercises, loadAll, notify, assignedSessions, assignedExercises, game, initialView, trainDays}) {
   const [view, setView] = React.useState(initialView||"fuerza");
   const segRef = React.useRef(null);
   React.useEffect(()=>{ if(initialView) setTimeout(()=>{ try{ segRef.current&&segRef.current.scrollIntoView({behavior:"smooth",block:"start"}); }catch(e){} },150); },[]);
@@ -13862,7 +14175,7 @@ function ProgressTab({client, history, myProgress, myRecords, myAchievements, ex
   return(
     <div>
       {game&&view!=="badges"&&<GameHero g={game} onOpen={()=>{ setView("badges"); setTimeout(()=>{ try{ segRef.current&&segRef.current.scrollIntoView({behavior:"smooth",block:"start"}); }catch(e){} },80); }}/>}
-      {view!=="badges"&&<><ConstanciaCard client={client} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises}/><DietCard client={client}/></>}
+      {view!=="badges"&&<><ConstanciaCard client={client} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises}/><DietCard client={client} trainDays={trainDays}/></>}
       <AthleteStats client={client} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises}/>
       <div ref={segRef} className="seg" style={{marginBottom:14,scrollMarginTop:12}}>
         {[["fuerza","💪","Fuerza"],["volumen","📊","Volumen"],["stats","📏","Medidas"],["photos","📸","Fotos"],["badges","🏆","Logros"]].map(([id,ic,label])=>(
@@ -17312,7 +17625,7 @@ function WrappedAdmin({clients,history,assignedSessions,assignedExercises,record
   </div>;
 }
 // Pantallas ya diseñadas en oscuro: el tema no las retoca.
-ClientPortal=noTheme(ClientPortal); YearWrapped=noTheme(YearWrapped); WrappedAdmin=noTheme(WrappedAdmin); WrappedStrip=noTheme(WrappedStrip); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); BodyHeat=noTheme(BodyHeat); JointFigure=noTheme(JointFigure); JointSil=noTheme(JointSil);
+ClientPortal=noTheme(ClientPortal); YearWrapped=noTheme(YearWrapped); WrappedAdmin=noTheme(WrappedAdmin); WrappedStrip=noTheme(WrappedStrip); PlatesRow=noTheme(PlatesRow); SetChips=noTheme(SetChips); SetTapper=noTheme(SetTapper); ConstanciaCard=noTheme(ConstanciaCard); GameHero=noTheme(GameHero); GameCelebrate=noTheme(GameCelebrate); Seats=noTheme(Seats); DietCard=noTheme(DietCard); PautasCard=noTheme(PautasCard); DietCardClassic=noTheme(DietCardClassic); AthleteStats=noTheme(AthleteStats); BodyMap=noTheme(BodyMap); JointMap=noTheme(JointMap); BodyHeat=noTheme(BodyHeat); JointFigure=noTheme(JointFigure); JointSil=noTheme(JointSil);
 MultiSessionRequest=noTheme(MultiSessionRequest); OpenHourSheet=noTheme(OpenHourSheet); BookedCelebration=noTheme(BookedCelebration); Embers=noTheme(Embers);
 ClientSummary=noTheme(ClientSummary,(p)=>!!p.dark); AthleteTutorial=noTheme(AthleteTutorial);
 ReactDOM.render(<App/>, document.getElementById("root"));

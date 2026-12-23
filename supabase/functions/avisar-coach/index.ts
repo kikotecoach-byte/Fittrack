@@ -22,6 +22,8 @@
 //                                            aviso al móvil de esos atletas (solo el coach)
 //   {action:"wrapped", ids}                → el coach ha enviado el resumen del año («Tu año
 //                                            en Kikote»): aviso al móvil de esos atletas (solo el coach)
+//   {action:"nutrition", ids}              → el coach ha puesto (o cambiado) las pautas de nutrición
+//                                            de esos atletas: aviso a su móvil (solo el coach)
 //   {action:"cancel", id}                  → un atleta ha anulado su clase (lo llama la
 //                                            base de datos; id de booking_cancels)
 //   {action:"booking", ids}                → lo llama la base de datos cuando un
@@ -339,6 +341,24 @@ export async function handle(req: Request): Promise<Response> {
             const first = String(row.name || "").trim().split(/\s+/)[0] || "Hola", st = Number(w.streak) || 0;
             const k = await sendAll({ title: `🎁 ¡${first}, tu ${y} en Kikote Gym está listo!`,
               body: `${n} entreno${n === 1 ? "" : "s"}${st >= 2 ? `, ${st} semanas seguidas` : ""} y mucho más. Toca para verlo 👀`, tag: `kk-wrapped-${row.id}`, url: "/?aviso=resumen" }, `client:${row.id}`);
+            sent += k; if (k) people++;
+          }
+          return json({ sent, people });
+        }
+        if (b.action === "nutrition") {
+          // Pautas de nutrición: el coach ya las ha guardado en el perfil (profile.diet_plan.rules).
+          if (!me.admin) return json({ error: "solo el coach" }, 403);
+          const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x: string) => /^[0-9a-f-]{8,40}$/i.test(x)).slice(0, 50);
+          if (!ids.length) return json({ sent: 0, people: 0 });
+          const c = await rest(`clients?id=in.(${ids.join(",")})&select=id,name,profile`);
+          let sent = 0, people = 0;
+          for (const row of (c.data || [])) {
+            const d = row && row.profile && row.profile.diet_plan;
+            const n = (Array.isArray(d && d.rules) ? d.rules : []).filter((r: any) => r && !r.off).length;
+            if (!n) continue;
+            const first = String(row.name || "").trim().split(/\s+/)[0] || "Hola";
+            const k = await sendAll({ title: `🥗 ¡${first}, tienes pautas de nutrición nuevas!`,
+              body: `${n} pauta${n === 1 ? "" : "s"} sencilla${n === 1 ? "" : "s"} para cada día · márcalas en Progreso ✓`, tag: `kk-nut-${row.id}`, url: "/?aviso=nutricion" }, `client:${row.id}`);
             sent += k; if (k) people++;
           }
           return json({ sent, people });
