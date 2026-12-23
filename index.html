@@ -1621,6 +1621,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
   const [leadsSel,setLeadsSel] = React.useState(null); // valoración que se abre ya en vista previa
   const [showPhotos,setShowPhotos] = React.useState(null); // cliente para galería de fotos
   const [histView,setHistView] = React.useState(null); // {client,date,type} detalle de sesión del historial
+  const [copyData,setCopyData] = React.useState(null); // {src?,target?,peers?,when?} copiar un entreno entre clientes
   const [saving,setSaving] = React.useState(false);
   const [calDate,setCalDate] = React.useState(new Date());
   const [activeDay,setActiveDay] = React.useState(TODAY);
@@ -2295,46 +2296,57 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
     if(!src){ notify("Ese día no tiene entreno guardado para copiar","err"); return; }
     let okN=0;
     for(const toDate of dates){ if(await _copySession(client,src,toDate)) okN++; }
-    setHistView(null); notify(okN>1?`Entreno replicado en ${okN} fechas ✓`:`Entreno replicado ✓`);
+    setHistView(null); notify(!okN?"No se pudo replicar en esa fecha (¿ya tiene series hechas?)":okN>1?`Entreno replicado en ${okN} fechas ✓`:`Entreno replicado ✓`,okN?undefined:"err");
   });
-  // Núcleo: copia un entreno guardado (src) a otra fecha, con las cargas usadas.
-  // opts.loads: "used" (cargas usadas ese día) · "own" (las del cliente destino: su RM estimado o su última carga) · "same" (mismos kg)
+  // Núcleo: copia un entreno guardado (src) a otra fecha o a otro cliente.
+  // opts.loads: "used" (las cargas usadas ese día; mismo cliente) · "own" (las de quien lo recibe: copyPlanFor) · "same" (mismos kg)
+  // No pisa un día que ya tiene series hechas (devuelve false).
   const _copySession = async (client, src, toDate, opts={}) => {
     const loads=opts.loads||"used", other=src.client_id!==client.id;
     const srcEx=assignedExercises.filter(e=>e.session_id===src.id).sort((a,b)=>(a.order_index||0)-(b.order_index||0));
     const existing=assignedSessions.find(s=>s.client_id===client.id&&s.date===toDate);
+    if(existing&&(existing.id===src.id||existing.status==="done"||assignedExercises.some(e=>e.session_id===existing.id&&(e.done||e.completed)))) return false;
     if(existing){ await sb.from("assigned_exercises").delete().eq("session_id",existing.id); await sb.from("assigned_sessions").delete().eq("id",existing.id); }
-    let ins=await sb.from("assigned_sessions").insert({client_id:client.id,date:toDate,status:"pending",day_type:src.day_type||null}).select().single();
-    if(ins.error){ ins=await sb.from("assigned_sessions").insert({client_id:client.id,date:toDate,status:"pending"}).select().single(); }
+    const base={client_id:client.id,date:toDate,status:"pending"}, tp=src.template_id?{template_id:src.template_id}:{};
+    let ins=await sb.from("assigned_sessions").insert({...base,...tp,day_type:src.day_type||null}).select().single();
+    if(ins.error&&src.template_id) ins=await sb.from("assigned_sessions").insert({...base,day_type:src.day_type||null}).select().single();
+    if(ins.error) ins=await sb.from("assigned_sessions").insert(base).select().single();
     const {data:sess,error}=ins;
     if(error) return false;
     const blk=blockForDate(annualBlocks,toDate,client);
-    const hist=loads==="own"?rmHistory(client.id,assignedSessions,assignedExercises,(rmtStore(client.id).list)||[]):null;
-    const wts=clientWeights.filter(x=>x.client_id===client.id);
-    const ownLoad=(e)=>{ const rm=rmFor(hist,e.exercise_name), r=repsLow(e.reps), rir=e.rir!=null?Number(e.rir):defaultRir(blk,levelOf(client),isMainRow(e));
-      const pt=protoTarget(e.protocol,e.reps,rir); if(rm&&r&&pt&&isRmRow(e)) return loadFor(rm,pt.reps,pt.rir);
-      const cw=wts.find(x=>(x.exercise_name||"").toLowerCase()===String(e.exercise_name).toLowerCase()); return cw?suggestLoad(cw,isMainRow(e),blk,toDate):null; };
-    const rows=srcEx.map((e,i)=>{ const used=e.actual_weight!=null?e.actual_weight:e.prescribed_weight;
-      return {session_id:sess.id,exercise_name:e.exercise_name,prescribed_weight:loads==="own"?ownLoad(e):used,sets:e.sets,reps:e.reps,protocol:e.protocol,rest_seconds:e.rest_seconds,
-        notes:other?"":(e.notes||""),load_band:loads==="own"?null:(e.load_band||null),rir:e.rir!=null?e.rir:null,order_index:i}; });
-    if(loads==="own") withBandMemory(rows,client.id,toDate).forEach((r,i)=>{ rows[i]=r.load_band?r:{...r,load_band:srcEx[i].load_band||null}; });
-    if(rows.length){ let r=await sb.from("assigned_exercises").insert(rows);
-      if(r.error){ r=await sb.from("assigned_exercises").insert(rows.map(({rir,...x})=>x)); }
-      if(r.error){ await sb.from("assigned_exercises").insert(rows.map(({rir,load_band,...x})=>x)); } }
+    if(loads==="used"){
+      const rows=srcEx.map((e,i)=>{ const used=e.actual_weight!=null?e.actual_weight:e.prescribed_weight;
+        return {session_id:sess.id,exercise_name:e.exercise_name,prescribed_weight:used,sets:e.sets,reps:e.reps,protocol:e.protocol,rest_seconds:e.rest_seconds,
+          notes:other?"":(e.notes||""),load_band:e.load_band||null,rir:e.rir!=null?e.rir:null,order_index:i}; });
+      if(rows.length){ let r=await sb.from("assigned_exercises").insert(rows);
+        if(r.error){ r=await sb.from("assigned_exercises").insert(rows.map(({rir,...x})=>x)); }
+        if(r.error){ await sb.from("assigned_exercises").insert(rows.map(({rir,load_band,...x})=>x)); } }
+    } else {
+      const plan=copyPlanFor(client,srcEx,{date:toDate,blk,hist:rmHistory(client.id,assignedSessions,assignedExercises,(rmtStore(client.id).list)||[]),wts:clientWeights.filter(x=>x.client_id===client.id),mode:loads==="same"?"same":"own"});
+      const rows=srcEx.map((e,i)=>{ const p=plan[i];
+        return {session_id:sess.id,exercise_name:e.exercise_name,prescribed_weight:p.kg,load_band:p.band||null,rir:p.rir,sets:e.sets,reps:e.reps,protocol:e.protocol,rest_seconds:e.rest_seconds,
+          notes:p.note||(other?"":(e.notes||"")),order_index:i}; });
+      if(rows.length) await insertExRows(rows,{client_id:client.id,date:toDate});
+    }
     const nm=asigName(src,sessionTemplates); if(nm) await sb.from("history").update({type:nm}).eq("client_id",client.id).eq("date",toDate);
     return true;
   };
-  // Copiar un entreno hecho a otros clientes. targets = [{client, date}]
-  const copySessionTo = (srcClient, fromDate, targets, loads) => w(async()=>{
+  // Copiar el entreno de un día a otros clientes, cada uno con sus cargas (ventana «📤 Copiar entreno»).
+  // targets = [{client,date}] · mode "own" (las de cada uno) | "same" (mismos kg). Devuelve cuántos se copiaron.
+  const copyTraining = async (srcClient, fromDate, targets, mode="own") => {
     const src=assignedSessions.find(s=>s.client_id===srcClient.id&&s.date===fromDate);
-    if(!src) return notify("Ese día no tiene entreno guardado para copiar","err");
-    const list=(targets||[]).filter(t=>t.client&&t.date);
-    if(!list.length) return notify("Elige al menos un cliente con fecha","err");
-    const clash=list.filter(t=>assignedSessions.some(a=>a.client_id===t.client.id&&a.date===t.date));
-    if(clash.length&&!window.confirm(`${clash.map(t=>t.client.name.split(" ")[0]).join(", ")} ya ${clash.length>1?"tienen":"tiene"} entreno ese día. Se sustituirá por este. ¿Continuar?`)) return;
-    let ok=0; for(const t of list){ if(await _copySession(t.client,src,t.date,{loads})) ok++; }
-    setHistView(null); notify(`Entreno copiado a ${ok} cliente${ok!==1?"s":""} ✓`);
-  });
+    if(!src){ notify("Ese día no tiene entreno guardado para copiar","err"); return 0; }
+    const list=(targets||[]).filter(t=>t&&t.client&&t.date&&t.client.id!==srcClient.id);
+    if(!list.length){ notify("Elige al menos un cliente con fecha","err"); return 0; }
+    setSaving(true); let ok=0; const bad=[];
+    try{ for(const t of list){ if(await _copySession(t.client,src,t.date,{loads:mode==="same"?"same":"own"})) ok++; else bad.push(t.client.name.split(" ")[0]); } }
+    finally{ await loadAll(); setSaving(false); }
+    const tail=mode==="same"?" · mismos kg":ok===1?" · con sus cargas":" · cada uno con sus cargas";
+    if(!ok) notify(`No se pudo copiar${bad.length?` a ${bad.join(", ")}`:""}`,"err");
+    else if(bad.length) notify(`Copiado a ${ok}; no se pudo a ${bad.join(", ")}`,"err");
+    else notify(`Entreno copiado a ${ok===1?list[0].client.name.split(" ")[0]:`${ok} clientes`} ✓${tail}`);
+    return ok;
+  };
   // Copiar entrenos de la semana anterior a los días pendientes. pairs = [[fechaOrigen,fechaDestino],...]
   const copyWeek = (client, pairs) => w(async()=>{
     let ok=0;
@@ -3784,6 +3796,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             onOpenProgress={(c)=>setProgData(c)}
             onEditSession={(c,d)=>setSessionEdit({client:c,date:d})}
             onOpenHistory={(c,h)=>setHistView({client:c,date:h.date,type:h.type,time:h.time})}
+            onCopyTraining={(o)=>setCopyData(o)}
             annualBlocks={annualBlocks}
             sessionTemplates={sessionTemplates}
             templateExercises={templateExercises}
@@ -3807,7 +3820,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {showNC&&<ClientModal nc={nc} setNc={setNc} onSave={addClient} onClose={()=>setShowNC(false)}/>}
       {showPay&&(()=>{ const pc=allClients.find(x=>x.id===showPay.id)||showPay; return <PayModal client={pc} payments={payments} saving={saving} onSave={(amt,d)=>markPayment(pc,amt,d)} onUpdate={updatePayment} onDelete={deletePayment} onClose={()=>setShowPay(null)}/>; })()}
       {showEdit&&<EditBonoModal client={showEdit} history={history} blocked={blocked} saving={saving} onSave={(d)=>saveBono(showEdit,d)} onClose={()=>setShowEdit(null)}/>}
-      {classView&&<ClassViewModal openSessions={openSessions} loadAll={loadAll} notify={notify} units={config.equipUnits} date={classView.date} time={classView.time} sessions={sessions} history={history} clients={allClients} leads={leads} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} clientWeights={clientWeights} annualBlocks={annualBlocks} onSetType={(client,dayType)=>materializeRoutine(client,classView.date,dayType)} onQuick={(client)=>quickRecord(client,classView.date)} onQuickAll={()=>quickRecordClass(classView.date,classView.time)} onExecClass={()=>{setClassExec({date:classView.date,time:classView.time});setClassView(null);}} onEditSession={(client)=>{setSessionEdit({client,date:classView.date});setClassView(null);}} onExec={(client)=>{openExec(client,classView.date);setClassView(null);}}
+      {classView&&<ClassViewModal openSessions={openSessions} loadAll={loadAll} notify={notify} units={config.equipUnits} date={classView.date} time={classView.time} sessions={sessions} history={history} clients={allClients} leads={leads} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} clientWeights={clientWeights} annualBlocks={annualBlocks} onSetType={(client,dayType)=>materializeRoutine(client,classView.date,dayType)} onQuick={(client)=>quickRecord(client,classView.date)} onQuickAll={()=>quickRecordClass(classView.date,classView.time)} onExecClass={()=>{setClassExec({date:classView.date,time:classView.time});setClassView(null);}} onEditSession={(client)=>{setSessionEdit({client,date:classView.date});setClassView(null);}} onCopyFrom={(client,peers)=>{setCopyData({src:{client,date:classView.date},peers,when:"same"});setClassView(null);}} onExec={(client)=>{openExec(client,classView.date);setClassView(null);}}
         onAdd={()=>{ setQuickAdd({date:classView.date,time:classView.time}); setClassView(null); }} onOpenAdd={hybClients.length?()=>{ setOpenAdd({date:classView.date,time:classView.time}); setClassView(null); }:null}
         onValoracion={()=>{ setShowValoracion({date:classView.date,time:classView.time}); setClassView(null); }} onSlotMenu={()=>{ setSlotMenu({date:classView.date,time:classView.time}); setClassView(null); }}
         onVino={(s)=>completeSession(s)} onUndo={(s)=>uncompleteSession(s)} onMove={(s)=>{ setMoveSess(s); setClassView(null); }} onDelete={(s)=>{ if(window.confirm(`¿Eliminar la sesión de ${s.client.name.split(" ")[0]}? No cuenta en el bono.`)) deleteSession(s.id); }}
@@ -3834,7 +3847,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
       {copySess&&<MoveSessionModal mode="copy" sess={copySess} sessions={sessions} clients={clients} config={config} hasTraining={assignedSessions.some(a=>a.client_id===copySess.client_id&&a.date===copySess.date)}
         onCopy={(d,t,wt)=>{copyBooking(copySess,d,t,wt);setCopySess(null);}} onClose={()=>setCopySess(null)}/>}
       {moveSess&&<MoveSessionModal sess={moveSess} sessions={sessions} clients={clients} config={config} onMove={(d,t)=>{rescheduleSession(moveSess,d,t);setMoveSess(null);}} onDelete={()=>{deleteSession(moveSess.id);setMoveSess(null);}} onClose={()=>setMoveSess(null)}/>}
-      {quickView&&<ClientQuickView forumComments={forumComments} leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} onPatologias={()=>setShowPat(quickView)} onNutrition={()=>setShowNut(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
+      {quickView&&<ClientQuickView forumComments={forumComments} leads={leads} onSetWeeks={setBonoWeeks} onRenew={renewSessions} onSetLeft={setBonoLeft} blocked={blocked} onFixDup={fixDupHistory} allClients={clients} loadAll={loadAll} notify={notify} docked={canDock} onSummary={()=>setShowSummary(quickView)} onMeasures={()=>setShowMeasures(quickView)} onPhotos={()=>setShowPhotos(quickView)} onViewAs={()=>{setViewAs(quickView);setQuickView(null);}} onProfile={()=>goToProfile(quickView)} onEditData={()=>setEditData(quickView)} onValoracion={(l)=>openValoracion(quickView,l)} onPatologias={()=>setShowPat(quickView)} onNutrition={()=>setShowNut(quickView)} client={(allClients||[]).find(c=>c.id===quickView.id)||quickView} date={activeDay} sessions={sessions} history={history} progress={progress} records={records} payments={payments} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks} onUseAuto={()=>materializeRoutine(quickView,activeDay)} onSetType={(d,dt)=>materializeRoutine(quickView,d,dt)} onPlanWeek={(pairs)=>planWeek(quickView,pairs)} onCopyWeek={(pairs)=>copyWeek(quickView,pairs)} onAdjust={(dates)=>adjustToLevel(quickView,dates)} onSetLevel={setLevel} onOpenHistory={(h)=>setHistView({client:quickView,date:h.date,type:h.type,time:h.time})} onExec={()=>{openExec(quickView,activeDay);setQuickView(null);}} onAssign={()=>{setAssignData({client:quickView,date:activeDay});setQuickView(null);}} onProgress={()=>{setProgData(quickView);setQuickView(null);}} onEditSession={(d)=>{setSessionEdit({client:quickView,date:d||activeDay});setQuickView(null);}} onCopyTraining={(o)=>{setCopyData(o);setQuickView(null);}} onMove={()=>{const bk=sessions.find(s=>s.client_id===quickView.id&&s.date===activeDay); if(bk){setMoveSess(bk);setQuickView(null);} else notify("Sin reserva ese día para mover","err");}} onClose={()=>setQuickView(null)}/>}
       {sessionEdit&&<SessionEditModal client={sessionEdit.client} date={sessionEdit.date} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} sessions={sessions} annualBlocks={annualBlocks} onGenerate={(dayType)=>materializeRoutine(sessionEdit.client,sessionEdit.date,dayType)} onAdjust={(lv)=>adjustToLevel(sessionEdit.client,[sessionEdit.date],lv)} onSetLevel={setLevel} loadAll={loadAll} notify={notify} onClose={()=>setSessionEdit(null)}/>}
       {openAdd&&<OpenAddModal date={openAdd.date} time={openAdd.time} clients={hybClients} openSessions={openSessions||[]} sessions={sessions} roomCap={openAdd.time&&isWorkSlot(openAdd.date,openAdd.time)?capOf(openAdd.time):null}
         onAdd={(cid)=>addOpenFor(cid,openAdd.date,openAdd.time)} onRemove={removeOpen} onClose={()=>setOpenAdd(null)}/>}
@@ -3866,7 +3879,8 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
             loadAll={loadAll} notify={notify} onLogout={()=>setViewAs(null)}/>
         </div>); })()}
       {showSummary&&<ClientSummaryModal client={showSummary} leads={leads} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} progress={progress} annualBlocks={annualBlocks} sessions={sessions} onClose={()=>setShowSummary(null)}/>}
-      {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={(targets,loads)=>copySessionTo(histView.client,histView.date,targets,loads)} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
+      {histView&&<HistorySessionModal client={histView.client} date={histView.date} type={histView.type} time={histView.time} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clients={clients} sessions={sessions} onReplicate={(toDate)=>replicateSession(histView.client,histView.date,toDate)} onCopyTo={()=>{setCopyData({src:{client:histView.client,date:histView.date}});setHistView(null);}} onEdit={()=>{setSessionEdit({client:histView.client,date:histView.date});setHistView(null);}} onClose={()=>setHistView(null)}/>}
+      {copyData&&<CopyTrainingModal src0={copyData.src} target0={copyData.target} peers={copyData.peers} when0={copyData.when} clients={clients} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} annualBlocks={annualBlocks} sessionTemplates={sessionTemplates} leads={leads} onCopy={copyTraining} onClose={()=>setCopyData(null)}/>}
       {showValoracion&&<ValoracionModal lead={showValoracion} saving={saving} clientName={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&c.name; })()}
         guestOf={(()=>{ const g=guestLink(showValoracion); if(!g) return null; const h=allClients.find(c=>c.id===g.host), ss=sessions.find(x=>x.id===g.sid); return {host:h?h.name:"un cliente",date:(ss&&ss.date)||showValoracion.date,time:(ss&&ss.time)||showValoracion.time}; })()}
         prevMap={clientBodyCur(allClients.find(x=>x.id===showValoracion.converted_client_id),leads,showValoracion.id)} sexHint={(()=>{ const c=allClients.find(x=>x.id===showValoracion.converted_client_id); return c&&profileOf(c).sex?bodySexOf(c):null; })()} onGoClient={(id)=>{ const c=allClients.find(x=>x.id===id); if(c){ setShowValoracion(null); goToProfile(c); } }} onSave={saveLead} onConvert={convertLead} onDelete={deleteLead} onClose={()=>setShowValoracion(null)}/>}
@@ -3875,7 +3889,7 @@ function AdminPanel({clients:allClients,sessions,history,payments,blocked,waitli
         onSaved={(prof)=>{ if(quickView&&quickView.id===nc.id) setQuickView(q=>({...q,profile:prof})); loadAll(); }} onClose={()=>setShowNut(null)}/>; })()}
       {execData&&<SessionExecModal client={execData.client} date={execData.date} sessions={sessions} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setExecData(null)}/>}
       {classExec&&<ClassExecFull start={classExec.start} date={classExec.date} time={classExec.time} sessions={sessions} clients={allClients} assignedSessions={assignedSessions} assignedExercises={assignedExercises} clientWeights={clientWeights} loadAll={loadAll} notify={notify} onClose={()=>setClassExec(null)}/>}
-      {assignData&&<AssignTrainingModal client={assignData.client} date={assignData.date} sessionTemplates={sessionTemplates} templateExercises={templateExercises} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} loadAll={loadAll} notify={notify} onClose={()=>setAssignData(null)}/>}
+      {assignData&&<AssignTrainingModal client={assignData.client} date={assignData.date} sessionTemplates={sessionTemplates} templateExercises={templateExercises} clientWeights={clientWeights} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} loadAll={loadAll} notify={notify} onCopyFrom={()=>{setCopyData({target:{client:assignData.client,date:assignData.date}});setAssignData(null);}} onClose={()=>setAssignData(null)}/>}
       {progData&&<ProgressionModal client={progData} clientWeights={clientWeights} weightHistory={weightHistory} records={records} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} annualBlocks={annualBlocks} notify={notify} onClose={()=>setProgData(null)}/>}
     </div>
   );
@@ -5373,6 +5387,208 @@ function ClientHistoryPanel({client,history,payments,assignedSessions,assignedEx
 }
 
 // ── DETALLE DE SESIÓN DEL HISTORIAL (qué hizo, con qué cargas, y replicar) ──
+// ── 📤 COPIAR UN ENTRENO ENTRE CLIENTES ───────────────────────────────────
+// El entreno de un día (hecho o por hacer) de un cliente a otros, cada uno con sus
+// cargas (copyPlanFor) y vista previa antes de guardar. En los dos sentidos:
+//  · src0 dado (desde su entreno, su semana, la clase o el historial): se eligen destinos;
+//  · target0 dado (desde «Asignar entreno»): se elige de quién copiar.
+// peers: ids que se proponen (los de su clase). when0: "same" | "next" | "date".
+function CopyTrainingModal({src0,target0,peers,when0,clients,sessions,assignedSessions,assignedExercises,clientWeights,annualBlocks,sessionTemplates,leads,onCopy,onClose}){
+  const locked=!!target0, tgt=locked?target0.client:null;
+  const [src,setSrc]=React.useState(src0||null);
+  const [pick,setPick]=React.useState(!src0);
+  const [sq,setSq]=React.useState(""), [scid,setScid]=React.useState(null);
+  const [tids,setTids]=React.useState(()=>locked?[tgt.id]:[...new Set(peers||[])].filter(id=>!src0||id!==src0.client.id));
+  const [q,setQ]=React.useState("");
+  const [when,setWhen]=React.useState(()=>when0||(src0&&src0.date>=TODAY&&peers&&peers.length?"same":"next"));
+  const [oDate,setODate]=React.useState(()=>src0&&src0.date>TODAY?src0.date:TODAY);
+  const [mode,setMode]=React.useState("own");
+  const [tog,setTog]=React.useState({});                        // tarjetas abiertas/cerradas a mano
+  const [busy,setBusy]=React.useState(false);
+  const [rmv,bumpRm]=React.useReducer(x=>x+1,0);
+  const norm=(t)=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const fn=(c)=>String((c&&c.name)||"").split(" ")[0];
+  const pool=(clients||[]).filter(c=>c&&c.id);
+  const byId=(id)=>pool.find(c=>c.id===id)||(tgt&&tgt.id===id?tgt:null)||(src0&&src0.client.id===id?src0.client:null);
+  const asigOf=(cid,d)=>(assignedSessions||[]).find(a=>a.client_id===cid&&a.date===d);
+  const exsOf=(a)=>a?(assignedExercises||[]).filter(e=>e.session_id===a.id).sort((x,y)=>(x.order_index||0)-(y.order_index||0)):[];
+  const isDoneA=(a,ex)=>!!a&&(a.status==="done"||(ex||exsOf(a)).some(e=>e.done||e.completed));
+  const srcAsig=src?asigOf(src.client.id,src.date):null, srcEx=exsOf(srcAsig), srcDone=isDoneA(srcAsig,srcEx);
+  const W=when==="same"&&(!src||src.date<TODAY)?"next":when;   // «mismo día» solo si aún no ha pasado
+  const from=src&&src.date>TODAY?src.date:TODAY;
+  const booked=(c,d)=>(sessions||[]).filter(s=>s.client_id===c.id&&s.date===d&&!s.requested).sort((a,b)=>String(a.time||"").localeCompare(String(b.time||"")))[0]||null;
+  const nextOf=(c)=>(sessions||[]).filter(s=>s.client_id===c.id&&s.date>=from&&s.status!=="completed"&&!s.requested).sort((a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||"")))[0]||null;
+  const dateFor=(c)=>locked?target0.date:W==="same"?src.date:W==="next"?((nextOf(c)||{}).date||null):oDate;
+  const targets=tids.map(byId).filter(c=>c&&(!src||c.id!==src.client.id));
+  // Tests de RM de cada destino (cuentan para su RM estimado, como en su ficha).
+  React.useEffect(()=>{ let live=true; targets.forEach(c=>{ const st=rmtStore(c.id); if(!st.list&&!st.loading){ const p=loadRmTests(c.id); if(p) p.then(()=>{ if(live) bumpRm(); }); } }); return ()=>{ live=false; }; },[tids.join(",")]);
+  const rows=React.useMemo(()=>!src?[]:targets.map(c=>{
+    const d=dateFor(c), blk=d?blockForDate(annualBlocks,d,c):null;
+    const plan=d&&srcEx.length?copyPlanFor(c,srcEx,{date:d,blk,hist:rmHistory(c.id,assignedSessions,assignedExercises,(rmtStore(c.id).list)||[]),wts:(clientWeights||[]).filter(x=>x.client_id===c.id),mode}):[];
+    const cur=d?asigOf(c.id,d):null, curEx=exsOf(cur);
+    return {c,d,plan,cur,curN:curEx.length,trained:isDoneA(cur,curEx),bk:d?booked(c,d):null,pains:recentPainMap(c.id,assignedSessions,assignedExercises),body:bodyNowOf(c,leads)};
+  }),[tids.join(","),src&&src.client.id,src&&src.date,W,oDate,mode,rmv,sessions,assignedSessions,assignedExercises,clientWeights,annualBlocks,leads]);
+  const ready=srcEx.length?rows.filter(r=>r.d&&!r.trained):[];
+  const reps=ready.filter(r=>r.cur);
+  const go=async()=>{
+    if(busy||!src||!ready.length) return;
+    if(reps.length&&!window.confirm(`${reps.map(r=>fn(r.c)).join(", ")} ya ${reps.length>1?"tienen":"tiene"} entreno ese día. Se sustituirá por este. ¿Continuar?`)) return;
+    setBusy(true); let ok=0;
+    try{ ok=await onCopy(src.client,src.date,ready.map(r=>({client:r.c,date:r.d})),mode); } finally{ setBusy(false); }
+    if(ok) onClose();
+  };
+  // ── De quién copiar ──
+  const tBk=locked?booked(tgt,target0.date):null;
+  const srcPool=pool.filter(c=>!tgt||c.id!==tgt.id);
+  const mates=locked
+    ?(tBk?srcPool.filter(c=>(sessions||[]).some(s=>s.client_id===c.id&&s.date===target0.date&&s.time===tBk.time&&!s.requested)):[])
+    :srcPool.filter(c=>(peers||[]).includes(c.id)||(src0&&c.id===src0.client.id));
+  const sameDay=locked?srcPool.filter(c=>!mates.includes(c)&&exsOf(asigOf(c.id,target0.date)).length>0):[];
+  const found=sq.trim()?srcPool.filter(c=>norm(c.name).includes(norm(sq.trim()))).slice(0,24):[];
+  const refD=locked?target0.date:(src?src.date:TODAY), refT=Date.parse(refD);
+  const sc=scid?byId(scid):null;
+  const sessList=sc?(assignedSessions||[]).filter(a=>a.client_id===sc.id).map(a=>({a,ex:exsOf(a)})).filter(x=>x.ex.length>0)
+    .sort((x,y)=>Math.abs(Date.parse(x.a.date)-refT)-Math.abs(Date.parse(y.a.date)-refT)).slice(0,8)
+    .sort((x,y)=>y.a.date.localeCompare(x.a.date)):[];
+  // ── A quién ──
+  const peerIds=(peers||[]).filter(id=>!src||id!==src.client.id);
+  const allPeers=peerIds.length>0&&peerIds.every(id=>tids.includes(id));
+  const shownT=pool.filter(c=>(!src||c.id!==src.client.id)&&(!q.trim()||norm(c.name).includes(norm(q.trim()))))
+    .sort((a,b)=>(peerIds.includes(b.id)?1:0)-(peerIds.includes(a.id)?1:0));
+  const toggle=(id)=>setTids(t=>t.includes(id)?t.filter(x=>x!==id):[...t,id]);
+  // ── Textos ──
+  const GRP={fontSize:10,fontWeight:800,color:"#64748b",letterSpacing:.3,marginBottom:5};
+  const face=(c,sz)=>c.avatar_url
+    ?<img src={c.avatar_url} alt="" style={{width:sz,height:sz,borderRadius:"50%",objectFit:"cover",flexShrink:0,border:`2px solid ${c.color||"#94a3b8"}55`}}/>
+    :<span aria-hidden="true" style={{width:sz,height:sz,borderRadius:"50%",background:(c.color||"#94a3b8")+"22",color:c.color||"#64748b",border:`2px solid ${c.color||"#94a3b8"}55`,fontSize:Math.round(sz*.34),fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{ini(String(c.name||"?"))}</span>;
+  const chip=(c,on,onClick,attr)=><button key={c.id} type="button" {...attr} aria-pressed={on} onClick={onClick}
+    style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,padding:"5px 10px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#334155"}}>
+    <span style={{width:8,height:8,borderRadius:4,background:on?"#fff":(c.color||"#94a3b8"),flexShrink:0}}/>{c.name}</button>;
+  const kgN=(v)=>Number(v).toLocaleString("es-ES",{maximumFractionDigits:2});
+  const kgTxt=(p)=>p.how==="band"?bandLabel(p.band):p.kg!=null?`${kgN(p.kg)} kg`:p.how==="new"?"Elige peso":"—";
+  const subTxt=(p)=>p.how==="rm"?`su RM ${fmtKgN(p.rm)} kg`:p.how==="last"?"su último peso":p.how==="band"?(p.mine?"su goma":`goma de ${fn(src.client)}`)
+    :p.how==="new"?(p.rir!=null?`1ª vez · RIR ${p.rir}`:"1ª vez"):p.how==="same"?`como ${fn(src.client)}`:"sin carga";
+  const sumTxt=(plan)=>{ const n=(k)=>plan.filter(p=>p.how===k).length, a=[];
+    if(n("rm")) a.push(`${n("rm")} con su RM`); if(n("last")) a.push(`${n("last")} con su último peso`); if(n("same")) a.push(`${n("same")} con los kg de ${fn(src.client)}`);
+    if(n("band")) a.push(`${n("band")} con goma`); if(n("new")) a.push(`${n("new")} primera vez`); return a.join(" · "); };
+  const goTxt=busy?"Copiando…":!src||pick?"Elige el entreno":!srcEx.length?"Sin ejercicios":!ready.length?(locked?(rows[0]&&rows[0].trained?"Ya entrenó ese día":"Elige el entreno"):"Elige a quién")
+    :locked?`Poner a ${fn(tgt)}`:`Copiar a ${ready.length===1?fn(ready[0].c):`${ready.length} clientes`}`;
+  return(
+    <div className="ovl" onClick={onClose}>
+      <div className="mdl fade" data-copymodal={locked?"from":"to"} onClick={e=>e.stopPropagation()} style={{maxWidth:480,maxHeight:"90vh",display:"flex",flexDirection:"column"}}>
+        <h2 className="mono" style={{fontSize:16,fontWeight:700,marginBottom:2}}>{locked?`📥 Copiar entreno a ${fn(tgt)}`:"📤 Copiar entreno"}</h2>
+        <p style={{fontSize:11.5,color:"#64748b",marginBottom:10,lineHeight:1.4}}>{locked?`${capFirst(fmtDate(target0.date))} · elige de quién copiarlo. Los kilos se calculan para ${fn(tgt)}.`:"Mismos ejercicios, series, reps y RIR. Los kilos, los de cada uno."}</p>
+        <div style={{flex:1,overflowY:"auto",minHeight:0}}>
+          {src&&!pick&&<div data-copysrc={src.client.id} style={{display:"flex",alignItems:"center",gap:10,background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:12,padding:"9px 11px",marginBottom:12}}>
+            {face(src.client,34)}
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontSize:13.5,fontWeight:800,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}><span style={{fontSize:10,fontWeight:800,color:"#94a3b8",marginRight:5}}>DE</span>{src.client.name}</div>
+              <div style={{fontSize:11,color:"#64748b",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{srcAsig?`${asigName(srcAsig,sessionTemplates)||"Entreno"} · ${fmtDate(src.date)} · ${srcEx.length} ejercicio${srcEx.length===1?"":"s"}${srcDone?" · ✓ hecho":""}`:`${fmtDate(src.date)} · sin entreno guardado`}</div>
+              {srcEx.length>0&&<div style={{fontSize:11,color:"#334155",marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{srcEx.map(e=>e.exercise_name).join(" · ")}</div>}
+            </div>
+            <button type="button" className="btn ghost" data-copychange style={{fontSize:11,padding:"6px 10px",flexShrink:0}} onClick={()=>{ setPick(true); setScid(null); setSq(""); }}>Cambiar</button>
+          </div>}
+          {pick&&<div data-copysrcpick style={{background:"#f8fafc",border:"1px solid #e6ebf3",borderRadius:12,padding:"10px 11px",marginBottom:12}}>
+            {!sc?<>
+              <span className="lbl">¿DE QUIÉN LO COPIAS?</span>
+              <input className="inp" data-copysq placeholder="🔍 Buscar cliente…" value={sq} onChange={e=>setSq(e.target.value)} style={{padding:"8px 10px",marginBottom:8}}/>
+              {sq.trim()
+                ?<div style={{display:"flex",flexWrap:"wrap",gap:5}}>{found.map(c=>chip(c,false,()=>setScid(c.id),{"data-copysrcclient":c.id}))}{found.length===0&&<span style={{fontSize:12,color:"#94a3b8"}}>Sin resultados</span>}</div>
+                :<>
+                  {mates.length>0&&<><div style={GRP}>{locked?`ENTRENAN A LA VEZ QUE ${fn(tgt).toUpperCase()}`:"DE ESTA CLASE"}</div><div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:8}}>{mates.map(c=>chip(c,false,()=>setScid(c.id),{"data-copysrcclient":c.id}))}</div></>}
+                  {sameDay.length>0&&<><div style={GRP}>CON ENTRENO ESE DÍA</div><div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:8}}>{sameDay.map(c=>chip(c,false,()=>setScid(c.id),{"data-copysrcclient":c.id}))}</div></>}
+                  {!mates.length&&!sameDay.length&&<div style={{fontSize:11.5,color:"#94a3b8"}}>Escribe el nombre de quien tiene el entreno.</div>}
+                </>}
+              {src&&<button type="button" className="btn ghost" style={{fontSize:11,padding:"5px 10px",marginTop:8}} onClick={()=>setPick(false)}>Volver</button>}
+            </>
+            :<>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+                {face(sc,28)}<b style={{flex:1,minWidth:0,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{sc.name}</b>
+                <button type="button" className="btn ghost" style={{fontSize:11,padding:"5px 10px"}} onClick={()=>setScid(null)}>Otro cliente</button>
+              </div>
+              <span className="lbl">¿QUÉ ENTRENO?</span>
+              {sessList.map(({a,ex})=>{ const done=isDoneA(a,ex), same=locked&&a.date===refD;
+                return <button key={a.id} type="button" data-copysrcsess={a.date} onClick={()=>{ setSrc({client:sc,date:a.date}); setPick(false); setScid(null); setTog({}); }}
+                  style={{display:"flex",alignItems:"center",gap:8,width:"100%",textAlign:"left",padding:"9px 11px",marginBottom:6,borderRadius:10,cursor:"pointer",fontFamily:"inherit",border:`1px solid ${same?"#9cc2ec":"#dbe2ec"}`,background:same?"#eef4fc":"#fff"}}>
+                  <span style={{flex:1,minWidth:0}}>
+                    <span style={{display:"block",fontSize:13,fontWeight:800,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{asigName(a,sessionTemplates)||"Entreno"}</span>
+                    <span style={{display:"block",fontSize:11,color:"#64748b",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{same&&<b style={{fontSize:9.5,fontWeight:800,color:"#0284c7",marginRight:5}}>MISMO DÍA</b>}{capFirst(fmtDate(a.date))} · {ex.length} ejercicio{ex.length===1?"":"s"}{done?" · ✓ hecho":a.date>=TODAY?" · por hacer":""}</span>
+                    <span style={{display:"block",fontSize:10.5,color:"#94a3b8",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ex.map(e=>e.exercise_name).join(" · ")}</span>
+                  </span>
+                  <span style={{fontSize:12,fontWeight:800,color:"#0284c7",flexShrink:0}}>Elegir ›</span>
+                </button>; })}
+              {sessList.length===0&&<div style={{fontSize:12,color:"#94a3b8"}}>{fn(sc)} aún no tiene entrenos con ejercicios.</div>}
+            </>}
+          </div>}
+          {src&&!pick&&!locked&&<>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+              <span className="lbl">¿A QUIÉN?</span>
+              {peerIds.length>0&&<button type="button" data-copyallpeers className="btn ghost" style={{fontSize:11,padding:"4px 10px",marginBottom:6}} onClick={()=>setTids(t=>allPeers?t.filter(id=>!peerIds.includes(id)):[...new Set([...t,...peerIds])])}>{allPeers?"Quitar la clase":"Toda la clase"}</button>}
+            </div>
+            <input className="inp" data-copyq placeholder="🔍 Buscar cliente…" value={q} onChange={e=>setQ(e.target.value)} style={{padding:"8px 10px",marginBottom:6}}/>
+            <div style={{display:"flex",flexWrap:"wrap",gap:5,maxHeight:136,overflowY:"auto",marginBottom:10}}>
+              {shownT.map(c=>chip(c,tids.includes(c.id),()=>toggle(c.id),{"data-copytarget":c.id}))}
+              {shownT.length===0&&<span style={{fontSize:12,color:"#94a3b8"}}>Sin resultados</span>}
+            </div>
+            <span className="lbl">¿CUÁNDO?</span>
+            <div className="seg" style={{marginBottom:6}}>
+              {src.date>=TODAY&&<button type="button" data-copywhen="same" className={"sb"+(W==="same"?" on":"")} onClick={()=>setWhen("same")} style={{fontSize:12}}>Mismo día</button>}
+              <button type="button" data-copywhen="next" className={"sb"+(W==="next"?" on":"")} onClick={()=>setWhen("next")} style={{fontSize:12}}>Su próxima reserva</button>
+              <button type="button" data-copywhen="date" className={"sb"+(W==="date"?" on":"")} onClick={()=>setWhen("date")} style={{fontSize:12}}>Otra fecha</button>
+            </div>
+            {W==="date"&&<input type="date" className="inp" data-copydate value={oDate} onChange={e=>setODate(e.target.value||TODAY)} style={{padding:"8px 10px",marginBottom:6}}/>}
+          </>}
+          {src&&!pick&&srcEx.length>0&&<>
+            <span className="lbl" style={{marginTop:4}}>CARGAS</span>
+            <div className="seg" style={{marginBottom:4}}>
+              <button type="button" data-copymode="own" className={"sb"+(mode==="own"?" on":"")} onClick={()=>setMode("own")} style={{fontSize:12}}>Las de cada uno</button>
+              <button type="button" data-copymode="same" className={"sb"+(mode==="same"?" on":"")} onClick={()=>setMode("same")} style={{fontSize:12}}>Mismos kg que {fn(src.client)}</button>
+            </div>
+            <div style={{fontSize:10.5,color:"#64748b",marginBottom:10,lineHeight:1.45}}>{mode==="own"?"Con su RM de cada ejercicio o, si no, su último peso. Lo que nunca ha hecho va sin kilos y con RIR 3 como mínimo: elige el peso y de ahí sale su RM.":`Los kilos de ${fn(src.client)} tal cual, para todos.`}</div>
+          </>}
+          {src&&!pick&&!srcEx.length&&<div style={{background:"#f1f4fa",border:"1px solid #dbe2ec",borderRadius:10,padding:12,fontSize:12.5,color:"#64748b",textAlign:"center",marginBottom:10}}>Ese día {fn(src.client)} no tiene ejercicios guardados. Elige otro entreno con «Cambiar».</div>}
+          {src&&!pick&&srcEx.length>0&&rows.length>0&&<>
+            <span className="lbl">{rows.length>1?"ASÍ LE QUEDA A CADA UNO":`ASÍ LE QUEDA A ${fn(rows[0].c).toUpperCase()}`}</span>
+            {rows.map(r=>{ const c=r.c, one=rows.length===1, isOpen=one||(tog[c.id]!=null?tog[c.id]:rows.length<=2);
+              return <div key={c.id} data-copyprev={c.id} style={{border:`1px solid ${r.trained?"#f2cccc":r.cur?"#e4cd8c":"#dbe2ec"}`,borderRadius:12,marginBottom:8,background:"#fff",overflow:"hidden"}}>
+                <button type="button" aria-expanded={isOpen} onClick={()=>{ if(!one) setTog(t=>({...t,[c.id]:!isOpen})); }} style={{display:"flex",alignItems:"center",gap:9,width:"100%",padding:"9px 11px",border:"none",background:"none",cursor:one?"default":"pointer",fontFamily:"inherit",textAlign:"left"}}>
+                  {face(c,32)}
+                  <span style={{flex:1,minWidth:0}}>
+                    <span style={{display:"block",fontSize:13,fontWeight:800,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{c.name}</span>
+                    <span data-copywhenis={r.d||""} style={{display:"block",fontSize:11,fontWeight:600,color:r.d?"#64748b":"#b45309"}}>{r.d?`${capFirst(fmtDate(r.d))}${r.bk&&r.bk.time?` · ${String(r.bk.time).slice(0,5)}`:""}`:"Sin reserva próxima: elige «Otra fecha»"}</span>
+                    {r.d&&!r.trained&&r.plan.length>0&&sumTxt(r.plan)&&<span data-copysum style={{display:"block",fontSize:10.5,color:"#16a34a",fontWeight:700,marginTop:1}}>{sumTxt(r.plan)}</span>}
+                  </span>
+                  {!one&&<span aria-hidden="true" style={{color:"#94a3b8",fontSize:12}}>{isOpen?"▴":"▾"}</span>}
+                </button>
+                {r.trained&&<div data-copyblock style={{margin:"0 11px 9px",background:"#fbe6e6",border:"1px solid #f2cccc",borderRadius:9,padding:"6px 9px",fontSize:11.5,fontWeight:700,color:"#b91c1c"}}>⛔ Ese día ya entrenó: lo registrado no se toca.{locked?"":" Elige otra fecha."}</div>}
+                {!r.trained&&r.cur&&<div data-copyrep style={{margin:"0 11px 9px",background:"#fbf1d8",border:"1px solid #e4cd8c",borderRadius:9,padding:"6px 9px",fontSize:11.5,fontWeight:700,color:"#b45309"}}>⚠️ Sustituye su entreno de ese día ({asigName(r.cur,sessionTemplates)||"Entreno"}{r.curN?` · ${r.curN} ejercicio${r.curN===1?"":"s"}`:""})</div>}
+                {r.body.length>0&&<div data-copybody style={{margin:"0 11px 9px",background:"#fff7ed",border:"1px solid #fed7aa",borderRadius:9,padding:"6px 9px",fontSize:11.5,fontWeight:700,color:"#9a3412",lineHeight:1.35}}>🦴 {r.body.slice(0,2).map(b=>`${b.short}: ${bodyType(b.t)[4].toLowerCase()} ${b.i}/10`).join(" · ")}{r.body.length>2?` · +${r.body.length-2}`:""}. Revisa los ejercicios.</div>}
+                {isOpen&&r.d&&!r.trained&&<div>
+                  {srcEx.map((e,i)=>{ const p=r.plan[i]||{how:"free"}, pain=r.pains[notesKey(e.exercise_name)];
+                    return <div key={e.id||i} data-copyrow={i} data-how={p.how} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 11px",borderTop:"1px solid #eef1f7"}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:12.5,fontWeight:700,color:"#0f172a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.exercise_name}</div>
+                        <div className="mono" style={{fontSize:10.5,color:"#94a3b8"}}>{e.sets&&e.reps?`${e.sets}×${e.reps}`:(e.reps||"")}{p.rir!=null&&isRmRow(e)?` · RIR ${p.rir}`:""}</div>
+                        {pain&&<div data-copypain style={{fontSize:10.5,fontWeight:800,color:painColor(pain.pain)}}>⚠️ Dolor {pain.pain}/10 aquí el {fmtD(pain.date)}</div>}
+                      </div>
+                      <div style={{textAlign:"right",flexShrink:0,maxWidth:"46%"}}>
+                        <div data-copykg style={{fontSize:13,fontWeight:800,color:p.how==="new"?"#b45309":(p.kg!=null||p.how==="band")?"#0f172a":"#94a3b8"}}>{kgTxt(p)}</div>
+                        <div style={{fontSize:9.5,fontWeight:700,color:"#94a3b8"}}>{subTxt(p)}</div>
+                      </div>
+                    </div>; })}
+                </div>}
+              </div>; })}
+          </>}
+        </div>
+        <div style={{display:"flex",gap:8,marginTop:10,flexShrink:0}}>
+          <button type="button" className="btn ghost" style={{flex:1,padding:11}} onClick={onClose}>Cancelar</button>
+          <button type="button" data-copygo className="btn sky" style={{flex:2,padding:11,justifyContent:"center",fontWeight:800}} disabled={busy||!ready.length} onClick={go}>{goTxt}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function HistorySessionModal({client,date,type,time,assignedSessions,assignedExercises,clients,sessions,onReplicate,onCopyTo,onEdit,onClose}) {
   const asig=(assignedSessions||[]).find(s=>s.client_id===client.id&&s.date===date);
   const exs=asig?(assignedExercises||[]).filter(e=>e.session_id===asig.id).sort((a,b)=>(a.order_index||0)-(b.order_index||0)):[];
@@ -5380,18 +5596,6 @@ function HistorySessionModal({client,date,type,time,assignedSessions,assignedExe
   const [toDate,setToDate]=React.useState(nextWeek);
   const [dates,setDates]=React.useState([]); // fechas seleccionadas para replicar
   const addDate=()=>{ if(toDate&&!dates.includes(toDate)) setDates(d=>[...d,toDate].sort()); };
-  // Copiar a otros clientes
-  const [dest,setDest]=React.useState("self");         // self | others
-  const [picked,setPicked]=React.useState([]);          // ids de clientes destino
-  const [q,setQ]=React.useState("");
-  const [when,setWhen]=React.useState("next");          // next (su próxima reserva) | date
-  const [oDate,setODate]=React.useState(TODAY);
-  const [loads,setLoads]=React.useState("own");          // own | same
-  const others=(clients||[]).filter(c=>c.id!==client.id);
-  const nextOf=(c)=>(sessions||[]).filter(s=>s.client_id===c.id&&s.date>=TODAY&&s.status!=="completed"&&!s.requested).sort((a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||"")))[0];
-  const shown=others.filter(c=>!q||String(c.name).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").includes(q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
-  const targets=picked.map(id=>others.find(c=>c.id===id)).filter(Boolean).map(c=>({client:c,date:when==="next"?(nextOf(c)||{}).date:oDate,next:nextOf(c)}));
-  const ready=targets.filter(t=>t.date);
   const loadTxt=(e)=> e.load_band?bandLabel(e.load_band):(e.actual_weight!=null?`${e.actual_weight} kg`:(e.prescribed_weight!=null?`${e.prescribed_weight} kg`:""));
   return(
     <div className="ovl" onClick={onClose}>
@@ -5414,12 +5618,7 @@ function HistorySessionModal({client,date,type,time,assignedSessions,assignedExe
             </div>}
         </div>
         <div style={{marginTop:12,flexShrink:0,background:"#eef4fc",border:"1px solid #bcd3ee",borderRadius:10,padding:11,maxHeight:"46vh",overflowY:"auto"}}>
-          <span className="lbl">🔁 COPIAR ESTE ENTRENO</span>
-          {onCopyTo&&others.length>0&&<div className="seg" style={{marginBottom:9}}>
-            <button className={"sb"+(dest==="self"?" on":"")} onClick={()=>setDest("self")} style={{fontSize:12}}>A {client.name.split(" ")[0]} (otras fechas)</button>
-            <button className={"sb"+(dest==="others"?" on":"")} onClick={()=>setDest("others")} style={{fontSize:12}}>A otros clientes</button>
-          </div>}
-          {dest==="self"?<>
+          <span className="lbl">🔁 REPETIR ESTE ENTRENO A {client.name.split(" ")[0].toUpperCase()}</span>
           <div style={{display:"flex",gap:8,alignItems:"center"}}>
             <input type="date" className="inp" style={{flex:1,padding:"8px 10px"}} value={toDate} onChange={e=>setToDate(e.target.value)}/>
             <button className="btn ghost" style={{padding:"10px 14px",whiteSpace:"nowrap",border:"1px solid #bcd3ee",color:"#0284c7",fontWeight:700}} onClick={addDate}>➕ Añadir</button>
@@ -5433,35 +5632,7 @@ function HistorySessionModal({client,date,type,time,assignedSessions,assignedExe
           </div>}
           <button className="btn sky" style={{width:"100%",padding:11,marginTop:9,justifyContent:"center"}} disabled={exs.length===0} onClick={()=>onReplicate(dates.length?dates:[toDate])}>{dates.length>1?`Replicar en ${dates.length} fechas`:"Replicar"}</button>
           <div style={{fontSize:10,color:"#64748b",marginTop:6}}>Añade una o varias fechas (p. ej. lunes y jueves) y copia los mismos ejercicios con las cargas de ese día.</div>
-</>
-          :<>
-            <input className="inp" placeholder="🔍 Buscar cliente…" value={q} onChange={e=>setQ(e.target.value)} style={{padding:"8px 10px",marginBottom:6}}/>
-            <div style={{display:"flex",flexWrap:"wrap",gap:5,maxHeight:130,overflowY:"auto",marginBottom:8}}>
-              {shown.map(c=>{ const on=picked.includes(c.id); return <button key={c.id} type="button" onClick={()=>setPicked(p=>on?p.filter(x=>x!==c.id):[...p,c.id])}
-                style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,padding:"5px 10px",borderRadius:20,cursor:"pointer",border:`1px solid ${on?"#0284c7":"#dbe2ec"}`,background:on?"#0284c7":"#fff",color:on?"#fff":"#334155"}}>
-                <span style={{width:8,height:8,borderRadius:4,background:on?"#fff":c.color}}/>{c.name}</button>; })}
-              {shown.length===0&&<span style={{fontSize:12,color:"#94a3b8"}}>Sin resultados</span>}
-            </div>
-            <span className="lbl">CUÁNDO</span>
-            <div className="seg" style={{marginBottom:6}}>
-              <button className={"sb"+(when==="next"?" on":"")} onClick={()=>setWhen("next")} style={{fontSize:12}}>En su próxima reserva</button>
-              <button className={"sb"+(when==="date"?" on":"")} onClick={()=>setWhen("date")} style={{fontSize:12}}>En una fecha</button>
-            </div>
-            {when==="date"&&<input type="date" className="inp" style={{padding:"8px 10px",marginBottom:6}} value={oDate} onChange={e=>setODate(e.target.value||TODAY)}/>}
-            {targets.length>0&&<div style={{background:"#fff",border:"1px solid #dbe2ec",borderRadius:9,padding:"6px 9px",marginBottom:8,fontSize:12}}>
-              {targets.map(t=><div key={t.client.id} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"2px 0",color:t.date?"#0f172a":"#b45309"}}>
-                <span style={{fontWeight:700}}>{t.client.name}</span>
-                <span>{t.date?`${fmtDate(t.date)}${when==="next"&&t.next&&t.next.time?` · ${t.next.time}`:""}${(assignedSessions||[]).some(a=>a.client_id===t.client.id&&a.date===t.date)?" · ⚠️ sustituye su entreno":""}`:"sin reserva próxima"}</span>
-              </div>)}
-            </div>}
-            <span className="lbl">CARGAS</span>
-            <div className="seg" style={{marginBottom:4}}>
-              <button className={"sb"+(loads==="own"?" on":"")} onClick={()=>setLoads("own")} style={{fontSize:12}}>Las suyas</button>
-              <button className={"sb"+(loads==="same"?" on":"")} onClick={()=>setLoads("same")} style={{fontSize:12}}>Mismos kg</button>
-            </div>
-            <div style={{fontSize:10,color:"#64748b",marginBottom:8,lineHeight:1.4}}>{loads==="own"?"Cada uno con su carga: desde su RM estimado y el RIR del ejercicio, o su última carga registrada (si no hay, la apuntas al entrenar).":`Copia los kg que usó ${client.name.split(" ")[0]} ese día.`} Se copian ejercicios, series, reps, protocolo, RIR y descansos.</div>
-            <button className="btn sky" style={{width:"100%",padding:11,justifyContent:"center"}} disabled={exs.length===0||!ready.length} onClick={()=>onCopyTo(ready.map(({client,date})=>({client,date})),loads)}>{ready.length?`Copiar a ${ready.length} cliente${ready.length!==1?"s":""}`:"Elige clientes"}</button>
-          </>}
+          {onCopyTo&&<button type="button" data-histcopy className="btn ghost" style={{width:"100%",padding:10,marginTop:10,justifyContent:"center",fontWeight:800,color:"#0284c7",border:"1px solid #bcd3ee",background:"#fff"}} disabled={exs.length===0} onClick={onCopyTo}>📤 Copiar a otro cliente · con sus cargas</button>}
         </div>
         <div style={{display:"flex",gap:8,marginTop:10,flexShrink:0}}>
           {onEdit&&asig&&<button className="btn ghost" style={{flex:1,padding:11}} onClick={onEdit}>✏️ Editar esta sesión</button>}
@@ -5961,7 +6132,7 @@ function ClassExList({raw,loadAll,notify,clientId,date,sessions,assignedSessions
       </div>); })}
   </div>;
 }
-function ClassViewModal({openSessions,units,date,time,sessions,history,clients,leads,assignedSessions,assignedExercises,sessionTemplates,clientWeights,annualBlocks,loadAll,notify,onSetType,onQuick,onQuickAll,onExecClass,onEditSession,onExec,onAdd,onOpenAdd,onValoracion,onSlotMenu,onVino,onUndo,onMove,onDelete,onGuests,onGuestLead,onClose}) {
+function ClassViewModal({openSessions,units,date,time,sessions,history,clients,leads,assignedSessions,assignedExercises,sessionTemplates,clientWeights,annualBlocks,loadAll,notify,onSetType,onQuick,onQuickAll,onExecClass,onEditSession,onExec,onAdd,onOpenAdd,onValoracion,onSlotMenu,onVino,onUndo,onMove,onDelete,onGuests,onGuestLead,onCopyFrom,onClose}) {
   const [classTimer,setClassTimer]=React.useState(null);
   const blk=blockForDate(annualBlocks,date);
   const slot=(sessions||[]).filter(s=>s.date===date&&s.time===time).map(s=>({...s,client:clients.find(c=>c.id===s.client_id)})).filter(s=>s.client);
@@ -6020,6 +6191,9 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,l
           let cw=null; for(const sl of slot){ const r=rutinaDe(sl.client); const exs=r.raw||r.exs.map(e=>({exercise_name:e.name,sets:e.sets,reps:e.reps,protocol:e.proto})); const b=wodBlocks(exs)[0]; if(b){ cw=b; break; } }
           return <button className="btn ghost" style={{width:"100%",padding:11,marginBottom:8,fontSize:13,fontWeight:800,color:"#9a3412",background:"#fff7ed",border:"1px solid #fdba74"}} onClick={()=>setClassTimer(cw||{format:"amrap",minutes:12,rounds:1,list:[],title:"Temporizador"})}>⏱ Temporizador de la clase{cw?` · ${cw.title}`:""}</button>;
         })()}
+        {onCopyFrom&&slot.length>1&&(()=>{ const s0=rutinas.find(({r})=>r.assigned&&(r.raw||[]).length>0); if(!s0) return null;
+          const ids=[...new Set(slot.map(x=>x.client.id))].filter(id=>id!==s0.s.client.id); if(!ids.length) return null;
+          return <button type="button" data-classcopy className="btn ghost" style={{width:"100%",padding:11,marginBottom:8,fontSize:13,fontWeight:800,color:"#0284c7",background:"#f5f9ff",border:"1px solid #bcd3ee"}} onClick={()=>onCopyFrom(s0.s.client,ids)}>📤 Mismo entreno para toda la clase · cargas de cada uno</button>; })()}
         {onQuickAll&&slot.length>0&&(
           <button className="btn grn" style={{width:"100%",padding:11,marginBottom:12,fontSize:13,fontWeight:700}} onClick={onQuickAll}>
             ✅ Registrar toda la clase (asistencia + cargas previstas)
@@ -6050,7 +6224,8 @@ function ClassViewModal({openSessions,units,date,time,sessions,history,clients,l
                 {done&&<span style={{fontSize:11,fontWeight:700,color:"#16a34a",whiteSpace:"nowrap"}}>✓ Registrado</span>}
                 {onEditSession&&<button className="btn ghost" style={{fontSize:12,padding:"6px 9px"}} onClick={()=>onEditSession(c)} title="Cambiar/quitar/añadir ejercicios (necesidad o sala)">✏️</button>}
                 {onExec&&<button className="btn ghost" style={{fontSize:12,padding:"6px 9px"}} onClick={()=>onExec(c)} title="Ejecutar con cargas exactas">▶</button>}
-                {(onVino||onMove||onDelete||onGuests)&&<ActMenu label={`Más de ${c.name.split(" ")[0]}`} btnStyle={{background:"none",border:"1px solid #e6ebf3",borderRadius:10,cursor:"pointer",color:"#64748b",fontSize:16,fontWeight:900,padding:"3px 9px",lineHeight:1,fontFamily:"inherit"}} items={[
+                {(onVino||onMove||onDelete||onGuests||onCopyFrom)&&<ActMenu label={`Más de ${c.name.split(" ")[0]}`} btnStyle={{background:"none",border:"1px solid #e6ebf3",borderRadius:10,cursor:"pointer",color:"#64748b",fontSize:16,fontWeight:900,padding:"3px 9px",lineHeight:1,fontFamily:"inherit"}} items={[
+                  onCopyFrom&&r.assigned&&(r.raw||[]).length>0&&slot.some(x=>x.client.id!==c.id)&&["📤","Copiar su entreno a otros (con sus cargas)",()=>onCopyFrom(c,[...new Set(slot.map(x=>x.client.id))].filter(id=>id!==c.id))],
                   onVino&&!done&&["✓","Vino (solo asistencia)",()=>onVino(s)],
                   onUndo&&done&&["↺","Deshacer asistencia",()=>onUndo(s)],
                   onGuests&&g<5&&["👥",g?"Añadir otro invitado (consume 1 sesión más de su bono)":"Añadir invitado (consume 1 sesión más de su bono)",()=>onGuests(s,g+1)],
@@ -6781,7 +6956,7 @@ function ClientBonoMenu({client,history,payments,blocked,onEdit,onPay,onRenew,on
     it("eliminar","🗑","Eliminar","Borra su perfil para siempre. No se puede deshacer.",onDelete,"#dc2626",{bg:"#fef2f2",bd:"#fecaca"}),
   ]}/>;
 }
-function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onPatologias,onNutrition,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onClose}) {
+function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,blocked,onFixDup,allClients,loadAll,notify,client,date,sessions,history,progress,records,payments,clientWeights,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,docked,onSummary,onMeasures,onPhotos,onViewAs,onProfile,onEditData,onValoracion,onPatologias,onNutrition,onUseAuto,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenHistory,onExec,onAssign,onProgress,onEditSession,onMove,onCopyTraining,onClose}) {
   const [privAg,setPrivAg]=React.useState(!!client.agenda_private); // privado en la agenda (los demás lo ven como «Atleta»)
   const [datosOpen,setDatosOpen]=React.useState(false); // grupo «🗂 Datos»: datos, valoración, fotos y medidas
   React.useEffect(()=>{ setPrivAg(!!client.agenda_private); },[client.id,client.agenda_private]);
@@ -6862,6 +7037,7 @@ function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,block
                 Sin entrenamiento asignado. Elige un tipo abajo o toca <b style={{color:"#0284c7"}}>➕ Asignar</b> para ponerle una plantilla.
               </div>
           }
+          {(!sess||exs.length===0)&&onCopyTraining&&<button type="button" data-qvcopy="from" className="btn ghost" style={{width:"100%",marginTop:8,padding:10,fontSize:12.5,fontWeight:800,justifyContent:"center",color:"#0284c7",border:"1px solid #bcd3ee",background:"#f5f9ff"}} onClick={()=>onCopyTraining({target:{client,date}})}>📥 Copiar el entreno de otro cliente</button>}
           {!sess&&onSetType&&(
             <div style={{marginTop:8}}>
               <select data-quicktype value="" onChange={e=>{ const v=e.target.value; if(v) onSetType(date,v); }}
@@ -6879,6 +7055,7 @@ function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,block
             {onMove&&<button className="btn ghost" style={{flex:1,padding:10,justifyContent:"center",fontSize:12}} onClick={onMove}>🕐 Mover día/hora</button>}
           </div>
         )}
+        {sess&&exs.length>0&&onCopyTraining&&<button type="button" data-qvcopy="to" className="btn ghost" style={{width:"100%",marginTop:8,padding:10,fontSize:12.5,fontWeight:800,justifyContent:"center",color:"#0284c7",border:"1px solid #bcd3ee",background:"#f5f9ff"}} onClick={()=>onCopyTraining({src:{client,date}})}>📤 Copiar este entreno a otro cliente</button>}
 
         </Fold>
         <Fold id="semana" icon="📅" title="Su semana" sub={blk?`${blk.name} · semana ${macroWeek(date)}`:"Sesiones de la semana y organización"}>
@@ -6894,7 +7071,8 @@ function ClientQuickView({forumComments,leads,onSetWeeks,onRenew,onSetLeft,block
 
         {/* Semana: vista previa por sesión, desplegable con ejercicios y pesos, y organización rápida */}
         <ClientWeekPlanner client={client} date={date} sessions={sessions} history={history} assignedSessions={assignedSessions} assignedExercises={assignedExercises} sessionTemplates={sessionTemplates} annualBlocks={annualBlocks}
-          onSetType={onSetType} onPlanWeek={onPlanWeek} onCopyWeek={onCopyWeek} onAdjust={onAdjust} onOpenHistory={onOpenHistory} onEditSession={onEditSession}/>
+          onSetType={onSetType} onPlanWeek={onPlanWeek} onCopyWeek={onCopyWeek} onAdjust={onAdjust} onOpenHistory={onOpenHistory} onEditSession={onEditSession}
+          onCopy={onCopyTraining?(d,dir)=>onCopyTraining(dir==="to"?{src:{client,date:d}}:{target:{client,date:d}}):undefined}/>
 
         </Fold>
         <Fold id="vacaciones" icon="🏖️" title="Vacaciones" sub={vacOf(client)?`Del ${fmtDate(vacOf(client).from)} al ${fmtDate(vacOf(client).to)}`:"Entrenos, hábitos y recursos para cuando se va"}>
@@ -7195,7 +7373,7 @@ function WodTimer({wod,onClose,onSave}) {
 // Vista previa por sesión con desplegable de ejercicios y pesos, cambio de tipo
 // por día, splits rápidos y copiar la semana anterior. allDays = muestra todos
 // los días laborables (también los que aún no tienen reserva).
-function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,onSetType,onPlanWeek,onCopyWeek,onAdjust,onOpenHistory,onEditSession,onTemplate,allDays}) {
+function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assignedExercises,sessionTemplates,annualBlocks,onSetType,onPlanWeek,onCopyWeek,onAdjust,onOpenHistory,onEditSession,onTemplate,onCopy,allDays}) {
   const [wkOff,setWkOff] = React.useState(0);
   const [openDay,setOpenDay] = React.useState(null);
   React.useEffect(()=>{ setWkOff(0); setOpenDay(null); setNDays(null); },[client&&client.id]);
@@ -7282,7 +7460,7 @@ function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assign
           const exs=exsOf(asig);
           return(
             <div key={d} style={{borderTop:i>0?"1px solid #eef1f7":"none"}}>
-              <div onClick={()=>setOpenDay(open?null:d)} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",cursor:"pointer",background:open?"#f1f5fb":isTodayRow?"#eef4fc":done?"#f4faf6":"#fff"}}>
+              <div data-wkday={d} onClick={()=>setOpenDay(open?null:d)} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",cursor:"pointer",background:open?"#f1f5fb":isTodayRow?"#eef4fc":done?"#f4faf6":"#fff"}}>
                 <div style={{width:34,flexShrink:0,textAlign:"center"}}>
                   <div style={{fontSize:10,color:"#94a3b8",fontWeight:700,textTransform:"uppercase"}}>{dow[nd.getDay()]}</div>
                   <div className="mono" style={{fontSize:13,fontWeight:700,color:isTodayRow?"#0284c7":"#0f172a"}}>{nd.getDate()}</div>
@@ -7321,6 +7499,8 @@ function ClientWeekPlanner({client,date,sessions,history,assignedSessions,assign
                     {asig&&onEditSession&&<button className="btn ghost" style={{fontSize:11,padding:"6px 10px"}} onClick={()=>onEditSession(d)}>✏️ Editar ejercicios</button>}
                     {!done&&onTemplate&&<button className="btn ghost" style={{fontSize:11,padding:"6px 10px"}} onClick={()=>onTemplate(d)}>📋 Usar plantilla</button>}
                     {exs.length>0&&onOpenHistory&&<button className="btn ghost" style={{fontSize:11,padding:"6px 10px",color:"#0284c7"}} onClick={()=>onOpenHistory({date:d,type:label,time:hist&&hist.time})}>🔁 Replicar</button>}
+                    {exs.length>0&&onCopy&&<button type="button" data-wkcopy="to" className="btn ghost" style={{fontSize:11,padding:"6px 10px",color:"#0284c7"}} onClick={()=>onCopy(d,"to")}>📤 A otro cliente</button>}
+                    {!done&&exs.length===0&&onCopy&&<button type="button" data-wkcopy="from" className="btn ghost" style={{fontSize:11,padding:"6px 10px",color:"#0284c7"}} onClick={()=>onCopy(d,"from")}>📥 De otro cliente</button>}
                   </div>
                 </div>
               )}
@@ -7818,7 +7998,7 @@ function SessionExecModal({client,date,sessions,assignedSessions,assignedExercis
 }
 
 // ── ASIGNAR ENTRENO (elegir plantilla desde la agenda) ─────────────────────
-function AssignTrainingModal({client,date,sessionTemplates,templateExercises,clientWeights,assignedSessions,assignedExercises,annualBlocks,loadAll,notify,onClose}) {
+function AssignTrainingModal({client,date,sessionTemplates,templateExercises,clientWeights,assignedSessions,assignedExercises,annualBlocks,loadAll,notify,onCopyFrom,onClose}) {
   const [saving,setSaving]=React.useState(false);
   const existing=(assignedSessions||[]).find(s=>s.client_id===client.id&&s.date===date);
   const goalTag=client.goal==="estetica"?"Masa":"Salud";
@@ -7888,6 +8068,11 @@ function AssignTrainingModal({client,date,sessionTemplates,templateExercises,cli
         <p style={{fontSize:12,color:"#64748b",marginBottom:6}}>{fmtDate(date)} · elige una plantilla{existing?" (reemplaza la actual)":""}.</p>
         <div style={{fontSize:11,marginBottom:12}}><span style={{color:"#94a3b8"}}>Objetivo: </span><b style={{color:client.goal==="estetica"?"#0284c7":"#16a34a"}}>{client.goal==="estetica"?"💪 Estética/Masa":"🩺 Salud"}</b></div>
 
+        {onCopyFrom&&<button type="button" data-assigncopy onClick={onCopyFrom} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",background:"#f5f9ff",border:"1px solid #bcd3ee",borderRadius:10,padding:"10px 12px",marginBottom:12,cursor:"pointer",fontFamily:"inherit"}}>
+          <span aria-hidden="true" style={{fontSize:20}}>📥</span>
+          <span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13,color:"#0284c7"}}>Copiar el entreno de otro cliente</b><span style={{fontSize:11,color:"#64748b"}}>Los kilos, los de {client.name.split(" ")[0]}: su RM o su último peso</span></span>
+          <span aria-hidden="true" style={{color:"#0284c7",fontWeight:800}}>›</span>
+        </button>}
         {/* Momento del macrociclo + asignación automática */}
         {blk&&(
           <div style={{background:"#eef4fc",border:"1px solid #bcd3ee",borderRadius:10,padding:"10px 12px",marginBottom:12}}>
@@ -14443,7 +14628,7 @@ const TEMPLATE_EXERCISES = {
   "Movilidad / Regeneración":[["Movilidad de cadera",2,"8-10",0,false],["Movilidad torácica",2,"8-10",0,false],["Gato-camello",2,"10",0,false],["Plancha frontal",3,"30-45s",30,false],["Bicicleta / Assault bike",1,"15-20 min",0,false]],
 };
 
-function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenProgress,onEditSession,onOpenHistory,annualBlocks,sessionTemplates,templateExercises,clientWeights,assignedSessions,assignedExercises,weightHistory,loadAll,notify}) {
+function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanWeek,onCopyWeek,onAdjust,onSetLevel,onOpenProgress,onEditSession,onOpenHistory,onCopyTraining,annualBlocks,sessionTemplates,templateExercises,clientWeights,assignedSessions,assignedExercises,weightHistory,loadAll,notify}) {
   const [tab,setTab] = React.useState(initialTab||"macrocycle");
   const [selBlock,setSelBlock] = React.useState(null);
   const [selTemplate,setSelTemplate] = React.useState(null);
@@ -14890,6 +15075,7 @@ function ProgrammingAdmin({initialTab,clients,sessions,history,onSetType,onPlanW
                 onAdjust={(dates)=>onAdjust&&onAdjust(selClientObj,dates)}
                 onEditSession={(d)=>onEditSession&&onEditSession(selClientObj,d)}
                 onOpenHistory={(h)=>onOpenHistory&&onOpenHistory(selClientObj,h)}
+                onCopy={onCopyTraining?(d,dir)=>onCopyTraining(dir==="to"?{src:{client:selClientObj,date:d}}:{target:{client:selClientObj,date:d}}):undefined}
                 onTemplate={(d)=>{ const wk=getWeekNumber(d); setShowAssignModal({date:d,clientId:selClient,block:annualBlocks.find(b=>wk>=b.start_week&&wk<=b.end_week),replaces:assignedSessions.some(a=>a.client_id===selClient&&a.date===d)}); }}/>
             </div>
             :<div style={{fontSize:13,color:"#94a3b8"}}>Elige un cliente.</div>}
@@ -16226,6 +16412,56 @@ function prescribeRows(routine,{client,blk,date,clientWeights,assignedSessions,a
     return row;
   });
 }
+// ── COPIAR UN ENTRENO A OTRO CLIENTE: LAS CARGAS DE CADA UNO ──────────────
+// Se copian ejercicios, series, reps, RIR, protocolo y descansos. Los kilos salen de
+// los datos de quien lo recibe; no se pasan kilos de una persona a otra:
+//  rm   → su RM estimado de ese ejercicio, para las reps y el RIR pautados;
+//  last → su último peso guardado de ese ejercicio (con la progresión de siempre);
+//  band → con goma: la que usó la última vez (si no, la del original);
+//  new  → sin datos suyos: sin kilos, RIR 3 como mínimo y una nota para que elija
+//         el peso (esa primera vez da su RM para las siguientes);
+//  free → sin carga externa (peso corporal, por tiempo, WOD…).
+// mode "same" copia los kilos del original tal cual.
+const COPY_NEW_RIR = 3;
+const copyNewNote = (rir) => rir!=null?`🆕 Primera vez: elige un peso con el que podrías hacer ${rir} repeticiones más`:"🆕 Primera vez: elige un peso con el que vayas cómodo";
+const COPY_FREE_EQ = ["pesocorporal","comba","cuerdas","remo","dominadas","fondos"];
+const copyUsedKg = (e) => { const v=e&&(e.actual_weight!=null&&e.actual_weight!==""?e.actual_weight:e.prescribed_weight); const n=v==null||v===""?NaN:Number(String(v).replace(",",".")); return n>0?n:null; };
+function copyPlanFor(target, srcEx, {date, blk, hist, wts, mode="own"}={}){
+  const lvl=levelOf(target), cwOf=(n)=>(wts||[]).find(x=>(x.exercise_name||"").toLowerCase()===String(n||"").toLowerCase());
+  return (srcEx||[]).map(e=>{
+    const used=copyUsedKg(e), main=isMainRow(e), rmRow=isRmRow(e), rir0=e.rir!=null&&e.rir!==""?Number(e.rir):null;
+    // Con goma: si la última vez que lo hizo fue con goma, esa (igual que al guardar).
+    const mem=!e.load_band&&target&&target.id?bandMemoryFor(target.id,e.exercise_name,date):null;
+    if(mode==="same"){
+      if(e.load_band) return {kg:null,band:e.load_band,rir:rir0,how:"band",note:""};
+      if(mem) return {kg:null,band:mem.band,rir:rir0,how:"band",mine:true,note:""};
+      return {kg:used,band:null,rir:rir0,how:used?"same":"free",note:""};
+    }
+    if(mem) return {kg:null,band:mem.band,rir:rir0,how:"band",mine:true,note:""};
+    if(e.load_band) return {kg:null,band:e.load_band,rir:rir0,how:"band",note:""};
+    const rir=rmRow&&rir0==null?defaultRir(blk||null,lvl,main):rir0;
+    if(rmRow){ const rm=rmFor(hist,e.exercise_name), pt=rm?protoTarget(e.protocol,e.reps,rir):null;
+      let kg=pt?loadFor(rm,pt.reps,pt.rir):null; if(kg&&blk&&blk.type==="descarga") kg=roundLoad(kg*0.85);
+      if(kg) return {kg,band:null,rir,how:"rm",rm,note:""}; }
+    const cw=cwOf(e.exercise_name), cwKg=cw?Number(String(cw.weight==null?"":cw.weight).replace(",",".")):NaN;
+    if(cwKg>0){ const s=Number(suggestLoad(cw,main,blk||null,date)); return {kg:s>0?s:cwKg,band:null,rir,how:"last",note:""}; }
+    const free=isWodHeader(e)||META_PROTOS.includes(e.protocol)||(!used&&(!rmRow||isBodyweight(e.exercise_name)||COPY_FREE_EQ.includes(equipmentOf(e.exercise_name))));
+    if(free) return {kg:null,band:null,rir,how:"free",note:""};
+    const nr=rmRow?Math.max(rir!=null?rir:COPY_NEW_RIR,COPY_NEW_RIR):rir;
+    return {kg:null,band:null,rir:nr,how:"new",note:copyNewNote(rmRow?nr:null)};
+  });
+}
+// Dolor que apuntó hace poco en cada ejercicio (de 4/10 para arriba): {ejercicio:{pain,date}}.
+function recentPainMap(clientId, assignedSessions, assignedExercises, days=28){
+  const cut=addDays(TODAY,-days), dateOf={}, m={};
+  (assignedSessions||[]).forEach(a=>{ if(a.client_id===clientId&&a.date&&a.date>=cut&&a.date<=TODAY) dateOf[a.id]=a.date; });
+  (assignedExercises||[]).forEach(e=>{ const d=dateOf[e.session_id]; if(!d||e.pain==null||e.pain==="") return; const p=Number(e.pain); if(!(p>=4)) return;
+    const k=notesKey(e.exercise_name); if(!m[k]||d>m[k].date||(d===m[k].date&&p>m[k].pain)) m[k]={pain:p,date:d}; });
+  return m;
+}
+// Lo que le molesta ahora (su ficha «🦴 Patologías» o su última valoración), de más a menos: [{short,t,i}].
+const bodyNowOf = (c, leads) => { const cur=clientBodyCur(c,leads); if(!cur) return [];
+  return bodyByHeat(bodyEntries(bodyMapOf(cur))).map(j=>{ const iss=j.issues.filter(x=>x.t!=="antigua"&&x.i>0).sort((a,b)=>b.i-a.i); return iss.length?{short:j.short,t:iss[0].t,i:iss[0].i}:null; }).filter(Boolean); };
 // Inserta ejercicios; si falta la columna del RIR (docs/rir-rm.sql) los guarda sin él.
 // Devuelve {error}: null si se guardaron (con o sin las columnas opcionales).
 // ── FORMATO: ISOMÉTRICO (POR SEGUNDOS) O REPETICIONES ──
