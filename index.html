@@ -12591,15 +12591,28 @@ function Seats({ppl:raw,cap,st,wait,done,pending,avail,availW}){
   if(H<9) return null; // hueco minúsculo (móvil girado): lo dice el color y, al tocarlo, sale quién va
   const mine=st==="mine", amb=st==="mopen", sel=st==="sel", full=st==="full";
   const fs=H<34||W<56?9.5:11, stH=fs<11?12:14;
-  const label=mine?(done?"✓ Hecha":pending?"Pendiente":"Tu clase"):amb?(done?"✓ Hecho":"Tu open"):sel?"✓ Elegida"
-    :full?(wait?(W<64?"⏳ Espera":"⏳ En espera"):"Completa"):`${free} libre${free===1?"":"s"}`;
+  const nw=W<46; // casilla muy estrecha (semana de 7 días en el móvil): textos cortos para que no se corten
+  const label=mine?(done?(nw?"✓":"✓ Hecha"):pending?(nw?"Pend.":"Pendiente"):(nw?"Tuya":"Tu clase")):amb?(done?(nw?"✓":"✓ Hecho"):(nw?"Open":"Tu open")):sel?(nw?"✓ Tú":"✓ Elegida")
+    :full?(wait?(nw?"⏳":W<64?"⏳ Espera":"⏳ En espera"):(nw?"Llena":"Completa")):`${free} libre${free===1?"":"s"}`;
   const tone=mine?"#fff":amb?"#1c1917":sel?"#c2410c":full?(wait?"#fbbf24":"rgba(255,255,255,.42)"):free===1?"#fbbf24":"#34d399";
   // Círculos: uno por plaza; si no caben todos, los que quepan y el último dice «+N».
   const GAP=3, maxSz=H>=96?26:22, fit=(k)=>Math.min(maxSz,H-stH-3,Math.floor((W-2-(k-1)*GAP)/k));
-  let k=Math.max(1,n), sz=fit(k);
-  if(sz<12&&k>1){ k=Math.max(1,Math.floor((W-2+GAP)/(12+GAP))); sz=fit(k); }
+  let k=Math.max(1,n), sz=fit(k), step=sz+GAP;
+  if(sz<12&&k>1){
+    // Hueco estrecho (semana de 7 días en el móvil): los círculos se montan un poco, como una pila de caras;
+    // si ni así caben, salen los que quepan y el último dice «+N».
+    let s2=Math.min(14,H-stH-3), st2=0;
+    for(;s2>=12;s2--){ st2=Math.floor((W-2-s2)/(k-1)); if(st2>=Math.ceil(s2*.6)) break; }
+    if(s2>=12){ sz=s2; step=Math.min(st2,sz+GAP); }
+    else{ k=Math.max(1,Math.floor((W-2+GAP)/(12+GAP))); sz=fit(k); step=sz+GAP; }
+  }
+  // Montados: un borde del color de la casilla separa cada círculo del de al lado.
+  const edge=step<sz?(mine||amb?(done?"#1fa34e":mine?"#f55a2a":"#f8ac1a"):sel?"#fff":"#1b1b21"):null;
+  const at=(i)=>({...(i?{marginLeft:step-sz}:{}),...(edge?{boxShadow:`0 0 0 1.5px ${edge}`}:{})});
   const showSeats=sz>=10;
-  const people=P>k?ppl.slice(0,k-1):ppl, more=P>k?P-(k-1):0, empty=Math.max(0,k-people.length-(more?1:0));
+  // Al elegir una clase, tu plaza nueva va la primera; los demás, en los círculos que queden (el último dice «+N»).
+  const lead=sel?1:0, room=Math.max(0,k-lead);
+  const people=!room?[]:P>room?ppl.slice(0,room-1):ppl, more=room&&P>room?P-people.length:0, empty=Math.max(0,room-people.length-(more?1:0));
   // Nombres debajo de los círculos: solo con hueco alto de verdad.
   const nameLines=P&&W>=74&&H>=96?Math.max(0,Math.min(2,Math.floor((H-(showSeats?sz+6:0)-stH-6)/14))):0;
   const first=(pp)=>pp.me?"Tú":pp.guest?(pp.own?"Tu invitado":"Invitado"):String(pp.name||"").split(" ")[0];
@@ -12607,19 +12620,20 @@ function Seats({ppl:raw,cap,st,wait,done,pending,avail,availW}){
     :amb?{background:"rgba(0,0,0,.12)",color:"#1c1917",border:"1.5px solid rgba(28,25,23,.35)"}
     :{background:c+(sel?"22":"30"),color:c,border:`1.5px solid ${c}${sel?"80":"90"}`};
   const circle={flex:"none",width:sz,height:sz,borderRadius:"50%",boxSizing:"border-box",display:"inline-flex",alignItems:"center",justifyContent:"center",overflow:"hidden",fontWeight:800,lineHeight:1};
-  const seat=(pp)=>{ const c=/^#[0-9a-f]{6}$/i.test(pp.color||"")?pp.color:"#94a3b8";
+  const seat=(pp,i)=>{ const c=/^#[0-9a-f]{6}$/i.test(pp.color||"")?pp.color:"#94a3b8";
     const look=pp.me?(amb?{background:"#1c1917",color:"#fbbf24",border:"none"}:{background:"#fff",color:"#f2441d",border:"none"})
       :pp.open?(mine||amb?ring(c):{background:"rgba(251,191,36,.14)",color:"#fcd34d",border:"1.5px solid #fbbf24"}):ring(pp.guest?"#94a3b8":c);
-    return <span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...circle,...look,fontSize:Math.round(sz*(pp.me||pp.guest?.4:.46))}}>
+    return <span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...circle,...look,fontSize:Math.round(sz*(pp.me||pp.guest?.4:.46)),...at(i)}}>
       {pp.avatar&&!pp.me?<img src={pp.avatar} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:pp.me?"Tú":pp.guest?"+1":first(pp).slice(0,1).toUpperCase()}</span>; };
-  const blank=(i)=>{ const you=sel&&i===0; // la plaza que vas a ocupar
-    return <span key={"e"+i} data-seat={you?"nuevo":"libre"} style={{...circle,fontSize:Math.round(sz*.4),...(you?{background:"rgba(242,68,29,.12)",border:"1.5px dashed #f2441d",color:"#f2441d"}
+  const blank=(you,j)=>{ // «you»: la plaza que vas a ocupar
+    return <span key={"e"+j} data-seat={you?"nuevo":"libre"} style={{...circle,fontSize:Math.round(sz*.4),...(you?{background:"rgba(242,68,29,.12)",border:"1.5px dashed #f2441d",color:"#f2441d"}
       :mine?{border:"1.5px solid rgba(255,255,255,.5)"}:amb?{border:"1.5px solid rgba(28,25,23,.3)"}:sel?{border:"1.5px solid rgba(194,65,12,.3)"}
-      :{background:"rgba(255,255,255,.07)",border:"1.5px solid rgba(255,255,255,.13)"})}}>{you?"Tú":null}</span>; };
+      :{background:"rgba(255,255,255,.07)",border:"1.5px solid rgba(255,255,255,.13)"}),...at(j)}}>{you?"Tú":null}</span>; };
   return <span aria-hidden="true" data-seats={showSeats?k:0} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:showSeats?Math.max(2,Math.min(6,Math.floor((H-sz-stH)/3))):0,width:"100%",minWidth:0}}>
-    {showSeats&&<span style={{display:"flex",gap:GAP,opacity:full?.55:1}}>
-      {people.map(seat)}{more>0&&<span data-seat="mas" style={{...circle,...ring("#94a3b8"),fontSize:Math.round(sz*.38)}}>+{more}</span>}
-      {Array.from({length:empty},(_,i)=>blank(i))}</span>}
+    {showSeats&&<span style={{display:"flex",opacity:full?.55:1}}>
+      {lead>0&&blank(true,0)}{people.map((pp,i)=>seat(pp,lead+i))}
+      {more>0&&<span data-seat="mas" style={{...circle,...ring("#94a3b8"),fontSize:Math.round(sz*.38),...at(lead+people.length)}}>+{more}</span>}
+      {Array.from({length:empty},(_,i)=>blank(false,lead+people.length+(more?1:0)+i))}</span>}
     <span data-estado="1" style={{fontSize:fs,lineHeight:stH+"px",fontWeight:800,color:tone,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"}}>{label}</span>
     {nameLines>0&&<span data-names="1" style={{fontSize:11,lineHeight:"14px",fontWeight:700,textAlign:"center",color:mine?"#fff":amb?"#1c1917":sel?"#9a3412":full?"rgba(255,255,255,.5)":"rgba(255,255,255,.78)",
       display:"-webkit-box",WebkitBoxOrient:"vertical",WebkitLineClamp:nameLines,overflow:"hidden",maxWidth:"100%",padding:"0 3px",wordBreak:"break-word"}}>{ppl.map(first).join(" · ")}</span>}
