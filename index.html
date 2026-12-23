@@ -10517,7 +10517,7 @@ function NutritionModal({client,trainDays,notify,onSaved,onClose}){
   const canon=(d)=>{ const x={...d}; delete x.upd; return JSON.stringify(Object.keys(x).sort().map(k=>[k,typeof x[k]==="number"?String(x[k]):x[k]])); };
   const dirty=canon(cur)!==canon(p0), act=rules.filter(r=>!r.off).length;
   const close=()=>{ if(!sent&&dirty&&!window.confirm("¿Salir sin guardar los cambios de nutrición?")) return; onClose(); };
-  const setG=(k)=>{ setGoal(k); setHand(nutHandDefault(k,sex)); };
+  const setG=(k)=>{ if(k===goal) return; setGoal(k); setHand(nutHandDefault(k,sex)); }; // volver a tocar el mismo objetivo no borra las raciones cambiadas
   const useTpl=(T)=>{ const now=rules.filter(r=>!r.off&&r.id<100).map(r=>r.id).join();
     if(now&&now!==T.ids.join()&&!window.confirm(`¿Cambiar sus pautas por las de «${T.l.replace(/^\S+\s/,"")}»? Las que hayas escrito tú se quedan.`)) return;
     setRules([...T.ids.map(id=>({id})),...rules.filter(r=>r.id>=100)]); setTpl(T.k);
