@@ -11485,7 +11485,7 @@ function ClientPortal({openSessions,openRoster,client,allSessions,allHistory,all
   const [showWr,setShowWr]=React.useState(false);
   const clientRef=React.useRef(client); clientRef.current=client;
   const openAviso=(u)=>{ if(/aviso=resumen/.test(u)) setShowWr(true); else if(/aviso=vacaciones/.test(u)&&vacOf(clientRef.current)) setShowVac(true);
-    else if(/aviso=nutricion/.test(u)){ setTab("progreso"); setTimeout(()=>{ try{ const el=document.querySelector("[data-pautas]"); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }catch(e){} },700); } };
+    else if(/aviso=nutricion/.test(u)){ setProgView(null); setTab("progreso"); setTimeout(()=>{ try{ const el=document.querySelector("[data-pautas]"); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }catch(e){} },700); } };
   React.useEffect(()=>{ if(preview) return; let q=""; try{ q=window.location.search||""; }catch(e){} if(!/aviso=/.test(q)) return; openAviso(q);
     try{ const u=new URL(window.location.href); u.searchParams.delete("aviso"); window.history.replaceState(window.history.state,"",u.pathname+u.search+u.hash); }catch(e){} },[]);
   React.useEffect(()=>{ if(showWr&&wr&&!preview){ try{ localStorage.setItem(`kk-wr-${client.id}-${wr.y}`,TODAY); }catch(e){} } },[showWr,wr&&wr.y]);
