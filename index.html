@@ -319,7 +319,7 @@ body.dragging,body.dragging *{user-select:none!important;-webkit-user-select:non
 .book-grid{height:76vh;min-height:420px;}
 @supports (height:100dvh){.book-grid{height:76dvh;}}
 .book-emb{min-height:0 !important;flex:1 1 auto;padding:6px 6px 6px !important;border-radius:20px !important;}
-.book-emb .book-grid{height:auto !important;min-height:0 !important;flex:1 1 auto !important;overflow:hidden !important;padding:5px !important;gap:3px !important;grid-template-columns:36px repeat(var(--nd,5),minmax(0,1fr)) !important;border-radius:16px !important;}
+.book-emb .book-grid{height:auto !important;min-height:0 !important;flex:1 1 auto !important;overflow:hidden !important;padding:5px !important;gap:3px !important;grid-template-columns:36px var(--dcols,repeat(5,minmax(0,1fr))) !important;border-radius:16px !important;}
 .book-emb .book-grid button{padding:2px !important;}
 .book-grid{overflow-y:auto;overscroll-behavior:contain;}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
@@ -12581,47 +12581,48 @@ const textW=(txt,px)=>{ const k=px+"|"+txt; if(_twCache[k]!=null) return _twCach
   let w=txt.length*px*.62;
   try{ if(!_twCtx) _twCtx=document.createElement("canvas").getContext("2d"); _twCtx.font=`800 ${px}px ${getComputedStyle(document.body).fontFamily}`; w=_twCtx.measureText(txt).width; }catch(e){}
   return _twCache[k]=w; };
-function Seats({ppl:raw,cap,st,wait,small,avail,availW}){
+// Casilla del cuadro del atleta («Semana clara»): un círculo por plaza con la foto o la inicial de
+// quien va y, debajo y en color, lo que importa: plazas libres, completa o tu clase. Sin nombres
+// dentro (no caben en todos los móviles); con huecos altos (iPad, pestaña Reservar) salen debajo.
+function Seats({ppl:raw,cap,st,wait,done,pending,avail,availW}){
   const ppl=raw.some(p=>p.me)?[...raw].sort((a,b)=>(b.me?1:0)-(a.me?1:0)):raw; // tú, siempre el primero
-  const P=ppl.length, n=Math.max(cap||0,P), many=n>5, free=Math.max(0,(cap||0)-P), full=st==="full";
-  const dark=st==="sel", amb=st==="mopen", col=st==="mine"?"#fff":amb?"#1c1917":dark?"#c2410c":full?"rgba(255,255,255,.45)":"#fff";
-  // Open (por su cuenta): en ámbar y con 🔓; ocupan plaza igual que los de la clase.
-  const oCol=st==="mine"?"#fff":amb?"#1c1917":dark?"#b45309":full?"rgba(252,211,77,.55)":"#fcd34d";
-  // Con sitio de sobra: con más de 5 plazas, 4 nombres, «+N» y «N libres»; si no, una línea por plaza.
-  const want=many?Math.min(P,4):P, wantLines=want+(P>want?1:0)+(free>0?(many?1:free):0)+(full?1:0);
-  // Hueco minúsculo (móvil girado en horizontal): sin texto, ya lo dice el color del hueco y al tocarlo sale quién va.
-  if(avail!=null&&avail<8) return null;
-  const tiny=avail!=null&&avail<11;
-  const fitAt=(h)=>avail==null?99:Math.max(1,Math.floor((avail+2)/(h+2))); // líneas de alto h (2 px entre líneas)
-  const sm=small||tiny||wantLines>fitAt(13), lh=tiny?avail:sm?11:13, fh=tiny?avail:sm?11:12;
-  // Si no cabe todo: «en espera» y las plazas libres tienen sitio guardado; los nombres que no
-  // caben pasan a «+N» (o «Ana +N» en una sola línea); «completa» solo si sobra sitio.
-  let L=fitAt(lh);
-  const waitLine=full&&wait&&L>=2; if(waitLine) L--;
-  const freeRes=free>0&&L>=2?1:0, B=L-freeRes;
-  let names=Math.min(P,want,B), plus=P-names;
-  if(plus>0&&names>=B){ names=B-1; plus=P-names; }
-  const combo=plus>0&&names===0;
-  let left=B-names-(plus>0?1:0)+freeRes;
-  let freeLines=0, freeSum=false;
-  if(free>0&&left>0){ if(!many&&free<=left){ freeLines=free; left-=free; } else { freeSum=true; left--; } }
-  const fullLine=full&&!waitLine&&left>0;
-  const nm=(pp)=>pp.me?"Tú":pp.guest?"+1":String(pp.name).split(" ")[0].slice(0,6);
-  let comboName=combo?nm(ppl[0]):"";
-  if(combo&&P>1&&availW&&!ppl[0].me&&!ppl[0].guest){ const px=tiny?8:sm?9:10, room=availW-4-2-textW("+"+(P-1),px)-(ppl[0].open?px:0);
-    while(comboName.length>2&&textW(comboName,px)>room) comboName=comboName.slice(0,-1); }
-  const line={fontSize:tiny?8:sm?9:10,lineHeight:lh+"px",height:lh,flexShrink:0,borderRadius:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",textAlign:"center",fontWeight:800};
-  const look=(pp)=>({color:pp.me?(st==="mine"?"#fff":amb?"#1c1917":"#ff7a45"):pp.open?oCol:col,
-    background:pp.me?(st==="mine"||amb?"rgba(0,0,0,.18)":"rgba(255,122,69,.18)"):pp.open?(st==="mine"||amb?"rgba(0,0,0,.1)":dark?"rgba(245,158,11,.14)":"rgba(251,191,36,.12)"):(dark?"rgba(194,65,12,.1)":amb?"rgba(0,0,0,.08)":"rgba(255,255,255,.08)")});
-  return <span aria-hidden="true" data-seats={names+(plus>0?1:0)+freeLines+(freeSum?1:0)+(waitLine?1:0)+(fullLine?1:0)} style={{display:"flex",flexDirection:"column",gap:2,width:"100%"}}>
-    {ppl.slice(0,names).map(pp=><span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...line,...look(pp)}}>
-      {pp.open&&<span style={{fontSize:"0.8em"}}>🔓</span>}{nm(pp)}</span>)}
-    {combo?<span data-seat={ppl[0].me?"tu":"p"} data-open={ppl[0].open?"1":undefined} style={{...line,...look(ppl[0]),display:"flex",justifyContent:"center",gap:2,padding:"0 2px"}}>
-      <span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{ppl[0].open&&<span style={{fontSize:"0.8em"}}>🔓</span>}{comboName}</span>{P>1&&<span style={{flexShrink:0,opacity:.85}}>+{P-1}</span>}</span>
-      :plus>0&&<span data-seat="mas" style={{...line,color:col,opacity:.8}}>+{plus}</span>}
-    {freeSum&&<span data-seat="libre" style={{...line,color:dark?"#c2410c":amb?"rgba(28,25,23,.7)":"rgba(255,255,255,.55)",border:`1px dashed ${dark?"rgba(194,65,12,.45)":amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.25)"}`,height:fh,lineHeight:(fh-1)+"px"}}>{dark?"＋ tú":`${free} libre${free>1?"s":""}`}</span>}
-    {Array.from({length:freeLines}).map((_,i)=><span key={"f"+i} data-seat="libre" style={{...line,height:fh,border:`1px dashed ${dark?"rgba(194,65,12,.45)":st==="mine"?"rgba(255,255,255,.6)":amb?"rgba(28,25,23,.35)":"rgba(255,255,255,.22)"}`,color:dark?"#c2410c":"rgba(255,255,255,.35)",fontSize:9,lineHeight:(fh-2)+"px"}}>{dark&&i===0?"＋ tú":""}</span>)}
-    {(waitLine||fullLine)&&<span style={{...line,fontSize:sm?8:8.5,color:"rgba(255,255,255,.5)"}}>{wait?"⏳ en espera":"completa"}</span>}
+  const P=ppl.length, n=Math.max(cap||0,P), free=Math.max(0,(cap||0)-P);
+  const H=avail==null?64:avail, W=availW==null?64:availW;
+  if(H<9) return null; // hueco minúsculo (móvil girado): lo dice el color y, al tocarlo, sale quién va
+  const mine=st==="mine", amb=st==="mopen", sel=st==="sel", full=st==="full";
+  const fs=H<34||W<56?9.5:11, stH=fs<11?12:14;
+  const label=mine?(done?"✓ Hecha":pending?"Pendiente":"Tu clase"):amb?(done?"✓ Hecho":"Tu open"):sel?"✓ Elegida"
+    :full?(wait?(W<64?"⏳ Espera":"⏳ En espera"):"Completa"):`${free} libre${free===1?"":"s"}`;
+  const tone=mine?"#fff":amb?"#1c1917":sel?"#c2410c":full?(wait?"#fbbf24":"rgba(255,255,255,.42)"):free===1?"#fbbf24":"#34d399";
+  // Círculos: uno por plaza; si no caben todos, los que quepan y el último dice «+N».
+  const GAP=3, maxSz=H>=96?26:22, fit=(k)=>Math.min(maxSz,H-stH-3,Math.floor((W-2-(k-1)*GAP)/k));
+  let k=Math.max(1,n), sz=fit(k);
+  if(sz<12&&k>1){ k=Math.max(1,Math.floor((W-2+GAP)/(12+GAP))); sz=fit(k); }
+  const showSeats=sz>=10;
+  const people=P>k?ppl.slice(0,k-1):ppl, more=P>k?P-(k-1):0, empty=Math.max(0,k-people.length-(more?1:0));
+  // Nombres debajo de los círculos: solo con hueco alto de verdad.
+  const nameLines=P&&W>=74&&H>=96?Math.max(0,Math.min(2,Math.floor((H-(showSeats?sz+6:0)-stH-6)/14))):0;
+  const first=(pp)=>pp.me?"Tú":pp.guest?(pp.own?"Tu invitado":"Invitado"):String(pp.name||"").split(" ")[0];
+  const ring=(c)=>mine?{background:"rgba(255,255,255,.22)",color:"#fff",border:"1.5px solid rgba(255,255,255,.55)"}
+    :amb?{background:"rgba(0,0,0,.12)",color:"#1c1917",border:"1.5px solid rgba(28,25,23,.35)"}
+    :{background:c+(sel?"22":"30"),color:c,border:`1.5px solid ${c}${sel?"80":"90"}`};
+  const circle={flex:"none",width:sz,height:sz,borderRadius:"50%",boxSizing:"border-box",display:"inline-flex",alignItems:"center",justifyContent:"center",overflow:"hidden",fontWeight:800,lineHeight:1};
+  const seat=(pp)=>{ const c=/^#[0-9a-f]{6}$/i.test(pp.color||"")?pp.color:"#94a3b8";
+    const look=pp.me?(amb?{background:"#1c1917",color:"#fbbf24",border:"none"}:{background:"#fff",color:"#f2441d",border:"none"})
+      :pp.open?(mine||amb?ring(c):{background:"rgba(251,191,36,.14)",color:"#fcd34d",border:"1.5px solid #fbbf24"}):ring(pp.guest?"#94a3b8":c);
+    return <span key={pp.id} data-seat={pp.me?"tu":"p"} data-open={pp.open?"1":undefined} style={{...circle,...look,fontSize:Math.round(sz*(pp.me||pp.guest?.4:.46))}}>
+      {pp.avatar&&!pp.me?<img src={pp.avatar} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:pp.me?"Tú":pp.guest?"+1":first(pp).slice(0,1).toUpperCase()}</span>; };
+  const blank=(i)=>{ const you=sel&&i===0; // la plaza que vas a ocupar
+    return <span key={"e"+i} data-seat={you?"nuevo":"libre"} style={{...circle,fontSize:Math.round(sz*.4),...(you?{background:"rgba(242,68,29,.12)",border:"1.5px dashed #f2441d",color:"#f2441d"}
+      :mine?{border:"1.5px solid rgba(255,255,255,.5)"}:amb?{border:"1.5px solid rgba(28,25,23,.3)"}:sel?{border:"1.5px solid rgba(194,65,12,.3)"}
+      :{background:"rgba(255,255,255,.07)",border:"1.5px solid rgba(255,255,255,.13)"})}}>{you?"Tú":null}</span>; };
+  return <span aria-hidden="true" data-seats={showSeats?k:0} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:showSeats?Math.max(2,Math.min(6,Math.floor((H-sz-stH)/3))):0,width:"100%",minWidth:0}}>
+    {showSeats&&<span style={{display:"flex",gap:GAP,opacity:full?.55:1}}>
+      {people.map(seat)}{more>0&&<span data-seat="mas" style={{...circle,...ring("#94a3b8"),fontSize:Math.round(sz*.38)}}>+{more}</span>}
+      {Array.from({length:empty},(_,i)=>blank(i))}</span>}
+    <span data-estado="1" style={{fontSize:fs,lineHeight:stH+"px",fontWeight:800,color:tone,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"}}>{label}</span>
+    {nameLines>0&&<span data-names="1" style={{fontSize:11,lineHeight:"14px",fontWeight:700,textAlign:"center",color:mine?"#fff":amb?"#1c1917":sel?"#9a3412":full?"rgba(255,255,255,.5)":"rgba(255,255,255,.78)",
+      display:"-webkit-box",WebkitBoxOrient:"vertical",WebkitLineClamp:nameLines,overflow:"hidden",maxWidth:"100%",padding:"0 3px",wordBreak:"break-word"}}>{ppl.map(first).join(" · ")}</span>}
   </span>;
 }
 function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist, config, opens, allOpens, hybrid, loadAll, notify, saving, setSaving, streak, embedded, focus, onFocusDone}) {
@@ -12721,11 +12722,11 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   // Alto útil de los huecos del cuadro (todos miden lo mismo): «Seats» enseña solo las líneas que caben.
   const [cellAvail,setCellAvail]=React.useState(null);
   React.useLayoutEffect(()=>{ const g=gridRef.current; if(!g) return;
-    const calc=()=>{ const c=g.querySelector("[data-cell]"); if(!c) return; const cs=getComputedStyle(c);
+    const calc=()=>{ const c=g.querySelector("[data-cell]:not([data-slim])"); if(!c) return; const cs=getComputedStyle(c);
       const h=Math.floor(c.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0)), w=Math.floor(c.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0));
       if(h>0&&w>0) setCellAvail(x=>x&&x.h===h&&x.w===w?x:{h,w}); };
     calc(); let ro=null;
-    if(typeof ResizeObserver!=="undefined"){ ro=new ResizeObserver(calc); ro.observe(g); const c=g.querySelector("[data-cell]"); if(c) ro.observe(c); } else window.addEventListener("resize",calc);
+    if(typeof ResizeObserver!=="undefined"){ ro=new ResizeObserver(calc); ro.observe(g); const c=g.querySelector("[data-cell]:not([data-slim])"); if(c) ro.observe(c); } else window.addEventListener("resize",calc);
     return ()=>{ if(ro) ro.disconnect(); else window.removeEventListener("resize",calc); }; },[wk,rows.length,days.length,hybrid]);
   const dragStart=(e,m)=>{
     if(saving||dragRef.current||(e.pointerType==="mouse"&&e.button!==0)) return;
@@ -12838,6 +12839,13 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
   };
   const cur=mondayOfDate(TODAY), lbl=wk===cur?"Esta semana":wk===addDays(cur,7)?"Próxima semana":`${new Date(wk+"T12:00:00").getDate()} – ${shortD(days[days.length-1])}`;
   const nRows=rows.length+(hybrid?1:0);
+  // Días ya pasados de esta semana: una tira fina (lo que queda de semana tiene más sitio).
+  const slim=(d)=>d<=TODAY&&rows.length>0&&rows.every(t=>isPast(d,t));
+  const dcols=days.map(d=>slim(d)?"22px":"minmax(0,1fr)").join(" ");
+  // Separador «TARDE» entre la última hora de la mañana y la primera de la tarde.
+  const pmAt=rows.findIndex(t=>t>="14:00"), split=pmAt>0;
+  const rowH=embedded?"minmax(0,1fr)":"minmax(52px,1fr)";
+  const tplRows=["auto",...rows.map((t,i)=>(split&&i===pmAt?"14px ":"")+rowH),...(hybrid?[rowH]:[])].join(" ");
   const leftC=Math.max(0,nFree-pc.length), leftO=oLeft!==null?Math.max(0,oLeft-po.length):null;
   const DL=["L","M","X","J","V","S","D"];
   const hasMine=(d)=>allSessions.some(s=>s.client_id===client.id&&s.date===d)||!!myOpen(d)||picked.some(k=>k.startsWith(d));
@@ -12866,21 +12874,23 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
         <div style={{flex:1,textAlign:"center",fontSize:15,fontWeight:800}}>{lbl}</div>
         <button type="button" aria-label="Semana siguiente" data-wknav="1" onClick={()=>setWk(addDays(wk,7))} style={{width:34,height:34,borderRadius:"50%",border:"1px solid rgba(255,255,255,.12)",background:"rgba(255,255,255,.06)",color:"#fff",fontSize:18,cursor:"pointer",fontFamily:"inherit",...navDrag(1)}}>›</button>
       </div>
-      <div ref={gridRef} className="book-grid" style={{"--nd":days.length,position:"relative",flex:"none",userSelect:"none",WebkitUserSelect:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(36px,42px) repeat(${days.length},minmax(0,1fr))`,gridTemplateRows:embedded?`auto repeat(${nRows},minmax(0,1fr))`:`auto repeat(${nRows},minmax(${Math.max(40,18+15*Math.min(5,Math.max(...rows.map(capOf),3)))}px,1fr))`,gap:5,backdropFilter:"blur(6px)"}}>
+      <div ref={gridRef} className="book-grid" style={{"--nd":days.length,"--dcols":dcols,position:"relative",flex:"none",userSelect:"none",WebkitUserSelect:"none",background:"rgba(255,255,255,.035)",border:"1px solid rgba(255,255,255,.08)",borderRadius:22,padding:8,display:"grid",gridTemplateColumns:`minmax(36px,42px) ${dcols}`,gridTemplateRows:tplRows,gap:5,backdropFilter:"blur(6px)"}}>
         <div/>
-        {/* Cabecera de días con «pista» de los días con clase (como una racha) */}
-        {days.map((d,i)=>{ const x=new Date(d+"T12:00:00"), t=d===TODAY, on=hasMine(d), prev=i>0&&hasMine(days[i-1]), next=i<days.length-1&&hasMine(days[i+1]); return(
-          <div key={d} style={{textAlign:"center",color:dayClosed(d)?"rgba(255,255,255,.25)":"#fff"}}>
-            <div style={{fontSize:11,fontWeight:800,opacity:.7}}>{DL[(x.getDay()+6)%7]}</div>
-            <div style={{position:"relative",height:30,display:"flex",alignItems:"center",justifyContent:"center",marginTop:2}}>
-              {on&&<span style={{position:"absolute",top:3,bottom:3,left:prev?-3:"50%",right:next?-3:"50%",background:"rgba(242,68,29,.28)",borderRadius:prev&&next?0:prev?"0 14px 14px 0":next?"14px 0 0 14px":0}}/>}
-              <span style={{position:"relative",width:28,height:28,borderRadius:"50%",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:on?13:13,fontWeight:800,
-                background:on?fire:t?"rgba(255,255,255,.14)":"transparent",boxShadow:on?"0 0 14px rgba(242,68,29,.55)":"none",border:t&&!on?"1px solid rgba(255,255,255,.35)":"none"}}>{on?"✓":x.getDate()}</span>
+        {/* Cabecera: «HOY» marcado, tus días en naranja (con su número) y los ya pasados en pequeño */}
+        {days.map(d=>{ const x=new Date(d+"T12:00:00"), t=d===TODAY, on=hasMine(d), sl=slim(d); return(
+          <div key={d} data-day={d} data-slim={sl?"1":undefined} style={{textAlign:"center",minWidth:0,color:dayClosed(d)&&!sl?"rgba(255,255,255,.25)":"#fff"}}>
+            <div style={{fontSize:sl?9.5:11,fontWeight:800,color:t&&!sl?"#ff7a45":"inherit",opacity:t&&!sl?1:sl?.35:.7}}>{t&&!sl?"HOY":DL[(x.getDay()+6)%7]}</div>
+            <div style={{height:30,display:"flex",alignItems:"center",justifyContent:"center",marginTop:2}}>
+              {sl?<span style={{fontSize:10,fontWeight:800,opacity:.35}}>{x.getDate()}</span>
+              :<span data-mineday={on?"1":undefined} style={{width:28,height:28,borderRadius:"50%",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:800,
+                background:on?fire:"transparent",boxShadow:on?"0 0 12px rgba(242,68,29,.55)":"none",border:t&&!on?"1.5px solid rgba(255,255,255,.4)":"none"}}>{x.getDate()}</span>}
             </div>
           </div>); })}
-        {rows.map(t=>(<React.Fragment key={t}>
+        {rows.map((t,ri)=>(<React.Fragment key={t}>
+          {split&&ri===pmAt&&<div data-tarde="1" aria-hidden="true" style={{gridColumn:"1/-1",display:"flex",alignItems:"center",gap:8,fontSize:9.5,fontWeight:800,letterSpacing:1,color:"rgba(255,255,255,.4)"}}>
+            <span style={{width:10,height:1,background:"rgba(255,255,255,.12)"}}/>TARDE<span style={{flex:1,height:1,background:"rgba(255,255,255,.12)"}}/></div>}
           <div className="mono bk-time" style={{display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:800,color:"rgba(255,255,255,.55)"}}>{t}</div>
-          {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t);
+          {days.map(d=>{ const k=d+"|"+t, m=mine(d,t), mo=myOpenAt(d,t), sel=picked.includes(k), closed=slotClosed(d,t), past=isPast(d,t), free=freeAt(d,t), w=myWait(d,t), sl=slim(d);
             const st=m?"mine":mo?"mopen":sel?"sel":closed||past?"off":free<=0?"full":"free";
             // Moviendo tu clase (al tocar «Cambiar a otra hora», arrastrándola o al confirmar dónde la sueltas).
             const dg=drag||(drop&&drop.m), why=dg?moveWhy(dg,d,t):null, canDrag=st==="mine"&&!saving&&canMove(m)&&!guestsOf(m);
@@ -12894,10 +12904,12 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
             let sty=mvSrc?{...sty0,opacity:.55,boxShadow:"0 0 0 2px rgba(255,255,255,.7)"}:mvTarget?{...sty0,border:"1.5px dashed #ff7a45",background:"rgba(242,68,29,.12)"}:(moving||drag)&&st!=="off"?{...sty0,opacity:.45}:sty0;
             if(drag&&over===k&&why!=="same") sty=why?{...sty,opacity:1,boxShadow:"0 0 0 2px #f87171"}:{...sty,background:"rgba(242,68,29,.42)",border:"2px solid #fff",transform:"scale(1.05)",boxShadow:"0 0 18px rgba(242,68,29,.65)"};
             const dropTo=!drag&&drop&&drop.d===d&&drop.t===t; if(dropTo) sty={...sty,background:"rgba(242,68,29,.32)",border:"2px dashed #fff",opacity:1};
-            return <button key={k} type="button" data-cell={k} data-mvtarget={mvTarget?"1":undefined} data-drag={canDrag?"1":undefined} data-dropto={dropTo?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)}
+            // Día ya pasado: tira fina (con tu clase, del color de tu clase).
+            if(sl) sty=st==="mine"||st==="mopen"?{background:sty0.background,border:"none",borderRadius:8}:{background:"repeating-linear-gradient(135deg,rgba(255,255,255,.035) 0 4px,transparent 4px 8px)",border:"none",borderRadius:8};
+            return <button key={k} type="button" data-cell={k} data-slim={sl?"1":undefined} data-mvtarget={mvTarget?"1":undefined} data-drag={canDrag?"1":undefined} data-dropto={dropTo?"1":undefined} disabled={st==="off"} onClick={()=>tapClass(d,t)}
               onPointerDown={canDrag?(e)=>dragStart(e,m):undefined} onContextMenu={canDrag?(e)=>e.preventDefault():undefined} aria-label={`${fmtDate(d)} ${t}: ${st==="mine"?"tu clase":st==="mopen"?"tu open":st==="sel"?"elegida":st==="full"?"completa":st==="free"?`${free} libres`:"no disponible"}`}
               style={{...cellBase,...sty,cursor:st==="off"?"default":canDrag?(drag?"grabbing":"grab"):"pointer",...(canDrag?{touchAction:"none",WebkitTouchCallout:"none"}:{}),...(drag&&st==="off"?{pointerEvents:"none"}:{})}}>
-              {st!=="off"&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} small={embedded&&typeof window!=="undefined"&&window.innerHeight<760} avail={cellAvail&&cellAvail.h} availW={cellAvail&&cellAvail.w}/>}
+              {st!=="off"&&!sl&&<Seats ppl={seatsAt(d,t)} cap={capOf(t)} st={st} wait={!!w} done={st==="mine"?!!(m&&m.status==="completed"):st==="mopen"?!!(mo&&mo.status==="done"):false} pending={!!(m&&m.requested)} avail={cellAvail&&cellAvail.h} availW={cellAvail&&cellAvail.w}/>}
             </button>; })}
         </React.Fragment>))}
         {hybrid&&<>
@@ -12977,7 +12989,7 @@ function MultiSessionRequest({client, allClients, allSessions, blocked, waitlist
               {saving?"Reservando…":`Reservar ${[pc.length?`${pc.length} clase${pc.length>1?"s":""}`:"",po.length?`${po.length} open`:""].filter(Boolean).join(" + ")}  ›`}</button>
           </div>
           :embedded||drop?null:<div style={{display:"flex",justifyContent:"center",gap:14,flexWrap:"wrap",fontSize:11,color:"rgba(255,255,255,.55)",fontWeight:700,padding:"8px 0"}}>
-            <span>▢ libre</span><span style={{color:"#ff7a45"}}>● tu clase</span><span>▫ lleno</span>{(hybrid||weekOpens)&&<span style={{color:"#fcd34d"}}>🔓 open</span>}
+            <span style={{color:"#34d399"}}>● libres</span><span style={{color:"#fbbf24"}}>● última plaza</span><span>● completa</span><span style={{color:"#ff7a45"}}>● tu clase</span>{(hybrid||weekOpens)&&<span style={{color:"#fcd34d"}}>🔓 open</span>}
             {!who&&!moving&&<span style={{flexBasis:"100%",textAlign:"center",fontWeight:600,color:"rgba(255,255,255,.45)"}}>{hasUpcoming?"Arrastra tu clase a otra hora o día para cambiarla · tócala para anularla · o toca cualquiera para ver quién va 👥":"Toca una clase para ver quién va 👥"}</span>}
           </div>}
       </div>
